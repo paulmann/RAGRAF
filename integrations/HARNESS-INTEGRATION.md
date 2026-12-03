@@ -154,6 +154,11 @@ Read the `покрытие` line (or `result.coverage` in JSON): `files_ok` must
 reported success is the signature of a broken parser pack (see §2), not of a bad
 project.
 
+The same state is summarised for you in `result.parse`: `files_total`, `files_failed`,
+`share`, up to three `reasons` (status, note, file count) and `warning` — a ready
+sentence naming the count, the share and the first cause. `warning` is empty below a
+5 % failure share, so its presence always means something.
+
 The first build downloads the embedding model and takes minutes; do not run it under a
 tool call with a short timeout. Without Java/Joern the build still succeeds and reports
 `capability=degraded`, and `slice` refuses with a reason.
