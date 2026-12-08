@@ -136,7 +136,9 @@ nav:
   - Поставка:
       - Конвейер поставки: 03_implementation/RELEASE-PIPELINE.md
       - Источники поставки: 03_implementation/RELEASE-SOURCES.md
-  - Статья: 05_article/RAGRAF_ARTICLE.md
+  - Статьи:
+      - "RAGRAF: индекс кода, который знает, что он устарел": 05_article/RAGRAF_ARTICLE.md
+      - "RAG нового поколения: разбор статей о гибридном поиске": 05_article/RAG-NEXT-GENERATION.md
   - Отчёты и замеры:
       - Языки разработки и роль документа: RAGRAF-REPORT.md
       - Эффект внедрения на /agreements/: 03_implementation/RAGRAF_EFFECT_REPORT.md
