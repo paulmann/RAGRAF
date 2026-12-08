@@ -33,11 +33,14 @@ server and let the agent use the CLI.
 A block pasted into a message works until the session ends. The point of the file
 is that the next session starts with the same rules.
 
-"Global instructions" means the file in the client's config directory. A file named
-`AGENTS.md` in the user's home folder is not that file: it is read only when the
-home folder itself is opened as a project. Measured on MultiTool 1.0.20261207: the
-global instructions live in `~/.config/gigatool/AGENTS.md`, and a block dropped
-into `C:\Users\<user>\AGENTS.md` stays inert until you open that folder as a project.
+Where instruction files come from, measured on MultiTool 1.0.20261207 (an OpenCode
+build). Two sources are combined: one global file in the client's config directory
+(`~/.config/gigatool/AGENTS.md`), and for each project the `AGENTS.md` of the
+project root plus the parents it is allowed to climb. That second source is why a
+copy in the user's home folder is not inert: a session whose root sits under the
+profile loaded it and reported `Instructions from: C:\Users\<user>\AGENTS.md`.
+Two copies therefore contradict each other, and the agent follows both. Keep one
+copy — the config-dir file — and leave a pointer where the duplicate used to be.
 
 ## The block (English)
 
