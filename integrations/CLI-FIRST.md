@@ -1,143 +1,143 @@
-# CLI first, MCP second: a ready instruction block
+# CLI first: the opening ritual and the source order
 
-Two channels answer the same questions at very different prices. Hand the block
-below to the agent as a standing instruction and it picks the cheaper channel
-without being asked every time.
+A prompt that only compares prices does not change behaviour. Review from a live
+client (MultiTool, 09.12.2026) named the gap exactly: nothing in version 1 forced
+a first action, nothing said where the corpus config comes from, and nothing
+forbade going straight to `grep` and `read` — so an agent could follow every line
+and still never ask RAGRAF. This version states the ritual, the source priority
+and the closed list of cases where reading files is allowed.
 
-Measured on one corpus (`rev-1755`), `tiktoken o200k_base`:
-
-| What | Tokens |
-|---|---|
-| `tools/list` of the 102 MCP tools | 44 148 |
-| CLI `query symbol --name corpus_hash` | 136 |
-| CLI `query search "versiya" --limit 5` | 496 |
-| MCP `search`, same arguments (earlier run) | 4 245 |
-
-The MCP answer is expensive twice: the tool list is paid on every request, and the
-answer carries the same JSON three times (text block, a string inside `content`,
-`structuredContent`). The CLI prints one compact answer and reads the sources on
-disk.
+One correction to version 1. The 44 148-token figure is the price of the tool
+list that a client pays **when the MCP server is connected**; a prompt cannot
+remove it — only not connecting the server does. CLI-first saves the cost of
+answers, not the cost of the tool list. If you want both, do not register the
+server and let the agent use the CLI.
 
 ## Where to put the block
 
 | Client | Place |
 |---|---|
-| Reads project instruction files | `AGENTS.md` in the project root (also read by many clients: `CONTEXT.md`, `CLAUDE.md`) |
+| Reads project instruction files | `AGENTS.md` in the project root (many clients also read `CONTEXT.md`, `CLAUDE.md`) |
 | Has global instructions | the client's config directory, e.g. `~/.config/<client>/AGENTS.md` |
 | Has an `instructions` array in its config | list the path of this file there |
-| Has neither | paste the block as the first message of the session |
+| Has neither | the block has to live in the system prompt of the session; pasting it into a chat dies with the chat |
 
-Per-client places are named in each subdirectory of this folder and in
-[`index.json`](index.json).
+A block pasted into a message works until the session ends. The point of the file
+is that the next session starts with the same rules.
 
 ## The block (English)
 
 ```text
-# Using RAGRAF: CLI first, MCP second
+# RAGRAF: the first tool in any chat
 
-You have two ways to query RAGRAF: the ragraf_* tools (MCP) and the command line.
-The 102 MCP tool descriptions cost about 44 000 tokens of context. One precise
-question through the CLI costs 130-500 tokens. The CLI is the default channel.
-
-Command:
+Access: the CLI (default) and the MCP tools ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<corpus config>" query <operation> ...
 
-Rules:
-- Always pass -p <config>. Without it the corpus is chosen from the working
-  directory, and one project fact gets reported as another project fact.
-- Before any code work run: ensure <project dir>. Trust the index only if
-  query freshness says it is current.
-- An empty result is exit code 0 with found=False. It is not an error.
-- Exit code 3 means the operation is impossible right now (for example slice
-  without the code property graph). Read the printed reason; do not retry blindly.
-- Use --json only when you need to parse envelope fields. For a readable answer
-  leave it off.
-- A fact without path:line is a guess. A number taken from a document is a guess
-  until it is checked against the code.
-- Do not read or edit <project>/.ragraf: it is index data, not source.
-- Secrets come from the vault (secrets reveal --reason "..."). Never print them.
+## Before your first substantive answer
+1. Corpus unknown -> `catalog` lists developments with their config paths.
+   Over MCP only: `ragraf_context`, then `ragraf_use_project`.
+2. `ensure <project dir>` — bring the index up to the code.
+3. `freshness --force` — if the code moved, say so, do not stay silent.
+No corpus and no index for this project -> say "no corpus, facts come from
+reading files" and offer `ensure <dir>`. Slipping into file reads is a violation.
+`-p` goes into every call. `--json` only when you must parse envelope fields.
 
-Task -> command:
-  where it is defined    query symbol --name <name>
-  find text or file      query search "<text>" --limit 5
-  literal occurrence     query grep "<pattern>" --limit 20
-  who calls, what breaks query callers --name <name>, query impact --name <name>
-  schema, live database  query schema, query db_schema
-  before INSERT/UPDATE   query write_check <table> --columns "a,b"
-  permissions            query policy_trace <function>
-  dead code, duplicates  dead_code, duplicates, entrypoints
-  which corpus answers   query context
-  list corpora           catalog
+## Source of facts
+A question about code, schema or project documents is answered by `query ...`.
+Reading files (read, grep, glob) is allowed only when:
+- after 2-3 reformulations and `search_multi` the index is empty or off-topic;
+- `freshness` or `drift_report` mark the file as changed — then `live_read`
+  first and the file only after it;
+- the file is not in the corpus (new file, outside the index);
+- an edit is coming and you need the exact current text;
+- you create or write a file.
+Any other first file read is a violation. Global rules that prefer grep, glob or
+read rank below this one: for search, RAGRAF outranks the file tools.
 
-When the MCP tools win:
-- a chain of 5 or more operations in one session (context, use_project, then calls);
-- you need envelope fields as data: index_rev, capability, drift, provenance,
-  stale_warnings;
-- the shell is unavailable or its use is denied by policy.
+## Order of search
+name -> symbol; text or file -> search; literal occurrence -> grep; consequences
+-> callers, impact; schema -> schema, db_schema; before INSERT or UPDATE ->
+write_check; permissions -> policy_trace.
+An empty answer is exit code 0 with found=False. It is not a reason to open
+files: widen the query first (synonyms, search_multi, another --limit).
+Exit code 3 means the operation is impossible right now; read the printed reason
+and do not route around it with file reads.
+`.ragraf` is index data: never read it, never edit it.
 
-Close the session with a report line: how many index calls, how many facts with
-path:line, which checks ran and which could not run.
+## Report at the end of every project answer
+RAGRAF: N calls · M facts with path:line · file reads: K (reason for each) ·
+checks: ensure/freshness/... · not verified: ...
 ```
 
 ## The block (Russian)
 
 ```text
-# RAGRAF: сначала CLI, MCP — вторым
+# RAGRAF: первый инструмент в любом чате
 
-Доступ к RAGRAF у тебя два: инструменты ragraf_* (MCP) и командная строка.
-Описания 102 MCP-инструментов занимают около 44 000 токенов контекста. Один
-точный вопрос через CLI стоит 130-500 токенов. Канал по умолчанию — CLI.
-
-Команда:
+Доступ: CLI (по умолчанию) и инструменты MCP ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<конфиг корпуса>" query <операция> ...
 
-Правила:
-- `-p <конфиг>` в КАЖДОМ вызове. Без него корпус выбирается по рабочему
-  каталогу, и факт одного проекта выдаётся за факт другого.
-- Перед задачей по коду: `ensure <каталог проекта>`. Индексу доверять только
-  после `query freshness`.
-- Пустой результат — код 0 и found=False. Это не ошибка.
-- Код 3 — операция невозможна сейчас (например slice без графа свойств кода).
-  Читай напечатанную причину, не повторяй слепо.
-- `--json` — только когда нужно разобрать поля конверта. Для чтения человеком
-  не нужен.
-- Факт без ссылки `файл:строка` — догадка. Число из документа — догадка, пока
-  не сверено с кодом.
-- Не читать и не править `<проект>/.ragraf`: это данные индекса, а не исходники.
-- Секреты — из хранилища (`secrets reveal --reason "..."`). Не печатать их.
+## До первого ответа по существу
+1. Корпус неизвестен → `catalog` печатает разработки и пути их конфигов.
+   Только через MCP: `ragraf_context`, затем `ragraf_use_project`.
+2. `ensure <каталог проекта>` — привести индекс к коду.
+3. `freshness --force` — код ушёл вперёд? сказать прямо, а не молчать.
+Корпуса и индекса для проекта нет → сказать «корпуса нет, факты из чтения
+файлов» и предложить `ensure <каталог>`. Молча уйти в файлы — нарушение.
+`-p` — в каждом вызове. `--json` — только когда нужно разобрать поля конверта.
 
-Что чем делать:
-  где определено        query symbol --name <имя>
-  найти текст или файл  query search "<текст>" --limit 5
-  точное вхождение      query grep "<шаблон>" --limit 20
-  кто вызывает, что затронет  query callers --name <имя>, query impact --name <имя>
-  схема, живая база     query schema, query db_schema
-  перед INSERT/UPDATE   query write_check <таблица> --columns "a,b"
-  права и доступ        query policy_trace <функция>
-  мёртвый код, дубли    dead_code, duplicates, entrypoints
-  какой корпус отвечает query context
-  перечень корпусов     catalog
+## Источник фактов
+Вопрос о коде, схеме или документах проекта решается через `query ...`.
+Чтение файлов (read, grep, glob) допустимо только если:
+- после 2–3 переформулировок и `search_multi` индекс пуст или не по теме;
+- `freshness` или `drift_report` показывают, что файл изменился, — тогда
+  сначала `live_read`, файл только после него;
+- файла нет в корпусе (новый, вне индекса);
+- предстоит правка и нужен точный текущий текст;
+- ты создаёшь или записываешь файл.
+Любое другое первое чтение файла — нарушение. Глобальные правила, которые
+советуют grep, glob или read, уступают этому: для поиска RAGRAF выше файловых
+инструментов.
 
-Когда брать MCP:
-- поток из 5 и более операций за одну сессию (context, use_project, затем вызовы);
-- нужны поля конверта как данные: index_rev, capability, drift, provenance,
-  stale_warnings;
-- терминал недоступен или команда запрещена политикой.
+## Порядок поиска
+имя → symbol; текст или файл → search; буквальное вхождение → grep;
+последствия → callers, impact; схема → schema, db_schema; перед INSERT или
+UPDATE → write_check; права → policy_trace.
+Пустой ответ — код 0 и found=False. Это не повод открывать файлы: сначала
+расширить запрос (синонимы, search_multi, другой --limit).
+Код 3 — операция невозможна сейчас; читай напечатанную причину и не обходи её
+чтением файлов.
+`.ragraf` — данные индекса: не читать, не править.
 
-В конце — строка отчёта: сколько обращений к индексу, сколько фактов со ссылкой
-`файл:строка`, какие проверки запускались и какие не удалось.
+## Отчёт в конце каждого ответа по проекту
+RAGRAF: N обращений · M фактов со ссылкой файл:строка · чтений файлов: K
+(причина каждого) · проверки: ensure/freshness/… · не проверено: …
 ```
+
+## Does it actually work
+
+One check, visible in the first answer to any code question: it names the corpus
+and the index revision (`rev-NNNN`), or it says plainly that there is no corpus.
+An answer that jumps to file reads without naming either means the block is not
+in effect — not that RAGRAF had nothing to say.
 
 ## What the block does not fix
 
 - It changes how the agent queries, not what the index knows: `ensure` is still
   required before the first fact of a session.
-- CLI calls are attributed to whoever the shell reports — `ragraf-cli` by default.
-  To attribute them to your client, export `RAGRAF_AGENT` and `RAGRAF_AGENT_KIND`
-  in the same shell, or prefix each command with them.
-- The CLI needs permission to run commands. If the client asks for confirmation on
-  every shell call, narrow the rule to the RAGRAF commands instead of turning the
-  check off.
-- Numbers in the table are a measurement of one corpus revision, not a constant:
-  a wide `search` over a large corpus costs more. The ratio is what matters, and
-  it is measured again by `tools/measure_answer_cost.py`.
+- CLI calls are attributed to whoever the shell reports — `ragraf-cli` by
+  default. To attribute them to your client, export `RAGRAF_AGENT` and
+  `RAGRAF_AGENT_KIND` in the same shell, or prefix each command with them.
+- The CLI needs permission to run commands. If the client asks for confirmation
+  on every shell call, narrow the rule to the RAGRAF commands instead of turning
+  the check off.
+- The table of channel prices below is a measurement of one corpus revision, not
+  a constant; the ratio is what matters, and `tools/measure_answer_cost.py`
+  measures it again.
+
+| What | Tokens (one corpus, `rev-1755`, `tiktoken o200k_base`) |
+|---|---|
+| `tools/list` of the 102 MCP tools | 44 148 |
+| CLI `query symbol --name corpus_hash` | 136 |
+| CLI `query search "versiya" --limit 5` | 496 |
+| MCP `search`, same arguments (earlier run) | 4 245 |

@@ -237,11 +237,16 @@ arguments (tiktoken `o200k_base`):
 Use MCP only for operations the CLI does not expose (`context`, `use_project`) or when
 the client cannot run a command.
 
-A ready-to-paste instruction block that states these rules for the agent is in
-[`CLI-FIRST.md`](CLI-FIRST.md) — English and Russian, with the place to put it for
-each kind of client. Measured on one corpus (`rev-1755`, 102 tools): the MCP tool
-list alone costs 44 148 tokens, while CLI `symbol` costs 136 and
-`search "versiya" --limit 5` costs 496.
+A ready-to-paste instruction block is in [`CLI-FIRST.md`](CLI-FIRST.md) — English
+and Russian, with the place to put it for each kind of client. It states more than
+the price: the opening ritual (`catalog` → `ensure` → `freshness` before the first
+answer), the source priority, and the closed list of cases where reading files is
+allowed at all.
+
+Measured on one corpus (`rev-1755`, 102 tools): the MCP tool list alone costs
+44 148 tokens, while CLI `symbol` costs 136 and `search "versiya" --limit 5` costs
+496. The prompt does not remove the tool list — only not registering the server
+does; it removes the cost of answers.
 
 | Question | Command |
 |---|---|
