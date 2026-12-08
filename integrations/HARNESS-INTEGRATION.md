@@ -198,6 +198,8 @@ mcpServers:
       RAGRAF_PROJECT: /opt/ragraf/config/ragraf.yaml
 ```
 
+OpenCode and clients built on it (for example MultiTool) keep servers under the `mcp` key, not `mcpServers`, and `command` is an array of strings. See [`opencode/opencode.template.json`](opencode/opencode.template.json) and [`multitool/multitool.template.json`](multitool/multitool.template.json).
+
 Server options: `--project/-p <corpus config>` (or `RAGRAF_PROJECT` / `RAGRAF_CONFIG`),
 `--agent` (statistics), `--agent-kind autoclaw|external|internal`, `--access-label`,
 `--debug`. Diagnostics go to stderr and never corrupt the protocol stream.
@@ -234,6 +236,12 @@ arguments (tiktoken `o200k_base`):
 
 Use MCP only for operations the CLI does not expose (`context`, `use_project`) or when
 the client cannot run a command.
+
+A ready-to-paste instruction block that states these rules for the agent is in
+[`CLI-FIRST.md`](CLI-FIRST.md) — English and Russian, with the place to put it for
+each kind of client. Measured on one corpus (`rev-1755`, 102 tools): the MCP tool
+list alone costs 44 148 tokens, while CLI `symbol` costs 136 and
+`search "versiya" --limit 5` costs 496.
 
 | Question | Command |
 |---|---|

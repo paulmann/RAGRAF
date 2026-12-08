@@ -33,11 +33,12 @@ L0 — **условие** проверки, а не поддержка: уста
 | Cursor | `cursor` | L1, L3, L4 | MCP stdio | `.cursor/mcp.json` | смоука нет: GUI, чек-лист |
 | Manus | `manus` | L1, L3, L4 | MCP по HTTP | нет локальной конфигурации | смоука нет: облачный клиент, локальной установки нет |
 | LangChain | `langchain` | L1, L2, L3, L4 | прямой вызов Python + MCP stdio | конфигурация корпуса RAGRAF (`RAGRAF_CONFIG`) | код 0: `path:line` получен на rev-1362, MCP — 74 инструмента |
+| MultiTool (GigaTool desktop) | `multitool` | L1, L3, L4 | MCP stdio | `~/.config/gigatool/opencode.json` | смоука нет: GUI, чек-лист; живой прогон stdio 09.12.2026 |
 
 Таблица — **источник истины о уровнях**: `tools/check_integrations.py` сверяет её
 с `integrations/index.json` и падает, если набор продуктов или уровней разошёлся.
 
-LangChain отличается от остальных одиннадцати тем, что это **библиотека, а не
+LangChain отличается от остальных двенадцати тем, что это **библиотека, а не
 клиент**: у неё нет ни GUI, ни своего конфигурационного файла MCP. Поэтому
 поддержка здесь означает не «клиент подключается к серверу», а «в библиотеке есть
 наши типы»: `RAGRAFRetriever` (`BaseRetriever` → `Document[]` с `path:line`),

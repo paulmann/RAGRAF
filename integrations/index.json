@@ -187,6 +187,21 @@
       "smoke": "smoke.ps1",
       "checklist": "",
       "l0": "langchain 1.4.8 в отдельном окружении (замерено 03.11.2026)"
+    },
+    {
+      "slug": "multitool",
+      "title": "MultiTool (opencode-based desktop)",
+      "transport": "MCP stdio",
+      "config": "~/.config/gigatool/opencode.json",
+      "template": "multitool.template.json",
+      "levels": [
+        "L1",
+        "L3",
+        "L4"
+      ],
+      "smoke": "",
+      "checklist": "checklist.md",
+      "l0": "MultiTool 1.0.20261207 (установлен на рабочей машине, не на стенде)"
     }
   ]
 }

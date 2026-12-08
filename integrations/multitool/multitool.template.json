@@ -1,0 +1,22 @@
+{
+  "mcp": {
+    "ragraf": {
+      "type": "local",
+      "command": [
+        "ragraf-mcp",
+        "--agent",
+        "MultiTool",
+        "--agent-kind",
+        "external"
+      ],
+      "environment": {
+        "RAGRAF_AGENT": "MultiTool",
+        "RAGRAF_AGENT_KIND": "external",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "enabled": true,
+      "timeout": 180000
+    }
+  }
+}

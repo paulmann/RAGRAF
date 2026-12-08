@@ -11,6 +11,7 @@ This file is for an agent that was pointed at this repository and told to
 | Normative installation reference (Windows, Linux, upgrade, offline, service) | [`../docs/02_architecture/INSTALL.md`](../docs/02_architecture/INSTALL.md) |
 | What was measured on a clean machine, step by step | [`../docs/03_implementation/INSTALL-FROM-SCRATCH.md`](../docs/03_implementation/INSTALL-FROM-SCRATCH.md) |
 | The level model (L0–L4) and which client is actually supported | [`../docs/03_implementation/AGENT-INTEGRATIONS.md`](../docs/03_implementation/AGENT-INTEGRATIONS.md) |
+| A ready-made instruction block that makes an agent use the CLI first | [`CLI-FIRST.md`](CLI-FIRST.md) |
 | Your specific client: config path, template, smoke script | the matching subdirectory here, listed in [`index.json`](index.json) |
 
 `HARNESS-INTEGRATION.md` is a recipe, not a second specification. Where the two
