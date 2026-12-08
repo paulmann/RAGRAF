@@ -7,6 +7,14 @@ forbade going straight to `grep` and `read` — so an agent could follow every l
 and still never ask RAGRAF. This version states the ritual, the source priority
 and the closed list of cases where reading files is allowed.
 
+Three rules came out of a second review, and each fixes a real hole. The opening
+step named the MCP operations as the way to find a corpus — with a working terminal
+that reads as "go to MCP first", the opposite of the point. The MCP path is now a
+fallback at the end of the block. `catalog` does not take `-p` (it reads the
+registry, not a corpus), so the `-p` rule says so. And where the block lives
+matters as much as what it says: a global instruction file is the one in the
+client's config directory, not one in the home folder.
+
 One correction to version 1. The 44 148-token figure is the price of the tool
 list that a client pays **when the MCP server is connected**; a prompt cannot
 remove it — only not connecting the server does. CLI-first saves the cost of
@@ -25,6 +33,12 @@ server and let the agent use the CLI.
 A block pasted into a message works until the session ends. The point of the file
 is that the next session starts with the same rules.
 
+"Global instructions" means the file in the client's config directory. A file named
+`AGENTS.md` in the user's home folder is not that file: it is read only when the
+home folder itself is opened as a project. Measured on MultiTool 1.0.20261207: the
+global instructions live in `~/.config/gigatool/AGENTS.md`, and a block dropped
+into `C:\Users\<user>\AGENTS.md` stays inert until you open that folder as a project.
+
 ## The block (English)
 
 ```text
@@ -34,13 +48,17 @@ Access: the CLI (default) and the MCP tools ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<corpus config>" query <operation> ...
 
 ## Before your first substantive answer
-1. Corpus unknown -> `catalog` lists developments with their config paths.
-   Over MCP only: `ragraf_context`, then `ragraf_use_project`.
+1. Corpus unknown -> `catalog`: the registry prints development names and the
+   paths of their configs. The config comes from there; do not guess a path.
 2. `ensure <project dir>` — bring the index up to the code.
 3. `freshness --force` — if the code moved, say so, do not stay silent.
 No corpus and no index for this project -> say "no corpus, facts come from
 reading files" and offer `ensure <dir>`. Slipping into file reads is a violation.
-`-p` goes into every call. `--json` only when you must parse envelope fields.
+`-p` goes into every call except the registry ones: `catalog` reads the
+registry, not a corpus. `--json` only when you must parse envelope fields.
+No terminal? Then the MCP path: `ragraf_context`, then `ragraf_use_project`,
+and the same operations through the `ragraf_*` tools. That is a fallback,
+not a second step: there is no reason to start with MCP when a shell works.
 
 ## Source of facts
 A question about code, schema or project documents is answered by `query ...`.
@@ -78,13 +96,17 @@ checks: ensure/freshness/... · not verified: ...
   <python> <repo>/tools/ragraf.py -p "<конфиг корпуса>" query <операция> ...
 
 ## До первого ответа по существу
-1. Корпус неизвестен → `catalog` печатает разработки и пути их конфигов.
-   Только через MCP: `ragraf_context`, затем `ragraf_use_project`.
+1. Корпус неизвестен → `catalog`: реестр печатает имена разработок и пути их
+   конфигов. Конфиг берётся оттуда; угадывать путь не нужно.
 2. `ensure <каталог проекта>` — привести индекс к коду.
 3. `freshness --force` — код ушёл вперёд? сказать прямо, а не молчать.
 Корпуса и индекса для проекта нет → сказать «корпуса нет, факты из чтения
 файлов» и предложить `ensure <каталог>`. Молча уйти в файлы — нарушение.
-`-p` — в каждом вызове. `--json` — только когда нужно разобрать поля конверта.
+`-p` — в каждом вызове, кроме реестровых: `catalog` читает реестр, а не
+корпус. `--json` — только когда нужно разобрать поля конверта.
+Терминала нет? Тогда MCP-путь: `ragraf_context`, затем `ragraf_use_project`,
+дальше — те же операции инструментами `ragraf_*`. Это запасной путь, а не
+второй шаг: начинать с MCP при живом терминале незачем.
 
 ## Источник фактов
 Вопрос о коде, схеме или документах проекта решается через `query ...`.
