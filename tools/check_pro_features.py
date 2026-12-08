@@ -60,6 +60,42 @@ FEATURES: dict[str, dict[str, str]] = {
         "module": "src/ragraf/contract_diff.py",
         "test": "tests/test_contract_pin.py",
     },
+    # Оценочный прогон (идея graphrag-bench-harness): модуль судей объявлен
+    # закрытым в манифесте Enterprise, поэтому без записи здесь его выезд в
+    # Community остался бы незамеченным.
+    "bench-harness": {
+        "edition": "enterprise",
+        "module": "src/ragraf/bench.py",
+        "test": "tests/test_bench_harness.py",
+    },
+    "community-hierarchy": {
+        "edition": "enterprise",
+        "module": "src/ragraf/communities.py",
+        "test": "tests/test_communities.py",
+    },
+    # Обмен навыками (0.16.0). Модуль бандла закрыт: без него импорт не работает,
+    # а объявление возможности без кода выглядело бы работающим.
+    "skill-exchange": {
+        "edition": "pro",
+        "module": "src/ragraf/skillx.py",
+        "test": "tests/test_skill_exchange.py",
+    },
+    # Подпись бандла: операция живёт в фасаде поверх sign_bundle (тот же
+    # закрытый skillx.py), поэтому граница издания проведена тем же файлом.
+    "skill-attestation": {
+        "edition": "enterprise",
+        "module": "src/ragraf/skillx.py",
+        "test": "tests/test_skill_sign.py",
+    },
+    # Стандартный транспорт навыков — Community. Граница ici обратная: модуль
+    # ОБЯЗАН быть в публичной сборке, а не в pro_only: иначе `skill://` не
+    # работал бы без лицензии, хотя это совместимость, а не товар.
+    "skills-mcp": {
+        "edition": "community",
+        "module": "src/ragraf/skillpack.py",
+        "test": "tests/test_skill_pack.py",
+        "boundary": "community",
+    },
 }
 
 
@@ -155,12 +191,23 @@ def main() -> int:
 
     examined += 3
     ent_files = manifest_pro_only(ent_manifest)
-    if module not in ent_files:
-        problems.append(f"{module} не объявлен в pro_only: граница издания не проведена файлом")
-    if test not in ent_files:
-        problems.append(f"{test} не объявлен в pro_only: тест платной возможности уедет в Community")
-    if module in manifest_pro_only(community_manifest):
-        problems.append(f"{module} оказался в манифесте Community: платный модуль в публичной сборке")
+    boundary = str(plan.get("boundary") or "pro")
+    if boundary == "pro":
+        if module not in ent_files:
+            problems.append(f"{module} не объявлен в pro_only: граница издания не проведена файлом")
+        if test not in ent_files:
+            problems.append(f"{test} не объявлен в pro_only: тест платной возможности уедет в Community")
+        if module in manifest_pro_only(community_manifest):
+            problems.append(f"{module} оказался в манифесте Community: платный модуль в публичной сборке")
+    else:
+        # Обратная граница: возможность объявлена бесплатной и обязана ехать в
+        # публичную сборку. `pro_only` — закрытый список; попадание туда значит,
+        # что свободный транспорт отрезан лицензией.
+        if module in ent_files:
+            problems.append(f"{module} объявлен закрытым, а возможность — community: "
+                            "свободный транспорт отрезан лицензией")
+        if test in ent_files:
+            problems.append(f"{test} объявлен закрытым, а возможность — community")
 
     examined += 1
     test_path = ROOT / test

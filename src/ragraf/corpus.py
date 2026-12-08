@@ -85,6 +85,33 @@ class CorpusScan:
         payload = "\n".join(f"{f.path}\t{f.sha256}" for f in self.files)
         return util.sha256_text(payload)
 
+    def repeated_name_share(self) -> dict:
+        """Доля путей с ПОВТОРЯЮЩИМСЯ именем файла (W2).
+
+        Зачем эта мера. Замер 30.11.2026 (корпус CONBAT): 211 путей из 889
+        были копиями — `_ab` 211, `probe-all` 76, `pack-all` 85; одного только
+        `Form1.cs` было 45 копий. Поиск в таком корпусе тонет: на `bslc` все
+        20 хитов — копии. По одному имени копию от канона не отличить, но
+        ДОЛЯ повторяющихся имён — дешёвый признак того, что корпус засорён,
+        и его можно назвать до того, как агент потратит вызов.
+
+        Возвращает `{files, repeated, share, top}` — топ-5 имён по числу копий.
+        """
+        counts: dict[str, int] = {}
+        for item in self.files:
+            name = item.path.rsplit("/", 1)[-1]
+            counts[name] = counts.get(name, 0) + 1
+        total = sum(counts.values())
+        repeated = sum(n for n in counts.values() if n > 1)
+        top = sorted(((name, n) for name, n in counts.items() if n > 1),
+                     key=lambda item: (-item[1], item[0]))[:5]
+        return {
+            "files": total,
+            "repeated": repeated,
+            "share": round(repeated / total, 4) if total else 0.0,
+            "top": [{"name": name, "copies": n} for name, n in top],
+        }
+
     def summary(self) -> dict:
         out = {
             "files": len(self.files),

@@ -167,10 +167,18 @@ def main() -> int:
               "владелец индекса записан в журнал корпуса", owner or "не записан")
 
         print("\n=== 2. Сторож с ЧУЖИМ каталогом состояния ===")
-        (root / "mod00.py").write_text(
-            "def fn0(x):\n    return x + 500\n", encoding="utf-8", newline="\n")
+        # Шесть НОВЫХ файлов, а не перезапись готовых: `make_corpus` уже создал
+        # `mod00..mod11`, и правка тех же имён не меняла ни сумму корпуса, ни
+        # число файлов (замер 03.12.2026: freshness отвечал «изменений нет»).
+        # Порог быстрой переиндексации — 5 изменений
+        # (`accumulation.fast_threshold`); ниже его сторож накапливает, а не
+        # пересобирает, поэтому одного файла для этой проверки мало.
+        for index in range(6):
+            (root / f"extra{index:02d}.py").write_text(
+                f"def extra{index}(x):\n    return x + {700 + index}\n",
+                encoding="utf-8", newline="\n")
         before = graph_revs(root)
-        code, out = run(alien, cfg_path, "query", "freshness")
+        code, out = run(alien, cfg_path, "query", "freshness", "--force")
         after = graph_revs(root)
         check(code == 0, "обращение завершилось (отказ — не ошибка)", str(code))
         check(after == before,
@@ -189,7 +197,11 @@ def main() -> int:
               "замок корпуса снят после отказа", str(lock_file))
 
         print("\n=== 3. Тот же корпус в своём каталоге состояния ===")
-        code, out = run(own, cfg_path, "query", "freshness")
+        # `--force` обязателен: без него ответ берётся из кэша свежести
+        # (`from_cache: true`) — сторож не пересматривает сумму и не вступает
+        # в ветку отказа/пересбора. Замер 03.12.2026: без флага оба раздела
+        # получали «изменений нет» и проверять было нечего.
+        code, out = run(own, cfg_path, "query", "freshness", "--force")
         new_revs = graph_revs(root)
         check(len(new_revs) == len(before) + 1,
               "корпус пересобран (ревизия добавилась)", f"{before} → {new_revs}")

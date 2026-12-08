@@ -214,7 +214,7 @@ pwsh -NoLogo -NoProfile -NonInteractive -File tools\Invoke-ProjectDoctrine.ps1
 
 **Машина владельца работает на Enterprise.** Это зафиксировано офлайн-лицензией
 `catalog/edition.license`: проверка — `python tools/ragraf.py edition` (издание
-enterprise, разрешено да, 11 возможностей). Профили остальных изданий
+enterprise, разрешено да, 23 возможности (замер 29.11.2026)). Профили остальных изданий
 запускаются для проверок на отдельных портах, чтобы не занимать рабочий:
 
 | Профиль | MCP (HTTP) | Панель | Зачем |

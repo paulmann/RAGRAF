@@ -26,6 +26,7 @@ from typing import Any
 from . import analysis, db_marks, edition as edition_mod, evidence as evidence_mod
 from . import formats as formats_mod
 from . import store, util
+from . import __version__
 from .config import ProjectConfig
 from .embeddings import Embedder
 from .lexvec import LexVecStore
@@ -165,6 +166,45 @@ def _edge_passes_floor(provenance: Any, confidence: Any,
     except (TypeError, ValueError):
         # Нечисловая достоверность — не повод выдать связь за проверенную.
         return False
+
+
+def callers_verdict(stated: int, derived: int, *, cpg_used: bool,
+                   name_links: int = 0) -> dict:
+    """Можно ли строить утверждение на ответе `callers`/`callees` (W5).
+
+    ЗАМЕР 30.11.2026 (корпус CONBAT): `callers` ответил `stated=0`,
+    `derived=20`, достоверность 0,4 — всё в одном ответе. Прочитать это как
+    «вызывают 20 мест» можно, но доказать нельзя ни одного: все двадцать —
+    вывод по имени, а граф свойств кода не строился. Цена ошибки — не токены,
+    а неверный вывод о коде.
+
+    ПОЧЕМУ «ДОКАЗАНО» ТРЕБУЕТ CPG. Разбор деревом видит вызов и имя; что этот
+    вызов ведёт ИМЕННО к этому определению, доказывает только граф свойств кода
+    (Joern). Поэтому без CPG ответ честно называется выводом, даже когда все
+    рёбра помечены `stated`: `stated` здесь — «разбор нашёл обращение», а не
+    «связь подтверждена».
+
+    Возвращает словарь с `proven`, `cpg` и `proven_reason` — тремя полями,
+    которые видит агент; текст причины не пересказывает числа, а называет
+    условие.
+    """
+    cpg = "used" if cpg_used else "none"
+    total = int(stated) + int(derived)
+    proven = bool(cpg_used) and int(derived) == 0 and int(name_links) == 0 and total > 0
+    if proven:
+        reason = "все связи подтверждены графом свойств кода (CPG)"
+    elif not cpg_used:
+        reason = ("граф свойств кода не строился (CPG нет): связи получены разбором "
+                  "и сопоставлением по имени — это вывод, а не доказательство")
+    elif int(derived):
+        reason = (f"связей по имени {int(derived)} из {total}: вывод по имени не "
+                  f"является доказательством; для ответа-доказательства — `--hard`")
+    elif int(name_links):
+        reason = (f"есть обращения к имени без привязки к определению ({int(name_links)}): "
+                  f"связь не доказана")
+    else:
+        reason = "связей нет: утверждать нечего"
+    return {"proven": proven, "cpg": cpg, "proven_reason": reason}
 
 
 def _snippet_head(raw: str, width: int) -> str:
@@ -771,7 +811,9 @@ class Facade:
                  telemetry: bool = True, watch: bool = True,
                  agent: str = "unknown", agent_kind: str = "unknown",
                  task: str = "", token_id: str = "",
-                 token_label: str = "") -> None:
+                 token_label: str = "",
+                 reindex_on_read: bool | None = None,
+                 measure_phase: str = "", measure_query: str = "") -> None:
         """Фасад операций чтения.
 
         Параметры `tool` и `agent` РАЗНЫЕ и не заменяют друг друга:
@@ -845,6 +887,26 @@ class Facade:
         self._graph_cache: dict[str, Any] | None = None
         self.category = ""
         self.watch_enabled = watch
+        # W1 (замер A/B 30.11.2026): ЧТЕНИЕ НЕ ПЕРЕСОБИРАЕТ ИНДЕКС.
+        #
+        # Прежнее поведение: сторож при каждом читающем вызове мог запустить
+        # переиндексацию ДО ответа. На корпусе CONBAT это давало 25,6–36,5 с
+        # на `symbol` и девять пересборок за девять минут работы агента —
+        # замер и был поставлен, чтобы это увидеть. Теперь по умолчанию сторож
+        # только СВЕРЯЕТ суммы и возвращается, а устаревание уходит в ответ
+        # полями `stale`/`stale_reason` и в текст. Пересобирает явная команда:
+        # `ensure`, `index`, `freshness --force`, `query … --reindex-on-stale`
+        # (или `index.read_reindex: true` в конфиге корпуса).
+        self.reindex_on_read = bool(
+            getattr(getattr(cfg, "index", None), "read_reindex", False)
+            if reindex_on_read is None else reindex_on_read
+        )
+        # Сквозные метки замера (W7): фаза опыта и номер вопроса. Пустые строки —
+        # «не замер», а не «пустая метка».
+        self.measure_phase = str(measure_phase or "")
+        self.measure_query = str(measure_query or "")
+        # Кэш карты копий на ревизию: считается один раз (W3).
+        self._canon_cache: dict | None = None
 
         # Сторож контрольных сумм: перед работой сверяется, совпадает ли индекс
         # с кодом, и при расхождении выполняется реиндексация. Требование
@@ -1007,11 +1069,44 @@ class Facade:
             except Exception as exc:   # ошибка операции пишется в журнал и прокидывается
                 error = f"{type(exc).__name__}"
                 self._record(name, 0.0, {}, error, args, kwargs)
+                self._measure(name, {}, (time.perf_counter() - t0) * 1000.0, error, args)
                 raise
-            self._record(name, (time.perf_counter() - t0) * 1000.0, data, None, args, kwargs)
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            self._record(name, elapsed, data, None, args, kwargs)
+            self._measure(name, data, elapsed, None, args)
             return data
 
         return wrapped
+
+    def _measure(self, name: str, data: dict, elapsed_ms: float,
+                 error: str | None, args: tuple) -> None:
+        """Дописать запись в журнал замера (W7), если он включён.
+
+        Запись делается ДО возврата ответа: агент, прервавший вывод, всё равно
+        оставляет след. Ошибка самой записи не глушится — она попадает в
+        stderr, потому что «включил замер и не увидел записей» — это дефект
+        инструмента, а не агента.
+        """
+        try:
+            from . import measure as measure_mod
+
+            if not measure_mod.enabled():
+                return
+            payload = util.dumps(data or {}) if isinstance(data, dict) else str(data or "")
+            op = name[3:] if name.startswith("op_") else name
+            primary = str(args[0]) if args and isinstance(args[0], (str, int)) else ""
+            measure_mod.record(
+                op=op, payload=payload, ms=elapsed_ms,
+                found=bool((data or {}).get("found")) if isinstance(data, dict) else False,
+                stale=bool((data or {}).get("stale")) if isinstance(data, dict) else False,
+                rev=str((data or {}).get("index_rev") or "") if isinstance(data, dict) else "",
+                exit_code=1 if error else 0,
+                phase=self.measure_phase, query_id=self.measure_query,
+                args_text=primary, extra={"error": error} if error else None,
+            )
+        except Exception as exc:  # noqa: BLE001 — но сказать о нём обязательно
+            print(f"[ragraf-measure] запись не выполнена: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
 
     def _install_guard(self) -> None:
         """Обернуть ВСЕ операции серверной проверкой свежести.
@@ -1037,13 +1132,44 @@ class Facade:
             setattr(self, name, self._wrap_guard(name, method))
 
     def _wrap_guard(self, name: str, method):
-        """Обёртка одной операции: сверка свежести ПЕРЕД работой."""
+        """Обёртка одной операции: сверка свежести ПЕРЕД работой.
+
+        После работы пометка устаревания ДОБАВЛЯЕТСЯ в ответ, если сторож
+        нашёл расхождение, а пересбор не выполнялся (W1). Это не оформление:
+        без пометки ответ по отставшему индексу читается как ответ по коду.
+        """
 
         def wrapped(*args, **kwargs):
             self._ensure_fresh()
-            return method(*args, **kwargs)
+            data = method(*args, **kwargs)
+            self._mark_stale_answer(data)
+            return data
 
         return wrapped
+
+    def _mark_stale_answer(self, data) -> None:
+        """Назвать устаревание в самом ответе: `stale` + `stale_reason`.
+
+        Поля ставятся только когда расхождение есть: `stale: false` в каждом
+        ответе превратило бы признак в шум. Список `stale_warnings` не
+        дублируется: у операции он уже есть по затронутым путям, здесь —
+        общая причина для всего ответа.
+        """
+        if not isinstance(data, dict) or data.get("stale") is not None:
+            return
+        fresh = self._freshness or {}
+        if not fresh.get("stale"):
+            return
+        reason = str(fresh.get("note") or fresh.get("warning") or "")
+        data["stale"] = True
+        data["stale_reason"] = reason or "индекс не совпал с кодом"
+        data.setdefault("stale_warnings", [])
+        data["stale_warnings"].append({
+            "path": "",
+            "reason": data["stale_reason"],
+            "suggest": ("пересоберите явно: `index`, `ensure` или "
+                        "`query … --reindex-on-stale`"),
+        })
 
     # ---------------- издание ----------------
 
@@ -2812,7 +2938,7 @@ class Facade:
         try:
             from . import watch as watch_mod
 
-            fresh = watch_mod.check(self.cfg, auto_reindex=True)
+            fresh = watch_mod.check(self.cfg, auto_reindex=self.reindex_on_read)
             self.category = fresh.category
             self._freshness = fresh.to_dict()
             self._fresh_checked_at = time.time()
@@ -2861,7 +2987,14 @@ class Facade:
         if self._rev_cache is None:
             self._rev_cache = util.read_json(path, default=None) or {}
             self._rev_stat = stamp
-            return self._rev_cache
+            # Паспорт проверяется и на ПЕРВОМ чтении. Измерено на инвариантах
+            # 29.11.2026: после переиндексации сброшенный кэш отдавал указатель
+            # `rev-0001` при запечатанной `rev-0004`, а следующий вызов — ещё и
+            # прежний `_rev_guard`. Пробы читали удалённую ревизию и объявляли
+            # живую связь нарушенной — то есть ложное нарушение откатывало
+            # здоровую мутацию.
+            self._rev_guard = self._guard_rev_pointer(self._rev_cache)
+            return self._rev_guard
         if stamp != self._rev_stat:
             # Ревизия сменилась в другом процессе: переоткрываем соединения,
             # иначе фасад продолжит читать прежние файлы хранилищ.
@@ -2985,6 +3118,27 @@ class Facade:
                       "entry_id": int(r["id"]), "suggest": "live_read"}
         return {k: v for k, v in out.items() if not v.get("resolved")}
 
+    def canon_notes(self) -> dict:
+        """Карта копий на текущую ревизию (W3): считается один раз на фасад.
+
+        Кэш привязан к ревизии: после переиндексации карта пересчитывается,
+        иначе выдача пометила бы копией файл, которого уже нет.
+        """
+        rev = self.current_rev() or ""
+        if not rev:
+            return {}
+        cached = self._canon_cache
+        if cached is not None and cached.get("rev") == rev:
+            return cached.get("notes") or {}
+        try:
+            from . import canon as canon_mod
+
+            notes = canon_mod.from_graph(self.graph, rev, getattr(self.cfg, "canon", []) or [])
+        except Exception:  # noqa: BLE001 — пометка копий не имеет права ронять ответ
+            notes = {}
+        self._canon_cache = {"rev": rev, "notes": notes}
+        return notes
+
     def make_env(self, op: str, provenance: str = "index") -> Envelope:
         state = self.edition_state()
         return Envelope(
@@ -3047,6 +3201,14 @@ class Facade:
             ).fetchall()
         ]
         lex_counts = self.lexvec.counts(rev)
+        # Векторы ревизии считаются в `lexvec.counts` под ключом `vec_chunk`
+        # (пересечение её chunk_id с содержимым vec0, см. docstring метода).
+        # Прежде здесь читался ключ `vectors`, которого counts не возвращает
+        # НИКОГДА: статус объявлял «вектор НЕДОСТУПЕН» при 22 406 живых векторах
+        # в собственной ревизии и 31 154 в CONBAT rev-0013 (замер 30.11.2026),
+        # а проверка качества на том же состоянии печатала ok с тем же числом —
+        # отчёт расходился сам с собой. Это и был блокер замера «векторный чанк».
+        vectors_in_rev = int(lex_counts.get("vec_chunk") or 0)
         env.result = {
             "rev": dict(row) if row else None,
             "coverage": cov,
@@ -3057,12 +3219,11 @@ class Facade:
             # лежат в ревизии; `vector_available` оставлено ради совместимости и
             # теперь означает ровно «поиск по смыслу возможен на этой ревизии».
             "vector_library": self.lexvec.vec_ok,
-            "vectors_indexed": int(lex_counts.get("vectors") or 0),
-            "vector_available": bool(self.lexvec.vec_ok
-                                     and int(lex_counts.get("vectors") or 0) > 0),
+            "vectors_indexed": vectors_in_rev,
+            "vector_available": bool(self.lexvec.vec_ok and vectors_in_rev > 0),
             "vector_note": (
                 ""
-                if self.lexvec.vec_ok and int(lex_counts.get("vectors") or 0) > 0
+                if self.lexvec.vec_ok and vectors_in_rev > 0
                 else ("библиотека и модель на месте, но векторов в ревизии нет: "
                       "поиск идёт по лексике"
                       if self.lexvec.vec_ok
@@ -3090,6 +3251,10 @@ class Facade:
             # Без этого блока 8-гигабайтный файл при трёх ревизиях данных
             # выглядел как норма.
             "storage": self._storage(rev),
+            # Разбор: сколько файлов не разобралось и почему. Замер 03.12.2026:
+            # `ensure` отрапортовал успех при 710 неразобранных файлах из 958,
+            # а причина лежала в `file.parse_note` и наружу не шла.
+            "parse": self._parse_health(rev, cov),
         }
         env.extra["counts"] = {
             "files": int(row["file_count"]) if row else 0,
@@ -3757,6 +3922,24 @@ class Facade:
                 self._answer_mode(env, f"Символ «{name}» не найден", [])
             return env.to_dict()
         env.result = rows
+        # W3: копии в `symbol` идут после канона. Замер 30.11.2026: из 43 строк
+        # 4 адреса были из `_ab`, 10 — из `probe-all`, при 45 копиях одного
+        # `Form1.cs`. Состав ответа не меняется: копия видна, но ниже и с полем
+        # `copy_of`.
+        notes = self.canon_notes()
+        if notes:
+            from . import canon as canon_mod
+
+            copies = canon_mod.apply_penalty(rows, notes)
+            if copies:
+                # Сортировка УСТОЙЧИВАЯ и только по признаку копии: исходный
+                # порядок `_symbol_rows` (объявление раньше ссылки) сохраняется,
+                # иначе правка переставила бы смысл ответа ради формы.
+                rows[:] = sorted(rows, key=lambda r: 1 if r.get("copy_of") else 0)
+                env.extra["copies_in_answer"] = copies
+                env.limits.append(
+                    f"копий в выдаче: {copies} из {len(rows)} — помечены полем "
+                    f"`copy_of` (канон выше копии)")
         # Контракт параметров из docblock'а (U2). Без этого вызывать функцию,
         # принимающую массив, приходится наугад: сигнатура "array $data" не
         # сообщает состав ключей, а docblock с psalm-описанием
@@ -4702,6 +4885,25 @@ class Facade:
         rev = self.current_rev()
         if not rev:
             return self._no_index(env)
+        # W4: словарь понятий корпуса. Русская формулировка («политика разряда»)
+        # не содержит идентификатора (`DischargePolicy`), и лексический канал
+        # ищет буквально — замер 30.11.2026: 2 из 3 эталонов промахнулись.
+        # Словарь ДОБАВЛЯЕТ слова к запросу; исходный текст остаётся в силе,
+        # поэтому без словаря поведение не меняется ни на байт.
+        search_query = query
+        try:
+            from . import synonyms as synonyms_mod
+
+            concepts = synonyms_mod.load(self.cfg.root)
+            addition, hits = concepts.expand(query)
+            if addition:
+                search_query = f"{query} {addition}"
+                env.extra["synonyms_applied"] = hits
+                env.extra["synonyms_terms"] = addition.split()
+            if concepts.error:
+                env.limits.append(f"словарь понятий не прочитан: {concepts.error}")
+        except Exception as exc:  # noqa: BLE001 — словарь не имеет права ронять поиск
+            env.limits.append(f"словарь понятий недоступен: {type(exc).__name__}")
         vector = None
         if self.embedder.available():
             try:
@@ -4716,7 +4918,7 @@ class Facade:
         # (символ, файловое окно, документ), и без запаса `limit` съедался бы
         # копиями одного и того же файла.
         fetch = max(int(limit) * 3, 12) if not kinds else max(int(limit) * 20, 200)
-        hits = self.lexvec.search_hybrid(rev, query, vector, limit=fetch)
+        hits = self.lexvec.search_hybrid(rev, search_query, vector, limit=fetch)
         # Один путь — одно место в ответе: лучший (первый по порядку выдачи) хит
         # на файл. Повтор пути читается агентом как «нашлось больше», хотя
         # файл тот же; проверка — tests/test_usefulness_contract.py.
@@ -4778,6 +4980,24 @@ class Facade:
                     f"режим code: скрыто хитов другого материала — {dropped}")
         if mode in ("docs", "themes"):
             self._apply_levels(env, rev, query, out, mode=mode, limit=int(limit))
+        # W3: канон впереди копии. Замер 30.11.2026: на запрос `bslc` все 20
+        # хитов были копиями прогонов стенда, канона в выдаче не было, и агент
+        # платил 826 токенов впустую. Меняется только ПОРЯДОК и пометка:
+        # состав ответа не расширяется.
+        if out:
+            notes = self.canon_notes()
+            if notes:
+                from . import canon as canon_mod
+
+                copies = canon_mod.apply_penalty(out, notes)
+                if copies:
+                    out[:] = canon_mod.sort_canon_first(out)
+                    env.extra["copies_in_answer"] = copies
+                    canon_paths = sorted({str(o.get("copy_of") or "") for o in out
+                                          if o.get("copy_of")})[:3]
+                    env.limits.append(
+                        f"копий в выдаче: {copies} из {len(out)} — копия не удалена, "
+                        f"но опущена ниже своего канона: " + ", ".join(canon_paths))
         env.result = out
         env.found = bool(out)
         if with_text and out:
@@ -4800,6 +5020,19 @@ class Facade:
             env.extra["suggest"] = ["repo_map", "symbol", "live_read"]
         env.extra["vector_used"] = bool(vector)
         env.extra["vector_available"] = self.lexvec.vec_ok
+        # W4(a): когда семантика выключена, это НАЗЫВАЕТСЯ. Тишина здесь
+        # означала, что агент считает выдачу смысловой, хотя она только
+        # лексическая: замер 30.11.2026 — `vectors_indexed=0` при живой
+        # библиотеке и модели, и в ответе об этом не было ни слова.
+        if not vector:
+            reason = "векторов в ревизии нет или модель недоступна"
+            try:
+                status = self.embedder.status()
+                if not status.available and getattr(status, "reason", ""):
+                    reason = str(status.reason)
+            except Exception:  # noqa: BLE001 — причина необязательна
+                pass
+            env.limits.append(f"семантика выключена: {reason}; поиск идёт по лексике")
         # Состав ответа по материалу: агент видит, что выдача целиком из
         # документов, и может сразу сузить запрос, а не платить вторым вызовом.
         if mix:
@@ -5213,6 +5446,120 @@ class Facade:
                 f"ответ длиннее 2 КБ ({len(text)} символов): сузьте запрос или "
                 f"уменьшите limit"
             )
+
+    def op_grep(self, pattern: str, path: str | None = None, ignore_case: bool = False,
+                all_hits: bool = True, limit: int = 0) -> dict:
+        """Исчерпывающий перебор по тексту индекса (W6).
+
+        ЗАЧЕМ ОТДЕЛЬНАЯ ОПЕРАЦИЯ. Замер 30.11.2026: нужны были ВСЕ вызовы
+        `WRITE_COMMAND` по семи деревьям; `search` отдаёт топ выдачи и на этот
+        вопрос не отвечает, поэтому снаружи был написан `survey.py`, а 42 адреса
+        из его итога в индексе не нашлись вовсе. Разница между «лучшее
+        совпадение» и «все совпадения» — не в удобстве, а в том, что обзор
+        множества без второго инструмента не строится.
+
+        ИСТОЧНИК — `chunk_text` + `chunk_map`: оба уже лежат в индексе, и
+        номер строки берётся из `chunk_map.start_line`, а не угадывается. Если
+        сохранённого текста нет (старая ревизия, чужой корпус) — честная
+        причина и предлагается `search`/`live_read`, а не пустой ответ.
+
+        ФОРМА ВЫВОДА — адреса `путь:строка:текст`: её можно сверить с `rg -n`
+        множествами, а не глазами.
+        """
+        import re as _re
+
+        env = self.make_env("grep")
+        rev = self.current_rev()
+        if not rev:
+            return self._no_index(env)
+        if not (pattern or "").strip():
+            env.found = False
+            env.error = "не задан шаблон: укажите --grep <регулярное выражение>"
+            return env.to_dict()
+        try:
+            rx = _re.compile(pattern, _re.IGNORECASE if ignore_case else 0)
+        except _re.error as exc:
+            env.found = False
+            env.error = f"шаблон не разобран: {exc}"
+            return env.to_dict()
+        # Чанки ревизии: файловые и символьные. Таблица — в лексическом
+        # хранилище (там же, где текст), а не в графе.
+        try:
+            rows = self.lexvec.conn.execute(
+                "SELECT chunk_id, path, source_kind, start_line FROM chunk_map"
+                " WHERE rev_id = ? AND path IS NOT NULL ORDER BY path, start_line",
+                (rev,),
+            ).fetchall()
+        except Exception as exc:  # noqa: BLE001 — отсутствие таблицы называется причиной
+            env.found = False
+            env.error = f"таблица чанков недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        wanted = str(path or "").strip()
+        if wanted:
+            rows = [r for r in rows if self._grep_path_match(str(r["path"]), wanted)]
+        ids = [str(r["chunk_id"]) for r in rows]
+        texts = self.lexvec.chunk_texts(rev, ids) if ids else {}
+        if ids and not texts:
+            env.found = False
+            env.error = ("в индексе нет сохранённого текста чанков: перебор невозможен; "
+                         "пересоберите индекс или используйте search/live_read")
+            return env.to_dict()
+        limit_n = 0 if all_hits else max(0, int(limit or 0))
+        found: dict[tuple[str, int], dict] = {}
+        for row in rows:
+            cid = str(row["chunk_id"])
+            raw = texts.get(cid)
+            if raw is None:
+                continue
+            path_s = util.to_posix(str(row["path"]))
+            start = int(row["start_line"] or 0)
+            lines = raw.splitlines()
+            for index, line in enumerate(lines):
+                # Строка 0 — служебный заголовок чанка («function foo (path:12)»),
+                # а не текст файла: совпадение в нём дало бы адрес заголовка
+                # вместо строки кода.
+                if index == 0 or not line or not rx.search(line):
+                    continue
+                line_no = start + index - 1 if start else 0
+                key = (path_s, int(line_no))
+                if key in found:
+                    # Тот же адрес из символьного и файлового чанка — одно
+                    # совпадение: считать дважды значило бы «удвоить» перебор.
+                    continue
+                found[key] = {
+                    "path": path_s,
+                    "line": int(line_no),
+                    "text": line.rstrip()[:400],
+                    "chunk_id": cid,
+                    "source_kind": str(row["source_kind"] or ""),
+                }
+                if limit_n and len(found) >= limit_n:
+                    break
+            if limit_n and len(found) >= limit_n:
+                break
+        items = [found[key] for key in sorted(found)]
+        env.result = items
+        env.found = bool(items)
+        env.extra["count"] = len(items)
+        env.extra["chunks_scanned"] = len(rows)
+        env.extra["source"] = "index:chunk_text"
+        env.extra["pattern"] = pattern
+        if not items:
+            env.extra["suggest"] = ["search", "live_read"]
+        if limit_n and len(items) >= limit_n:
+            env.limits.append(
+                f"обрезано на {len(items)} совпадениях (`--all-hits` — без предела)")
+        self.attach_stale(env, [item["path"] for item in items[:200]])
+        return env.to_dict()
+
+    @staticmethod
+    def _grep_path_match(path: str, wanted: str) -> bool:
+        """Фильтр пути: префикс каталога или glob, если в шаблоне есть `*`."""
+        need = util.to_posix(wanted).strip("/")
+        have = util.to_posix(path)
+        if "*" in need or "?" in need:
+            return util.glob_match(have, need)
+        return have == need or have.startswith(need + "/")
 
     def op_search_multi(self, queries: list[str], limit: int = 20,
                         scope: str | None = None, regex: bool = False,
@@ -6011,8 +6358,19 @@ class Facade:
                      f"режим `{self.capability()}`")
         lines.append(f"* обращений к индексу: **{figures['calls']}**, "
                      f"с фактами {figures['calls_with_facts']}, "
-                     f"фактов {figures['facts']}, попаданий "
-                     f"{figures['hit_rate'] if figures['hit_rate'] is not None else '—'}")
+                     f"фактов {figures['facts']}")
+        # W8: источник и СМЫСЛ числа называются рядом с числом. Замер 30.11.2026:
+        # сводка показывала долю попаданий 0,83 там, где из пяти содержательных
+        # вопросов был принят один факт (20 %). Это не ошибка арифметики, а
+        # разные предметы: «ответ не пуст» и «факт принят».
+        lines.append(
+            "* доля вызовов с непустым ответом: "
+            f"**{figures['hit_rate'] if figures['hit_rate'] is not None else '—'}** "
+            "(журнал вызовов; это НЕ доля принятых фактов), "
+            f"фактов на вызов: {summary.get('facts_per_call', '—')}")
+        if summary.get("journal_preexisting") is False:
+            lines.append("* журнал вызовов не создан: числа выше — нули, "
+                         "а не «индексом не пользовались»")
         lines.append(f"* заменено чтения файлов: **{figures['saved_calls']}**, "
                      f"ответов по устаревшей ревизии: {figures['stale_served']}, "
                      f"среднее время вызова: "
@@ -8324,6 +8682,19 @@ class Facade:
         ).fetchall()
         return {str(r["metric"]): r["value"] for r in rows}
 
+    def _parse_health(self, rev: str, cov: dict) -> dict:
+        """Сколько файлов не разобрано и по какой причине — по состоянию ревизии.
+
+        Зачем отдельный раздел. Молчание — измеренный дефект (03.12.2026):
+        `ensure` говорил «успех», а 710 файлов из 958 не разобрались, и
+        причина лежала в `file.parse_note`, куда никто не смотрел. Тонкий
+        индекс нельзя было отличить от нормального. Сам разбор — в
+        `indexer.parse_health`, один на всех потребителей.
+        """
+        from .indexer import parse_health
+
+        return parse_health(self.graph, rev, cov)
+
     def _table_names(self, rev: str) -> set[str]:
         if not store.table_exists(self.graph, "db_table"):
             return set()
@@ -8481,6 +8852,20 @@ class Facade:
             # 77,8 %, поэтому доля называется в каждом ответе.
             "evidence": evidence_mod.summarize(steps),
         }
+        # W5: доказан ли ответ. Замер 30.11.2026: `stated=0`, `derived=20` в одном
+        # ответе читались как «вызывают 20 мест». Теперь шапка называет
+        # `proven`/`cpg`, а строки `stated` и `derived` разделены — построить
+        # утверждение на выводе по имени нельзя без явного решения агента.
+        verdict = callers_verdict(
+            env.result["stated"], env.result["derived"],
+            cpg_used=self.capability_joern_used(),
+            name_links=len(name_links),
+        )
+        env.result.update(verdict)
+        env.extra["proven"] = verdict["proven"]
+        env.extra["cpg"] = verdict["cpg"]
+        if not verdict["proven"]:
+            env.limits.append(verdict["proven_reason"])
         env.found = bool(steps)
         ev = env.result["evidence"]
         if ev["derived"]:
@@ -9398,6 +9783,198 @@ class Facade:
         )
         return env.to_dict()
 
+    def op_communities(self, mode: str = "paths", level: int = 0, limit: int = 20,
+                       min_size: int = 0, llm: bool = False) -> dict:
+        """89. Иерархия сообществ: подсистемы по раскладке или по связям файлов.
+
+        Зачем. `repo_map` показывает размеры каталогов, `callers` — связи одного
+        символа, `pagerank` — важность. Вопрос «на какие подсистемы это
+        распадается и что в них» оставался без ответа. Здесь уровни: нижний —
+        мелкие группы, верхний — укрупнённые блоки, и отчёт на каждое сообщество.
+
+        Два режима, и их нельзя путать:
+          `paths` — группа = каталог (уровень = сколько сегментов пути отрезано).
+                    Работает на любом корпусе и ничего не выдумывает.
+          `graph` — кластеры по связям файлов (детерминированное распространение
+                    меток). Отказывает, если доказанных межфайловых рёбер мало:
+                    кластер на почти пустом графе был бы вымыслом.
+
+        Каждое ребро отчёта названо: `proven` — оба конца символы с путями;
+        `derived` — заглушка, имя которой однозначно совпало с символом одного
+        файла. Ничьё имя не используется, сводка говорит об этом прямо.
+
+        `llm=True` просит заголовок и сводку моделью; негодный ответ отвергается
+        с причиной, и возвращается детерминированная сводка.
+        """
+        env = self.make_env("communities")
+        module, refusal = self._feature_module("communities", "communities",
+                                              "community-hierarchy")
+        if refusal is not None:
+            return refusal
+        if not self.current_rev():
+            return self._no_index(env)
+        mode = str(mode or "paths")
+        if mode not in ("paths", "graph"):
+            env.found = False
+            env.error = f"режим {mode!r} не поддерживается: paths или graph"
+            return env.to_dict()
+        try:
+            data = module.build(self.graph, self.current_rev(), levels=3,
+                                min_size=int(min_size or 1), mode=mode)
+        except Exception as exc:  # noqa: BLE001 — причина названа, не трассировка
+            env.found = False
+            env.error = f"иерархия не построена: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        if not data.get("ok"):
+            env.found = False
+            env.error = str(data.get("detail") or data.get("reason") or "иерархия пуста")
+            env.result = {key: value for key, value in data.items() if key != "levels"}
+            env.extra["suggest"] = ["communities с mode=paths", "repo_map"]
+            return env.to_dict()
+        levels = data.get("levels") or []
+        index = max(0, min(int(level or 0), len(levels) - 1))
+        chosen = levels[index] if levels else {"items": [], "communities": 0}
+        items = list(chosen.get("items") or [])[:max(1, int(limit or 20))]
+        if llm and items:
+            from . import llm as llm_mod
+
+            client = None
+            try:
+                client = llm_mod.LLMClient()
+            except Exception:  # noqa: BLE001 — без модели остаётся детерминированная сводка
+                client = None
+            reasons: list[str] = []
+            for item in items:
+                if client is None:
+                    reasons.append("llm_unavailable: клиент не создан")
+                    break
+                extra, reason = module.describe_with_llm(client, item)
+                if extra:
+                    item.update(extra)
+                    item["summary_source"] = "llm"
+                else:
+                    item["summary_source"] = "deterministic"
+                    reasons.append(reason)
+            if reasons:
+                env.limits.append("сводка моделью: " + "; ".join(
+                    dict.fromkeys(reasons))[:300])
+        env.result = {
+            "mode": data.get("mode"), "level": index,
+            "levels": [{"level": item["level"], "communities": item["communities"],
+                        "files": item["files"]} for item in levels],
+            "communities": len(items), "items": items,
+            "files": data.get("files"), "digest": data.get("digest"),
+            "cross_file": data.get("cross_file"),
+            "truncated": chosen.get("truncated", 0),
+        }
+        env.found = bool(items)
+        if not env.found:
+            env.error = "на этом уровне нет сообществ с заданным min_size"
+            return env.to_dict()
+        cross = data.get("cross_file") or {}
+        env.extra["proven_edges"] = cross.get("proven")
+        env.extra["derived_edges"] = cross.get("derived")
+        if cross.get("proven") is not None:
+            env.limits.append(
+                f"межфайловых связей: доказанных {cross.get('proven')}, "
+                f"выведенных по имени {cross.get('derived')}, ничьих {cross.get('ambiguous')}")
+        if data.get("mode") == "graph":
+            env.limits.append("кластеры посчитаны по выведенным связям: см. cross_file")
+        return env.to_dict()
+
+    def op_bench_run(self, path: str = "", k: int = 5, limit: int = 0,
+                     include_context: bool = False) -> dict:
+        """88. Оценочный прогон: размеченный набор вопросов против текущего индекса.
+
+        Зачем операция, а не ещё один разовый инструмент. «Поиск стал лучше» —
+        утверждение о числе. Разовые замеры знали ровно одну меру каждый и жили
+        вне контракта ответа: у них не было ни ревизии в конверте, ни отказа по
+        изданию. Здесь тот же путь, что у агента: вопросы набора идут через
+        операции чтения ЭТОГО фасада, а вердикты считает судья без модели.
+
+        Что измеряется — и что нет. Вердикты относятся к ПОИСКУ: попал ли в
+        выдачу файл, сам узел или строка определения, найдены ли доказанные
+        вызыватели, достаточен ли извлечённый контекст. Ответа модели здесь
+        нет, и «промах» означает «выдача не содержит эталона», а не «ответ
+        неверен». Вопрос без вердикта (`unknown`: операция отказала, символа
+        нет в индексе) в знаменатель не входит — иначе сломанный прогон читался
+        бы как плохой поиск.
+
+        Эталон строгий. Если записанная строка определения уехала, попадание по
+        строке не засчитывается, а расхождение видно: `truth` у строки и
+        `truth_drift` в сводке. Набор, который молча следует за индексом,
+        измерял бы индекс сам по себе.
+
+        Набор по умолчанию — `bench/eval.yaml` в корне корпуса (схема описана в
+        `src/ragraf/bench.py`); другой набор — именем в `path`. `k` — сколько
+        хитов выдачи смотрит судья, `limit` — сколько вопросов прогонять (0 —
+        все), `include_context` — вернуть текст извлечённых чанков (дорого по
+        размеру ответа; нужно инструментам прогона, а не агенту).
+
+        Возможность издания enterprise (`bench-harness`): без действующей
+        лицензии операция отвечает отказом с причиной.
+        """
+        env = self.make_env("bench_run")
+        bench, refusal = self._feature_module("bench_run", "bench", "bench-harness")
+        if refusal is not None:
+            return refusal
+        if not self.current_rev():
+            return self._no_index(env)
+        target = Path(path) if path else Path(self.cfg.root) / bench.SET_NAME
+        if not target.is_file():
+            env.found = False
+            env.error = f"набор вопросов не найден: {util.to_posix(str(target))}"
+            env.extra["suggest"] = ["bench_run с путём к набору в path", "quality_suite"]
+            return env.to_dict()
+        data, problems = bench.load_set(target)
+        if problems:
+            # Схема закрытая: набор с лишним ключом или без эталона не
+            # «прочитается как получится» — иначе часть вопросов мерилась бы
+            # без цели, и сводка называла бы это поиском.
+            shown = "; ".join(problems[:20])
+            if len(problems) > 20:
+                shown += f"; … всего {len(problems)}"
+            env.found = False
+            env.error = f"набор вопросов не прошёл схему: {shown}"
+            env.result = {"problems": problems}
+            return env.to_dict()
+        total = len(data.get("questions") or [])
+        questions = list(data.get("questions") or [])
+        if int(limit or 0) > 0:
+            questions = questions[:int(limit)]
+        try:
+            result = bench.run(self, questions, k=k,
+                               include_context=bool(include_context),
+                               root=self.cfg.root)
+        except Exception as exc:  # noqa: BLE001 — причина названа, не трассировка
+            result = {"ok": False,
+                      "reason": f"прогон не выполнен: {type(exc).__name__}: {exc}"}
+        result["set"] = {
+            "path": util.to_posix(str(target)), "schema": data.get("schema"),
+            "fixed_at": data.get("fixed_at"), "source": data.get("source"),
+            "total": total,
+        }
+        env.result = result
+        env.found = bool(result.get("ok")) and bool(questions)
+        if not env.found:
+            env.error = str(result.get("reason") or "в наборе нет вопросов")
+            return env.to_dict()
+        summary = result.get("summary") or {}
+        env.extra["measures"] = "retrieval"
+        env.extra["model_free"] = True
+        if len(questions) < total:
+            env.limits.append(
+                f"прогнано {len(questions)} из {total} вопросов (limit)")
+        if summary.get("unknown"):
+            env.limits.append(
+                f"вопросов без вердикта: {summary['unknown']} — в долю попаданий "
+                "они не входят")
+        if summary.get("truth_drift"):
+            env.limits.append(
+                f"эталон разошёлся с файлами корпуса: {summary['truth_drift']} — "
+                "обновите набор, иначе мера относится к прошлому состоянию")
+        return env.to_dict()
+
     def op_quality_pair(self, from_run: int = 0, to_run: int = 0) -> dict:
         """50. Парный прогон: те же фиксированные кейсы, два прогона, вердикт по кейсам.
 
@@ -9511,6 +10088,559 @@ class Facade:
             {**data, "reason": data.get("reason") or "прореживание журнала прогонов"},
         )
         return env.to_dict()
+
+    # ---------------- инварианты: append-only набор (издание Pro) ----------------
+    #
+    # Почему отдельная возможность, а не продолжение `contract-pin`. Пин подписи
+    # отвечает «не изменилось ли ОБЪЯВЛЕНИЕ операции»; инвариант отвечает «держится
+    # ли СВОЙСТВО системы». Хеш описания ловит переименование параметра, но не
+    # ловит удаление ограничения в другом файле: описание операции при этом цело,
+    # а правило, на которое опирался клиент, исчезло. Общего у них только слово
+    # «пин», и складывать два разных предмета в один набор значило бы потерять
+    # различие между «контракт не менялся» и «свойство держится».
+
+    def _invariant_store(self, module):
+        """Хранилище набора: только контрольная база корпуса."""
+        return module.InvariantStore(self.control, root=str(self.cfg.root))
+
+    def _invariant_corpus_paths(self) -> dict[str, int]:
+        """Пути корпуса для адреса происхождения — тем же сканером, что индекс.
+
+        Секретоносные файлы и служебные каталоги сюда не попадают: адрес
+        происхождения не может быть путём, который проект запрещает открывать.
+        Число строк берётся у одного файла, когда он назван, — читать весь
+        корпус ради проверки адреса не нужно.
+        """
+        from . import corpus as corpus_mod
+
+        scanned = corpus_mod.scan(self.cfg, digest=False)
+        return {util.to_posix(item.path): 0 for item in scanned.files}
+
+    def _invariant_anchor(self, module, anchor: str, *, require_line: bool) -> str:
+        """Проверить адрес происхождения; вернуть причину отказа или пустую строку."""
+        paths = self._invariant_corpus_paths()
+        root = Path(str(self.cfg.root))
+
+        def _lines(relative: str) -> int:
+            candidate = (root / relative).resolve()
+            try:
+                candidate.relative_to(root.resolve())
+            except ValueError:
+                return 0
+            with candidate.open("rb") as handle:
+                return sum(1 for _ in handle)
+
+        return module.anchor_problem(anchor, paths, _lines, require_line=require_line)
+
+    def _invariant_fresh(self, reindex: bool):
+        """Свежесть для проб; после пересбора хранилища переоткрываются.
+
+        Почему переоткрытие, а не только сброс кэша номера. Переиндексация
+        заменяет файлы хранилищ (`graph.sqlite`), и соединение, открытое ДО неё,
+        продолжает читать прежний файл: `rev.json` уже называет новую ревизию, а
+        граф в руках фасада отвечает старой. Замер здесь: после пересбора проба
+        видела ревизию `rev-0001` при активной `rev-0003` — то есть инвариант
+        «связь есть» объявлялся нарушенным не потому, что связь исчезла, а
+        потому, что её не было видно. Ложное нарушение хуже пропуска: оно
+        откатывает здоровую мутацию.
+        """
+        from . import watch as watch_mod
+
+        fresh = watch_mod.check(self.cfg, auto_reindex=bool(reindex), force=True,
+                                use_cache=False)
+        if fresh.reindexed:
+            self._reopen_stores()
+            self._rev_cache = None
+        self._freshness = fresh.to_dict()
+        return fresh
+
+    def _invariant_reindex(self) -> dict:
+        """Пересобрать индекс тем же путём, что все остальные (с записью прогона)."""
+        return self._invariant_fresh(True).to_dict()
+
+    def _invariant_sources(self, module, *, reindex: bool = False):
+        """Состояние для проб: контрольная сумма, ревизия и чтение графа.
+
+        Свежесть проверяется ПРИНУДИТЕЛЬНО (force): сразу после мутации кэш
+        двадцатисекундной давности мог бы сказать «свежо» о состоянии, которого
+        уже нет. Пересбор — только по явному требованию: проверка набора не
+        имеет права молча переиндексировать чужой корпус.
+        """
+        fresh = self._invariant_fresh(bool(reindex))
+        rev = self.current_rev() or ""
+        graph = self.graph
+
+        def _nodes(name: str, path: str = "", limit: int = 20) -> list[dict]:
+            """Узлы по полному имени или по имени (плюс путь, если назван).
+
+            Узлы-заглушки отбрасываются: индекс создаёт их для цели, которой в
+            корпусе нет (`python:bar` без файла и строки). Заглушка удовлетворила
+            бы инвариант «символ существует» после удаления символа — то есть
+            ровно тот случай, ради которого набор и проверяется. Факт без
+            `path:line` здесь не факт.
+            """
+            sql = ("SELECT node_id, name, fqn, path, start_line FROM node"
+                   " WHERE rev_id = ? AND (fqn = ? OR name = ?)"
+                   " AND path IS NOT NULL AND path <> ''")
+            params: list[Any] = [rev, name, name]
+            if path:
+                sql += " AND path = ?"
+                params.append(util.to_posix(path))
+            sql += " ORDER BY path ASC, start_line ASC LIMIT ?"
+            params.append(limit)
+            try:
+                rows = graph.execute(sql, tuple(params)).fetchall()
+            except Exception:  # noqa: BLE001 — граф может быть без нужной ревизии
+                return []
+            return [{"node_id": str(row["node_id"]), "name": str(row["name"] or ""),
+                     "fqn": str(row["fqn"] or ""), "path": str(row["path"] or ""),
+                     "line": int(row["start_line"] or 0)} for row in rows]
+
+        def symbol_hits(name: str, path: str = "") -> list[dict]:
+            return _nodes(name, path)
+
+        def edge_hits(src: str, dst: str, kind: str) -> list[dict]:
+            """Рёбра `источник → приёмник`: направление то же, что у `facade._bfs`.
+
+            Развёрнутое направление здесь дало бы «связь есть» там, где её нет, —
+            ровно та ошибка, из-за которой матрица смежности уже ломала PageRank.
+
+            `kind="calls"` означает ЛЮБОЙ вызов (доказанный, вывод или встроенный),
+            потому что в корпусе без Joern доказанных вызовов не бывает вовсе, и
+            инвариант «foo вызывает bar» не должен падать от смены словаря. Вид
+            доказательства остаётся в улике: `provenance=derived` видно клиенту,
+            и выдать вывод за утверждение он не может.
+            """
+            kinds = (("calls", "calls_heuristic", "calls_builtin") if kind == "calls"
+                     else (kind,))
+            left = _nodes(src)
+            right = _nodes(dst)
+            if not left or not right:
+                return []
+            left_ids = [item["node_id"] for item in left]
+            right_ids = [item["node_id"] for item in right]
+            marks_l = ",".join("?" for _ in left_ids)
+            marks_r = ",".join("?" for _ in right_ids)
+            marks_k = ",".join("?" for _ in kinds)
+            sql = ("SELECT src, dst, kind, provenance, evidence_path, evidence_line"
+                   " FROM edge WHERE rev_id = ?"
+                   f" AND kind IN ({marks_k})"
+                   f" AND src IN ({marks_l}) AND dst IN ({marks_r})"
+                   " ORDER BY evidence_path ASC, evidence_line ASC LIMIT 20")
+            try:
+                rows = graph.execute(sql, tuple([rev] + list(kinds) + left_ids + right_ids)).fetchall()
+            except Exception:  # noqa: BLE001 — без рёбер ответ «не найдено», а не падение
+                return []
+            return [{"path": str(row["evidence_path"] or ""),
+                     "line": int(row["evidence_line"] or 0),
+                     "kind": str(row["kind"] or ""),
+                     "provenance": str(row["provenance"] or "")} for row in rows]
+
+        return module.Sources(
+            root=str(self.cfg.root),
+            rev_id=rev,
+            stale=bool(fresh.stale),
+            checksum_indexed=str(fresh.expected_hash or ""),
+            checksum_current=str(fresh.corpus_hash or ""),
+            capability=self.capability(),
+            files=int(fresh.files_now or 0),
+            symbol_hits=symbol_hits,
+            edge_hits=edge_hits,
+            note=str(fresh.note or ""),
+        )
+
+    def _invariant_refusal(self, env, module, exc) -> dict:
+        """Отказ слоя инвариантов тем же конвертом, что отказ издания."""
+        env.found = False
+        env.error = f"InvariantRefusal: {exc.message}"
+        env.extra["refused"] = {
+            "code": exc.code,
+            "reason": exc.message,
+            **exc.detail,
+        }
+        return env.to_dict()
+
+    def op_invariant_pin(self, key: str = "", statement: str = "",
+                         probe: dict | str | None = None, source: str = "",
+                         anchor: str = "", reason: str = "", agent: str = "") -> dict:
+        """82. Записать инвариант: утверждение, проба, происхождение.
+
+        Что это отвечает. «Что обязано держаться в этом проекте и чем это
+        доказано» — до сих пор ответ жил абзацами доктрины и проверками чекера,
+        то есть текстом, который нельзя перепроверить набором. Здесь ограничение
+        становится фактом: у него есть ключ, утверждение, машинная проба и адрес
+        происхождения `путь:строка`, который обязан существовать в корпусе.
+
+        Почему проба обязательна и почему она из закрытого списка. Инвариант без
+        пробы — обещание: его нельзя ни подтвердить, ни опровергнуть. Проба вне
+        списка означала бы произвольный код в наборе; пять видов покрывают
+        состояние индекса, символ, связь, объявленную проверку проекта и честное
+        «не проверяется» с причиной.
+
+        Набор append-only: второй пин на тот же ключ отвергается, правка записи
+        невозможна на уровне базы. Снятие — два действия (`release`, затем
+        `unpin`), и это не формальность: одно действие стирало бы различие между
+        «ограничение убрали» и «ограничение потеряли».
+        """
+        env = self.make_env("invariant_pin", provenance="state")
+        module, refusal = self._feature_module("invariant_pin", "invariants", "invariant-pin")
+        if refusal is not None:
+            return refusal
+        if isinstance(probe, str):
+            try:
+                probe = _json.loads(probe)
+            except _json.JSONDecodeError as exc:
+                env.found = False
+                env.error = f"InvariantRefusal: проба не разобрана как JSON: {exc}"
+                return env.to_dict()
+        try:
+            problem = self._invariant_anchor(module, anchor, require_line=True)
+            if problem:
+                raise module.InvariantError("anchor_not_found", problem, {"anchor": anchor})
+            data = self._invariant_store(module).pin(
+                key=key, statement=statement, probe=probe or {}, source=source,
+                anchor=anchor, reason=reason, actor=agent,
+            )
+        except module.InvariantError as exc:
+            return self._invariant_refusal(env, module, exc)
+        env.result = data
+        env.found = True
+        env.extra["key"] = data["key"]
+        env.extra["status"] = data["status"]
+        env.limits.append("набор append-only: запись не правится, снятие — две части (release, unpin)")
+        return env.to_dict()
+
+    def op_invariant_release(self, key: str = "", reason: str = "",
+                             anchor: str = "", agent: str = "") -> dict:
+        """83. Первая часть снятия: ограничение убрано из системы.
+
+        Пока стоит только она, пин остаётся в наборе и продолжает проверяться.
+        Это и есть различие, ради которого частей две: «решили убрать» и «убрали»
+        — разные факты, и второй нельзя вывести из первого.
+
+        Место удаления принимается как путь (строка необязательна): удалённой
+        строки в файле уже нет, и требовать её существования значило бы требовать
+        доказательства, которого не бывает.
+        """
+        env = self.make_env("invariant_release", provenance="state")
+        module, refusal = self._feature_module("invariant_release", "invariants", "invariant-pin")
+        if refusal is not None:
+            return refusal
+        try:
+            problem = self._invariant_anchor(module, anchor, require_line=False)
+            if problem:
+                raise module.InvariantError("anchor_not_found", problem, {"anchor": anchor})
+            data = self._invariant_store(module).release(
+                key, reason=reason, evidence=anchor, actor=agent,
+            )
+        except module.InvariantError as exc:
+            return self._invariant_refusal(env, module, exc)
+        env.result = data
+        env.found = True
+        env.extra["status"] = data["status"]
+        return env.to_dict()
+
+    def op_invariant_unpin(self, key: str = "", mode: str = "release",
+                           reason: str = "", reindex: bool = False,
+                           agent: str = "") -> dict:
+        """84. Вторая часть снятия: убрать из набора — только когда ограничения нет.
+
+        Проверка перед снятием исполняет пробу записи по текущему состоянию.
+        Три исхода, и они не смешиваются:
+
+          * проба держится → отказ `constraint_present`: снять пин, не тронув
+            систему, значит молча потерять ограничение;
+          * проба нарушена → снятие разрешено (ограничения больше нет);
+          * вердикта нет (устаревший индекс, проба `manual`) → отказ
+            `unverifiable_constraint`: недоказанное отсутствие не разрешает снять.
+
+        `mode=retire` — для утверждения, которое никогда не было настоящим: оно
+        остаётся в журнале отозванным. Это не лазейка: retire записывает ДРУГОЙ
+        факт («это не инвариант»), а не «ограничение убрано», и журнал его хранит.
+        """
+        env = self.make_env("invariant_unpin", provenance="state")
+        module, refusal = self._feature_module("invariant_unpin", "invariants", "invariant-pin")
+        if refusal is not None:
+            return refusal
+        try:
+            store = self._invariant_store(module)
+            row = store.by_key(key)
+            if row is None:
+                raise module.InvariantError("not_found", "инварианта с таким ключом нет",
+                                            {"key": key})
+            holds: bool | None = None
+            if mode == "release":
+                if row["kind"] == "manual":
+                    holds = None
+                else:
+                    sources = self._invariant_sources(module, reindex=bool(reindex))
+                    outcome = module.run_probe(row["probe"], sources)
+                    if outcome.get("verdict") == "hold":
+                        holds = True
+                    elif outcome.get("verdict") == "broken":
+                        holds = False
+                    else:
+                        holds = None
+            data = store.unpin(key, mode=mode, reason=reason,
+                               constraint_holds=holds, actor=agent)
+        except module.InvariantError as exc:
+            return self._invariant_refusal(env, module, exc)
+        env.result = data
+        env.found = True
+        env.extra["status"] = data["status"]
+        env.limits.append("запись остаётся в журнале: снятие не удаляет историю")
+        return env.to_dict()
+
+    def op_invariant_list(self, include_retired: bool = False) -> dict:
+        """85. Что в наборе: активные, снятые, отозванные и последний вердикт.
+
+        Пробы здесь НЕ исполняются: список — чтение реестра, а не проверка. Так
+        два действия не смешиваются: «что объявлено» и «что держится сейчас».
+        """
+        env = self.make_env("invariant_list", provenance="state")
+        module, refusal = self._feature_module("invariant_list", "invariants", "invariant-pin")
+        if refusal is not None:
+            return refusal
+        try:
+            store = self._invariant_store(module)
+            rows = store.all()
+            last = store.last_verdicts()
+        except module.InvariantError as exc:
+            return self._invariant_refusal(env, module, exc)
+        active = [row for row in rows if row["status"] == "pinned"]
+        rest = [row for row in rows if row["status"] != "pinned"]
+        def _pack(row: dict) -> dict:
+            out = dict(row)
+            verdict = last.get(row["key"]) or {}
+            out["last_verdict"] = str(verdict.get("verdict") or "")
+            out["last_run"] = int(verdict.get("run_id") or 0)
+            out["last_detail"] = str(verdict.get("detail") or "")
+            return out
+        data = {
+            "active": [_pack(row) for row in active],
+            "removed": [_pack(row) for row in rest] if include_retired else [],
+            "active_total": len(active),
+            "removed_total": len(rest),
+            "runs": store.runs(5),
+            "open_mutation": store.open_mutation(),
+            "source_kind": "invariant",
+        }
+        env.result = data
+        env.found = bool(active or rest)
+        env.extra["active_total"] = len(active)
+        env.extra["removed_total"] = len(rest)
+        if not rows:
+            env.limits.append("набор пуст: ни одно ограничение не объявлено")
+        return env.to_dict()
+
+    def op_invariant_verify(self, reindex: bool = False, record: bool = True) -> dict:
+        """86. Перепроверить ВЕСЬ набор по текущему состоянию.
+
+        Почему не «проверить изменённое». Список изменённых файлов отвечает на
+        вопрос «что я трогал», а не «что теперь неверно». Пятая правка ломает
+        ограничение в файле, которого она не касалась; проверка по диффу его не
+        осмотрит и отрапортует успех. Поэтому набор читается целиком, и каждая
+        проба заново смотрит на состояние.
+
+        Вердикты: `hold` — весь набор держится; `partial` — часть записей не
+        проверена (устаревший индекс, проба manual), и выдавать это за успех
+        нельзя; `broken` — есть нарушение; `empty` — набор пуст, и `hold` тут
+        был бы ложью.
+
+        `reindex=true` пересобирает индекс перед проверкой (с записью прогона в
+        реестр) и только тогда: молча переиндексировать корпус проверка не имеет
+        права.
+        """
+        env = self.make_env("invariant_verify", provenance="state")
+        module, refusal = self._feature_module("invariant_verify", "invariants", "invariant-pin")
+        if refusal is not None:
+            return refusal
+        try:
+            sources = self._invariant_sources(module, reindex=bool(reindex))
+            data = module.verify(self._invariant_store(module), sources,
+                                 record=bool(record))
+        except module.InvariantError as exc:
+            return self._invariant_refusal(env, module, exc)
+        env.result = data
+        env.found = True
+        env.extra["verdict"] = data["verdict"]
+        env.extra["broken_keys"] = data.get("broken_keys") or []
+        env.extra["digest"] = data.get("digest")
+        if data["verdict"] == "partial":
+            env.limits.append("часть набора не проверена: вердикт partial, не hold")
+        if data["verdict"] == "empty":
+            env.limits.append("набор пуст: удерживать нечего")
+        return env.to_dict()
+
+    def op_invariant_mutation(self, action: str = "begin", mutation_id: str = "",
+                              paths: list[str] | None = None, note: str = "",
+                              reindex: bool = True, on_violation: str = "rollback",
+                              agent: str = "") -> dict:
+        """87. Мутация под охраной набора: снимок области, проверка, откат всей области.
+
+        Зачем. Между «правка прошла» и «система цела» стоит проверка, а между
+        «проверка нашла нарушение» и «система снова цела» — откат. Чинить
+        найденное место на месте нельзя: починка оставляет состояние, которого
+        никто не проверял, и следующая правка опирается на неизвестное.
+
+        Область объявляется вызывающим (`paths`, шаблоны по POSIX-пути). Файлы
+        области снимаются ДО правки в `.ragraf/mutations/<id>/`, то есть вне
+        корпуса: снимок не двигает контрольную сумму. Файлы, изменённые вне
+        области, называются в ответе — их копии нет, и обещать их возврат было
+        бы ложью.
+
+        `commit` проверяет набор (при `reindex=true` — после пересбора индекса:
+        иначе пробы читали бы прошлое) и при нарушении возвращает ВСЮ область.
+        `on_violation=accept` существует для осознанно принятого нарушения: без
+        него инструмент пришлось бы обходить.
+        """
+        env = self.make_env("invariant_mutation", provenance="state")
+        module, refusal = self._feature_module("invariant_mutation", "invariants", "invariant-pin")
+        if refusal is not None:
+            return refusal
+        action = str(action or "begin")
+        if action not in module.MUTATION_ACTIONS:
+            env.found = False
+            env.error = (f"InvariantRefusal: действие {action!r} вне списка "
+                         f"({', '.join(module.MUTATION_ACTIONS)})")
+            return env.to_dict()
+        if on_violation not in module.ON_VIOLATION:
+            env.found = False
+            env.error = (f"InvariantRefusal: on_violation {on_violation!r} вне списка "
+                         f"({', '.join(module.ON_VIOLATION)})")
+            return env.to_dict()
+        from . import corpus as corpus_mod
+
+        store = None
+        try:
+            store = self._invariant_store(module)
+            if action == "list":
+                data = {"mutations": store.mutations(20), "source_kind": "invariant_mutation"}
+                env.result = data
+                env.found = bool(data["mutations"])
+                return env.to_dict()
+            if action == "begin":
+                patterns = [str(item) for item in (paths or []) if str(item).strip()]
+                if not patterns:
+                    raise module.InvariantError(
+                        "scope_required",
+                        "мутация без объявленной области не откатывается: назовите paths",
+                    )
+                scanned = corpus_mod.scan(self.cfg, digest=True)
+                by_path = {util.to_posix(item.path): item for item in scanned.files}
+                scope = module.match_scope(list(by_path), patterns)
+                # Пустое совпадение не отказ: мутация может ДОБАВИТЬ первый файл
+                # области, и откат обязан убрать его. Но ответ называет число
+                # снятых файлов: опечатка в шаблоне видна, а не скрыта.
+                files = [by_path[path] for path in scope]
+                # Манифест хранит отпечаток ВСЕГО корпуса: иначе файлы вне
+                # области выглядели бы «добавленными» и попадали бы в отчёт
+                # как чужие правки. Копия снимается только с области.
+                manifest = module.mutation_manifest(
+                    [{"path": item.path, "sha256": item.sha256, "bytes": item.bytes}
+                     for item in scanned.files], patterns)
+                started = store.add_mutation(scope=patterns, manifest=manifest,
+                                             note=note, actor=agent)
+                try:
+                    saved = module.snapshot_files(
+                        str(self.cfg.root), started["mutation_id"],
+                        [{"path": item.path, "sha256": item.sha256, "bytes": item.bytes}
+                         for item in files])
+                except module.InvariantError as exc:
+                    store.close_mutation(started["mutation_id"], status="failed",
+                                         detail={"reason": exc.message, "code": exc.code})
+                    module.cleanup_snapshot(str(self.cfg.root), started["mutation_id"])
+                    raise
+                started.update({"files": len(saved),
+                                "bytes": int(sum(v["bytes"] for v in saved.values())),
+                                "patterns": patterns,
+                                "matched": len(scope)})
+                env.result = started
+                env.found = True
+                env.extra["mutation_id"] = started["mutation_id"]
+                env.limits.append("снимок области: файлы вне области не откатываются "
+                                  "и называются при commit")
+                if not scope:
+                    env.limits.append("область не совпала ни с одним существующим файлом: "
+                                      "откат затронет только добавленные")
+                return env.to_dict()
+            row = store.mutation(mutation_id)
+            if row is None:
+                raise module.InvariantError("not_found", "мутации с таким id нет",
+                                            {"mutation_id": mutation_id})
+            if row["status"] != "open":
+                raise module.InvariantError(
+                    "not_open", f"мутация в состоянии {row['status']}: действие неприменимо",
+                    {"mutation_id": mutation_id, "status": row["status"]})
+            scanned = corpus_mod.scan(self.cfg, digest=True)
+            after = {util.to_posix(item.path): item.sha256 for item in scanned.files}
+            before = dict((row.get("manifest") or {}).get("before") or {})
+            patterns = list((row.get("manifest") or {}).get("scope") or row.get("scope") or [])
+            if action == "abort":
+                restored = module.restore_files(str(self.cfg.root), mutation_id,
+                                                row.get("manifest") or {}, before, after,
+                                                patterns)
+                fresh = self._invariant_reindex() if reindex else None
+                store.close_mutation(mutation_id, status="aborted",
+                                     detail={"restore": restored,
+                                             "reindexed": bool(fresh)})
+                module.cleanup_snapshot(str(self.cfg.root), mutation_id)
+                data = {"mutation_id": mutation_id, "status": "aborted",
+                        "restore": restored,
+                        "reindexed": bool(fresh),
+                        "reindex_rev": (fresh or {}).get("reindex_rev") or "",
+                        "source_kind": "invariant_mutation"}
+                env.result = data
+                env.found = True
+                env.extra["status"] = "aborted"
+                return env.to_dict()
+            # commit: пересобрать (если велено), проверить набор, при нарушении — откат.
+            sources = self._invariant_sources(module, reindex=bool(reindex))
+            run = module.verify(store, sources, record=True)
+            restore = None
+            status = "accepted"
+            if run["verdict"] == "broken" and on_violation == "rollback":
+                # Переснять состояние ПОСЛЕ проверки: за время проверки в дерево
+                # могла прийти другая правка, и откатывать надо то, что видно.
+                fresh_scan = corpus_mod.scan(self.cfg, digest=True)
+                now_map = {util.to_posix(item.path): item.sha256 for item in fresh_scan.files}
+                restore = module.restore_files(str(self.cfg.root), mutation_id,
+                                               row.get("manifest") or {}, before, now_map,
+                                               patterns)
+                after_reindex = None
+                if reindex:
+                    # Индекс описывает откаченное состояние только после пересбора:
+                    # иначе следующий агент прочитал бы мутацию, которой уже нет.
+                    after_reindex = self._invariant_reindex()
+                status = "rolled_back" if restore.get("complete") else "partial_rollback"
+                detail = {"verdict": run["verdict"], "broken_keys": run["broken_keys"],
+                          "restore": restore, "run_id": run["run_id"],
+                          "reindexed_after": bool(after_reindex),
+                          "reindex_rev": (after_reindex or {}).get("reindex_rev") or ""}
+            else:
+                detail = {"verdict": run["verdict"], "broken_keys": run["broken_keys"],
+                          "run_id": run["run_id"], "accepted_on_violation":
+                          bool(run["verdict"] == "broken")}
+            store.close_mutation(mutation_id, status=status, detail=detail,
+                                 run_id=int(run["run_id"] or 0))
+            module.cleanup_snapshot(str(self.cfg.root), mutation_id)
+            data = {"mutation_id": mutation_id, "status": status,
+                    "verdict": run["verdict"], "broken_keys": run["broken_keys"],
+                    "unverified_keys": run["unverified_keys"],
+                    "restore": restore, "digest": run["digest"],
+                    "run_id": run["run_id"], "source_kind": "invariant_mutation"}
+            env.result = data
+            env.found = True
+            env.extra["status"] = status
+            env.extra["verdict"] = run["verdict"]
+            env.extra["rolled_back"] = status in ("rolled_back", "partial_rollback")
+            if status == "partial_rollback":
+                env.limits.append("откат неполный: названы файлы вне области и проблемы снимка")
+            if run["verdict"] == "partial":
+                env.limits.append("вердикт partial: часть набора не проверена, откат не выполнялся")
+            return env.to_dict()
+        except module.InvariantError as exc:
+            return self._invariant_refusal(env, module, exc)
 
     # ---------------- общий индекс команды (издание Pro) ----------------
     #
@@ -9816,6 +10946,304 @@ class Facade:
             "reason": f"mode={env.extra['mode']}",
             "state": "ok",
         })
+        return env.to_dict()
+
+    # ---------------- обмен навыками (возможности skills-mcp и skill-exchange) ----------------
+    #
+    # Зачем отдельный слой. Каталог (`skills-catalog`) отвечает «что есть в
+    # навыках проекта» и умеет читать своё. Обмен отвечает на другой вопрос:
+    # «что есть у ВСЕХ моих клиентов и как перенести набор целиком, не потеряв
+    # ни файла». Механика — `skillregistry.py` (источники), `skillpack.py`
+    # (манифест), `skillx.py` (бандл), `harnesses.py` (запись в клиента).
+    #
+    # Границы: чтение источников ничего не меняет; экспорт не пишется в корпус
+    # мимо `.ragraf/`; импорт не трогает чужие ключи конфигурации и делает
+    # резервную копию каждого файла.
+
+    def _skill_registry(self, extra: str = ""):
+        """Реестр навыков корпуса и объявленных харнессов.
+
+        `extra` — каталог, названный явно (через запятую): путь из аргумента,
+        а не из объявления, и в отчёте он так и называется.
+        """
+        from . import skillregistry
+
+        dirs = [item.strip() for item in str(extra or "").split(",") if item.strip()]
+        return skillregistry.registry_from_config(self.cfg, extra_dirs=dirs)
+
+    def _skillx_refusal(self, env, operation: str, feature: str, code: str,
+                        reason: str, detail: dict | None = None) -> dict:
+        """Конверт отказа обмена: код, причина, возможность (как у каталога)."""
+        env.found = False
+        env.error = f"SkillExchangeError: {code}: {reason}"
+        env.extra["refused"] = {
+            "reason": reason,
+            "operation": operation,
+            "feature": feature,
+            "code": code,
+            **(detail or {}),
+        }
+        return env.to_dict()
+
+    def _skill_scanner(self):
+        """Поиск значений хранилища в текстах навыка: имя записи, не значение.
+
+        Хранилище недоступно — `None`, и вызывающий обязан назвать это
+        предупреждением `secret_scan_unavailable`: молчаливый пропуск проверки
+        хуже самой проверки.
+        """
+        from . import secretscan
+        from . import vault as vault_mod
+
+        try:
+            store = vault_mod.Vault()
+            values, _skipped, _health = secretscan.collect_values(store)
+        except Exception:  # noqa: BLE001 — нет ключа/библиотеки — это причина
+            return None
+        if not values:
+            return None
+        pattern = secretscan.leak_pattern(values)
+
+        def scan(text: str) -> tuple[str, str]:
+            if not secretscan.scan_text(pattern, text):
+                return "", ""
+            for name, value in values.items():
+                if value and value in text:
+                    return name, "value_found"
+            return "<unknown>", "value_found"
+
+        return scan
+
+    def op_skill_sources(self, extra: str = "") -> dict:
+        """Источники навыков: корпус, харнессы, явный каталог — с причинами.
+
+        Ответ говорит не только «сколько навыков», но и «почему источника нет»:
+        `no_dir`, `empty`, `bad_name`, `name_mismatch`. Иначе агент видит пустой
+        список и делает вывод «навыков нет» там, где их не нашли.
+        """
+        env = self.make_env("skill_sources")
+
+        try:
+            data = self._skill_registry(extra).catalog()
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"реестр навыков недоступен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data["sources"]
+        env.found = bool(data["sources"])
+        env.extra["source"] = "skills"
+        env.extra["schema"] = data["schema"]
+        env.extra["total_sources"] = data["total_sources"]
+        env.extra["available_sources"] = data["available_sources"]
+        env.extra["total_skills"] = data["total_skills"]
+        env.extra["publishable_skills"] = data["publishable_skills"]
+        env.extra["note"] = data["note"]
+        return env.to_dict()
+
+    def op_skill_entry(self, uri: str = "") -> dict:
+        """Запись навыка по SEP-2640: URI, frontmatter, файлы с хэшами."""
+        env = self.make_env("skill_entry")
+        from . import skillregistry
+
+        try:
+            data = self._skill_registry().entry(uri)
+        except skillregistry.RegistryError as exc:
+            return self._skillx_refusal(env, "skill_entry", "skills-mcp",
+                                        exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"реестр навыков недоступен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "skills"
+        env.extra["skill"] = data.get("uri", "")
+        return env.to_dict()
+
+    def op_skill_export(self, bundle: str = "", source: str = "",
+                        skills: str = "", instructions: str = "",
+                        out: str = "", agent_id: str = "",
+                        agent_name: str = "", agent_body: str = "",
+                        extra: str = "", http_catalog: bool = False,
+                        base_url: str = "") -> dict:
+        """Собрать бандл навыков для переноса в другой харнесс.
+
+        `bundle` — имя набора; `source` и `skills` — что именно берём (через
+        запятую). В бандл входят только существующие навыки; выбор назван в
+        ответе, чтобы «перенёс всё» можно было проверить списком.
+        """
+        env = self.make_env("skill_export")
+        from . import skillpack
+        from . import skillx
+
+        root = self.cfg.root
+        scanner = self._skill_scanner()
+        agent = {
+            "id": agent_id or skillpack.slug(bundle or ""),
+            "name": agent_name or bundle or "",
+            "description": agent_name or bundle or "",
+            "mode": "primary",
+            "permissions": {"skill": "allow", "edit": "ask", "bash": "ask"},
+            "body": agent_body,
+        }
+        try:
+            registry = self._skill_registry(extra)
+            result = skillx.export_bundle(
+                root, bundle, registry,
+                sources=[s for s in str(source or "").split(",") if s.strip()],
+                skills=[s for s in str(skills or "").split(",") if s.strip()],
+                instructions=instructions or None,
+                agent=agent if (agent_id or agent_name or agent_body) else None,
+                out=out or None, scanner=scanner,
+                index_rev=self.current_rev() or "",
+                version=__version__,
+            )
+        except skillx.SkillxError as exc:
+            return self._skillx_refusal(env, "skill_export", "skill-exchange",
+                                        exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"экспорт бандла не выполнен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        manifest = result["manifest"]
+        env.result = {
+            "bundle": result["bundle"],
+            "name": manifest["name"],
+            "content_digest": manifest["content_digest"],
+            "skills": [{"name": item["name"], "source": item["source"],
+                        "files": len(item["files"]), "bytes": item["bytes"]}
+                       for item in manifest["skills"]],
+            "totals": manifest["totals"],
+        }
+        if http_catalog:
+            # Каталог пишется рядом с бандлом и живёт отдельно от него: клиент
+            # со `skills.urls` догоняет изменения сам, без повторного импорта.
+            from . import skillhttp
+
+            try:
+                env.result["catalog"] = skillhttp.write_catalog(
+                    result["bundle"], base_url=base_url)
+            except skillhttp.HttpError as exc:
+                return self._skillx_refusal(env, "skill_export", "skill-exchange",
+                                            exc.code, exc.message, exc.detail)
+        env.found = True
+        env.extra["source"] = "bundle"
+        warnings = list(manifest.get("warnings") or [])
+        if scanner is None:
+            warnings.append({"code": "secret_scan_unavailable",
+                             "note": "хранилище секретов недоступно: "
+                                      "тексты не сверялись"})
+        env.extra["warnings"] = warnings
+        return env.to_dict()
+
+    def op_skill_import(self, bundle: str = "", to: str = "",
+                        materialize: bool = False, on_conflict: str = "skip",
+                        project: bool = False, with_agent: bool = True,
+                        dry_run: bool = True) -> dict:
+        """Перенести бандл в харнесс: план (по умолчанию) или запись.
+
+        Умолчание `dry_run=True` — не осторожность ради осторожности: импорт
+        пишет файлы и правит чужую конфигурацию, и цена ошибки не в откате, а
+        в том, что агент работает не с тем набором. Явное `dry_run=False` —
+        осознанное «пиши».
+        """
+        env = self.make_env("skill_import")
+        from . import harnesses
+        from . import skillx
+
+        target = str(to or "").strip()
+        if not target:
+            return self._skillx_refusal(env, "skill_import", "skill-exchange",
+                                        "no_target",
+                                        "не назван харнесс: укажите --to <slug>",
+                                        {"known": sorted(harnesses.load(
+                                            self.cfg.root))})
+        try:
+            result = skillx.import_bundle(
+                self.cfg.root, bundle, target,
+                materialize=bool(materialize),
+                on_conflict=str(on_conflict or "skip"),
+                project=bool(project), with_agent=bool(with_agent),
+                dry_run=bool(dry_run),
+            )
+        except skillx.SkillxError as exc:
+            return self._skillx_refusal(env, "skill_import", "skill-exchange",
+                                        exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"импорт бандла не выполнен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        plan_data = result["plan"]
+        env.result = {
+            "dry_run": result["dry_run"],
+            "harness": plan_data["harness"]["id"],
+            "shape": plan_data["shape"],
+            "agent_id": plan_data["agent_id"],
+            "root": plan_data["root"],
+            "config": plan_data["config"],
+            "counts": plan_data["counts"],
+            "skipped": plan_data["skipped"],
+            "manual": plan_data["manual"],
+            "restart_required": plan_data["restart_required"],
+            "verify": {"ok": result["verify"]["ok"],
+                       "checked_files": result["verify"]["checked_files"],
+                       "digest_ok": result["verify"]["digest_ok"]},
+            "operation_id": (result.get("applied") or {}).get("operation_id", ""),
+            "written": len((result.get("applied") or {}).get("written") or []),
+        }
+        env.found = True
+        env.extra["source"] = "bundle"
+        if result.get("applied"):
+            env.extra["errors"] = result["applied"].get("errors") or []
+        return env.to_dict()
+
+    def op_skill_verify(self, bundle: str = "") -> dict:
+        """Сверить бандл с манифестом: файлы, хэши, размеры, отпечаток."""
+        env = self.make_env("skill_verify")
+        from . import skillx
+
+        try:
+            data = skillx.verify_bundle(bundle)
+        except skillx.SkillxError as exc:
+            return self._skillx_refusal(env, "skill_verify", "skill-exchange",
+                                        exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"сверка бандла не выполнена: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = bool(data["ok"])
+        env.extra["source"] = "bundle"
+        return env.to_dict()
+
+    def op_skill_sign(self, bundle: str = "", key: str = "") -> dict:
+        """Подписать бандл ключом Ed25519 (уровень enterprise).
+
+        Ключа нет — отказ `signing_unavailable`, а не «подписи нет, но
+        выглядит как подписано». Проверка подписи живёт в `skill_verify`:
+        подписанный бандл, у которого поехал байт, не пройдёт сверку и не
+        будет импортирован.
+        """
+        env = self.make_env("skill_sign")
+        from . import signing
+        from . import skillx
+
+        try:
+            data = skillx.sign_bundle(bundle, key or None)
+        except skillx.SkillxError as exc:
+            return self._skillx_refusal(env, "skill_sign", "skill-attestation",
+                                        exc.code, exc.message, exc.detail)
+        except signing.SigningUnavailable as exc:
+            return self._skillx_refusal(env, "skill_sign", "skill-attestation",
+                                        "signing_unavailable", str(exc),
+                                        {"bundle": str(bundle)})
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"подпись бандла не выполнена: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "bundle"
         return env.to_dict()
 
     def close(self) -> None:

@@ -116,6 +116,34 @@ def main() -> int:
     check(call["kind"] == "file_search",
           "tool_input строкой JSON тоже разбирается", str(call))
 
+    # Замер 03.12.2026: режим `deny` отказывал `query grep` и `query search "rg"`
+    # — сам CLI попадал под шаблоны файлового поиска, и гейт запрещал тот канал,
+    # который советует. Операция индекса остаётся операцией индекса, что бы ни
+    # стояло в аргументе запроса.
+    cli_prefix = 'python tools\\ragraf.py'
+    for command, label in (
+        (f'{cli_prefix} -p config\\ragraf.yaml query grep "op_missing"', "query grep"),
+        (f'{cli_prefix} -p config\\ragraf.yaml query search "rg"', "query search с «rg»"),
+        (f'{cli_prefix} -p config\\ragraf.yaml query search_multi --queries "grep|findstr"',
+         "search_multi с базой из grep/findstr"),
+        ('pwsh -File scripts\\ragraf.ps1 -Project config\\ragraf.yaml query symbol --name x',
+         "scripts\\ragraf.ps1"),
+        ("python -m ragraf.cli -p config\\ragraf.yaml query search x", "python -m ragraf.cli"),
+    ):
+        call = gate_mod.classify_call("pwsh", {"command": command})
+        check(call["kind"] == "index",
+              f"CLI RAGRAF ({label}) — обращение к индексу, а не файловый поиск", str(call))
+    call = gate_mod.classify_call("pwsh", {"command": "rg -n op_missing src"})
+    check(call["kind"] == "file_search",
+          "сам `rg` остался файловым поиском (приманка)", str(call))
+    call = gate_mod.classify_call("pwsh", {"command": "Select-String -Path a.php -Pattern x"})
+    check(call["kind"] == "file_search",
+          "Select-String остался файловым поиском (приманка)", str(call))
+    cli_decision = gate_mod.decide({"kind": "index", "corpus": "probe", "fresh": True,
+                                    "index_used": False}, mode="deny")
+    check(cli_decision.verdict == "allow",
+          "в режиме deny обращение к индексу разрешено", cli_decision.verdict)
+
     tmp = Path(tempfile.mkdtemp(prefix="ragraf_gate_"))
     try:
         st = gate_mod.GateState(tmp / "gate_state.json")

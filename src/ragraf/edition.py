@@ -91,6 +91,13 @@ PUBKEY_ENV = "RAGRAF_EDITION_PUBKEY"
 PUBKEY_FILE = pubkey_file()
 
 SUPPORTED_SCHEMA = 1
+
+# Важность возможности: закрытый диапазон, в котором владелец оценивает идею
+# (1 — мелочь, 10 — потеря доверия к факту). Порог Pro живёт в ДАННЫХ
+# (`importance_policy.pro_max`), а не здесь: решение об уровне лицензии —
+# коммерческое, и менять его правкой кода нельзя.
+IMPORTANCE_MIN = 1
+IMPORTANCE_MAX = 10
 # Закрытый список статусов возможности. Значение вне списка — отказ проверки
 # данных, а не «неизвестный статус, значит объявлена»: иначе опечатка
 # `shippd` тихо означала бы что угодно, и объявленное без кода прошло бы
@@ -182,6 +189,29 @@ def baseline_problems(raw: Any) -> list[str]:
         problems.append(
             f"license.required_from={license_block.get('required_from')!r} отсутствует в order"
         )
+    # Правило уровня лицензии: в Pro действуют возможности до порога важности
+    # включительно, в Enterprise — все. Порог объявлен данными, и проверка ниже
+    # не даёт записать важную возможность в Pro «по привычке»: расхождение
+    # данных и правила иначе проявилось бы только в счёте покупателя.
+    policy = raw.get("importance_policy")
+    pro_max: int | None = None
+    if policy is not None:
+        if not isinstance(policy, dict):
+            problems.append("раздел importance_policy не объектом")
+        else:
+            value = policy.get("pro_max")
+            if (not isinstance(value, int) or isinstance(value, bool)
+                    or not IMPORTANCE_MIN <= value <= IMPORTANCE_MAX):
+                problems.append(
+                    f"importance_policy.pro_max={value!r}: ожидалось целое "
+                    f"{IMPORTANCE_MIN}..{IMPORTANCE_MAX}"
+                )
+            else:
+                pro_max = value
+            if not str(policy.get("since") or "").strip():
+                problems.append(
+                    "importance_policy.since не названа: правило без даты нельзя проверить"
+                )
     features = raw.get("features")
     if not isinstance(features, list) or not features:
         problems.append("раздел features пуст: возможностей нет вовсе")
@@ -208,6 +238,24 @@ def baseline_problems(raw: Any) -> list[str]:
                 f"возможность «{name}»: статус {status!r} вне закрытого списка "
                 f"{', '.join(FEATURE_STATUSES)}"
             )
+        importance = item.get("importance")
+        if importance is not None:
+            if (not isinstance(importance, int) or isinstance(importance, bool)
+                    or not IMPORTANCE_MIN <= importance <= IMPORTANCE_MAX):
+                problems.append(
+                    f"возможность «{name}»: importance={importance!r}, ожидалось целое "
+                    f"{IMPORTANCE_MIN}..{IMPORTANCE_MAX}"
+                )
+            elif pro_max is None:
+                problems.append(
+                    f"возможность «{name}»: важность объявлена, а importance_policy.pro_max — "
+                    "нет: порог Pro нечем проверить"
+                )
+            elif edition == "pro" and int(importance) > pro_max:
+                problems.append(
+                    f"возможность «{name}»: важность {importance}/10 выше порога Pro "
+                    f"({pro_max}/10) — такая возможность объявляется в издании не ниже enterprise"
+                )
         planned = str(item.get("planned") or "").strip()
         if status == "declared" and not planned:
             problems.append(
@@ -288,6 +336,29 @@ def rank(baseline: dict[str, Any], name: str) -> int:
 
 def feature_index(baseline: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(item["name"]): item for item in baseline.get("features") or []}
+
+
+def importance_note(baseline: dict[str, Any], feature: str, edition: str) -> str:
+    """Причина отказа по ВАЖНОСТИ для действующего издания, или пустая строка.
+
+    Нужна, чтобы отказ говорил «эта доработка выше порога Pro», а не только
+    «нужно издание enterprise»: второе читается как «допишите лицензию», хотя
+    дело не в подписи, а в правиле уровня лицензии.
+    """
+    item = feature_index(baseline).get(str(feature or "")) or {}
+    importance = item.get("importance")
+    policy = baseline.get("importance_policy") or {}
+    pro_max = policy.get("pro_max")
+    if not isinstance(importance, int) or isinstance(importance, bool):
+        return ""
+    if not isinstance(pro_max, int) or isinstance(pro_max, bool):
+        return ""
+    if str(edition) == "pro" and importance > pro_max:
+        return (
+            f"важность {importance}/10 выше порога Pro ({pro_max}/10): "
+            f"в Pro действуют возможности до {pro_max}/10 включительно"
+        )
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -612,6 +683,11 @@ class EditionState:
     license: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     missing: list[dict[str, Any]] = field(default_factory=list)
+    #: Возможности с НЕПОЛНЫМ составом: часть их операций в сборке есть, часть нет.
+    #: Возможность при этом действует — отказ по чужому отсутствию отнимал бы
+    #: работающие операции (замер 03.12.2026: живой сервер отказывал `search`,
+    #: потому что в его сборке не было `grep`, а код на диске был новее).
+    partial: list[dict[str, Any]] = field(default_factory=list)
     order: list[str] = field(default_factory=list)
     baseline: str = ""
     resolved: bool = True
@@ -627,6 +703,7 @@ class EditionState:
             "resolved": self.resolved,
             "features": list(self.features),
             "missing": [dict(item) for item in self.missing],
+            "partial": [dict(item) for item in self.partial],
             "license": dict(self.license),
             "notes": list(self.notes),
             "order": list(self.order),
@@ -679,6 +756,8 @@ class EditionState:
                 "feature": None,
                 "requires_edition": None,
             }
+        build_ops = set(self.operations)
+        op_missing = bool(build_ops) and op not in build_ops
         available = set(self.features)
         if wanted:
             for name in claims:
@@ -699,7 +778,7 @@ class EditionState:
                         "buyer_side": True,
                     }
         for name in claims:
-            if name in available:
+            if name in available and not op_missing:
                 return {
                     "allowed": True,
                     "operation": op,
@@ -715,7 +794,16 @@ class EditionState:
         feature = feature_index(self._baseline).get(name) or {}
         status = str(feature.get("status") or "").strip()
         planned = str(feature.get("planned") or "").strip()
-        if status == "declared":
+        if op_missing and status != "declared":
+            # Причина отказа называет СВОЮ операцию, а не соседнюю: 03.12.2026
+            # живой сервер отвечал «в сборке нет операции grep» на вызов `search`.
+            reason = (
+                f"операции «{op}» в этой сборке нет, хотя она объявлена в издании "
+                f"{required} (возможность «{name}»): либо процесс работает на коде "
+                "старше диска и нужен перезапуск сервера, либо операция объявлена, "
+                "но не написана"
+            )
+        elif status == "declared":
             # Причина отказа обязана называть статус: иначе «нужно издание pro»
             # читается как «допишите лицензию и всё заработает», хотя кода нет.
             reason = (
@@ -733,6 +821,9 @@ class EditionState:
                 f"операция «{op}» не входит в издание {self.effective}: "
                 f"возможность «{name}» появляется в издании {required}"
             )
+        note = importance_note(self._baseline, name, self.effective)
+        if note:
+            reason = f"{reason}; {note}"
         return {
             "allowed": False,
             "operation": op,
@@ -808,8 +899,10 @@ def feature_denial(feature: str) -> str:
         if str(item.get("name")) == name:
             required = str(item.get("edition") or "")
             break
+    note = importance_note(getattr(state, "_baseline", None) or {}, name, state.effective)
+    tail = f"; {note}" if note else ""
     return (f"возможность «{name}» появляется в издании {required or 'старшем'}, "
-            f"действует {state.effective}: действие не выполняется")
+            f"действует {state.effective}: действие не выполняется{tail}")
 
 
 def resolve(*, declared: str | None = None,
@@ -911,6 +1004,7 @@ def resolve(*, declared: str | None = None,
 
     features_available: list[str] = []
     missing: list[dict[str, Any]] = []
+    partial: list[dict[str, Any]] = []
     limit = rank(baseline, effective_name)
     for item in baseline.get("features") or []:
         name = str(item["name"])
@@ -944,7 +1038,23 @@ def resolve(*, declared: str | None = None,
                 op_name = op_name[3:]
             declared_ops.append(op_name)
         absent = [op for op in declared_ops if op not in ops]
-        if absent:
+        if absent and len(absent) < len(declared_ops):
+            # Часть операций сборки нет. Возможность остаётся действующей для
+            # тех, что есть, а отсутствие называется поимённо в разделе partial.
+            # Правило обратного («нет одной — нет всей возможности») отнимало
+            # работающее: 03.12.2026 процесс MCP отказывал `search`, потому что в
+            # его сборке не было `grep`, и причина отказа называла не ту операцию.
+            partial.append({
+                "name": name,
+                "edition": edition,
+                "status": status,
+                "absent_operations": absent,
+                "reason": (
+                    "часть операций возможности объявлена, но в сборке их нет: "
+                    + ", ".join(str(x) for x in absent)
+                ),
+            })
+        elif absent:
             if status == "declared":
                 reason = (
                     "возможность объявлена как запланированная: в сборке нет её "
@@ -967,6 +1077,11 @@ def resolve(*, declared: str | None = None,
             f"объявлено, но недоступно возможностей: {len(missing)} — причина у каждой "
             "названа в разделе missing"
         )
+    if partial:
+        notes.append(
+            f"возможностей с неполным составом сборки: {len(partial)} — отсутствующие "
+            "операции названы в разделе partial"
+        )
 
     return EditionState(
         declared=claimed,
@@ -975,6 +1090,7 @@ def resolve(*, declared: str | None = None,
         license=license_info.to_dict(),
         notes=notes,
         missing=missing,
+        partial=partial,
         order=order,
         baseline=str(baseline.get("_path") or ""),
         operations=sorted(ops),

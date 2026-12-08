@@ -1,0 +1,56 @@
+{
+  "name": "CONBAT BSL WIZARD V2 — 10 вопросов задания, 7 с опознаваемым идентификатором",
+  "source": "_ab/COMPARE.md §3 (вопросы задания), идентификаторы — матрица A/B от 30.11.2026",
+  "note": "Вопрос задан человеку-агенту словами; rg получает идентификатор заранее — это самое выгодное условие для rg, и в отчёте (docs/03_implementation/TOKEN-ECONOMY.md) оно названо.",
+  "queries": [
+    {
+      "id": 1,
+      "question": "Где политика разряда",
+      "grep": "DischargePolicy",
+      "symbol": "DischargePolicy",
+      "expect": "DischargePolicy.cs"
+    },
+    {
+      "id": 2,
+      "question": "Как читается заголовок файла bsl",
+      "grep": "BslFileCodec",
+      "symbol": "BslFileCodec",
+      "expect": "BslFileCodec.cs"
+    },
+    {
+      "id": 3,
+      "question": "Как кодируется команда включения",
+      "grep": "StartCommand",
+      "symbol": "StartCommand",
+      "expect": "DeviceProfile.cs"
+    },
+    {
+      "id": 4,
+      "question": "Как выбирается COM-порт",
+      "grep": "SerialPort",
+      "symbol": "COM",
+      "expect": "COM.cs"
+    },
+    {
+      "id": 5,
+      "question": "Где собирается текст отчёта по устройству",
+      "grep": "OTHET_RIH",
+      "symbol": "OTHET_RIH",
+      "expect": "Form1.cs"
+    },
+    {
+      "id": 6,
+      "question": "Где собирается список измеренных напряжений",
+      "grep": "SPIS_YSTR_MEGARON",
+      "symbol": "SPIS_YSTR_MEGARON",
+      "expect": "Form1.cs"
+    },
+    {
+      "id": 7,
+      "question": "Как команда уходит на прибор по проводу",
+      "grep": "WRITE_COMMAND",
+      "symbol": "WRITE_COMMAND",
+      "expect": "COM.cs"
+    }
+  ]
+}

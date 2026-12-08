@@ -37,6 +37,8 @@ EXIT_NOT_FOUND = EXIT_UNAVAILABLE
 
 OPS = [
     "search", "search_multi", "symbol", "references", "callers", "callees",
+    # W6: исчерпывающий перебор по тексту индекса (`путь:строка:текст`).
+    "grep",
     "impact", "slice",
     # Этап 8: доказательство у каждого ребра — отдельной операцией.
     "edge_evidence",
@@ -60,6 +62,11 @@ OPS = [
     "fact_store", "fact_recall", "fact_replace", "fact_forget", "fact_history",
     # Каталог навыков (уровень pro): что есть и что читать по требованию.
     "skill_catalog", "skill_load", "skill_reference",
+    # Обмен навыками: источники и запись по SEP-2640 (community), бандл и
+    # перенос в чужой харнесс (pro). Подпись бандла — enterprise.
+    "skill_sources", "skill_entry", "skill_export", "skill_import", "skill_verify",
+    # Подпись бандла — enterprise: у бандла появляется автор и проверяемая целостность.
+    "skill_sign",
     # Управление списком исключений (уровень pro): что не считать в корпус.
     "excludes",
     # P3 (§3.2/§3.4): гейт использования индекса и отчёт по задаче.
@@ -84,6 +91,15 @@ OPS = [
     # `quality-loop`, отдельная операция — чтобы вердикт по кейсам не смешивался
     # с `quality_diff`, который между ревизиями вердикт не выносит.
     "quality_pair",
+    # Оценочный прогон (идея graphrag-bench-harness, важность 10): размеченный
+    # набор вопросов против индекса, вердикты без модели. Возможность
+    # `bench-harness` объявлена в издании enterprise, поэтому на Community
+    # отвечает отказом с названием издания.
+    "bench_run",
+    # Иерархия сообществ (идея hierarchical-communities, важность 10): подсистемы
+    # по раскладке или по связям файлов, отчёты без модели. Возможность
+    # `community-hierarchy` объявлена в enterprise.
+    "communities",
     # Трасса подтверждённого сбоя (X7): запись, список и повтор с вердиктом.
     # Возможность `quality-loop` (Pro): журнал сбоев — часть контура.
     "quality_trace",
@@ -108,6 +124,11 @@ OPS = [
     # Этап 5: темы и карта документного графа. Обе — возможности `doc-graph`
     # (издание pro): темы строятся по слою, карта считает его состав.
     "themes", "global_overview",
+    # Инварианты (уровень pro, этап 30): append-only набор ограничений с
+    # происхождением, две части снятия, перепроверка ВСЕГО набора по состоянию и
+    # откат всей мутации при нарушении. Списка изменённых файлов у проверки нет.
+    "invariant_pin", "invariant_release", "invariant_unpin",
+    "invariant_list", "invariant_verify", "invariant_mutation",
 ]
 
 # Операции, которые в релизе 1 требуют слоя, добавляемого в M2/M3.
@@ -145,6 +166,9 @@ MODE_DEFAULT_ANY = "full"
 # отклонялась до запуска. Точная проверка по операции — в resolve_mode.
 MODE_ALL = tuple(dict.fromkeys(
     (MODE_DEFAULT_ANY,) + tuple(v for c in MODE_CHOICES.values() for v in c)
+    # Режимы иерархии сообществ: тот же аргумент, другое понятие; проверка
+    # по операции — в ветке вызова, а не в argparse.
+    + ("paths", "graph")
 ))
 
 
@@ -194,6 +218,8 @@ def _print_human(data: dict) -> None:
     if drift.get("entries"):
         print(f"  drift: файлов={drift.get('files')} символов={drift.get('symbols')} "
               f"записей={drift.get('entries')}")
+    if data.get("stale") and data.get("stale_reason"):
+        print(f"  ! ИНДЕКС УСТАРЕЛ: {data['stale_reason']}")
     for w in data.get("stale_warnings") or []:
         print(f"  ! устарело: {w.get('path')} ({w.get('reason')}) → {w.get('suggest')}")
     for lim in data.get("limits") or []:
@@ -450,7 +476,7 @@ def _run_index_locked(args: argparse.Namespace, cfg: ProjectConfig,
                       category: str) -> int:
     """Тело `index` под взятым замком корпуса."""
     from .catalog import Catalog
-    from .indexer import Indexer
+    from .indexer import Indexer, parse_warning
 
     catalog = Catalog()
     idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_lock(category))
@@ -488,6 +514,13 @@ def _run_index_locked(args: argparse.Namespace, cfg: ProjectConfig,
               f"чанков={data['chunks']} векторов={data['vectors']} "
               f"(переиспользовано {data['vectors_reused']})")
         print(f"  разбор: {data['parse_status']}")
+        # Причина провала разбора видна там же, где счётчики: до 03.12.2026
+        # она лежала в `file.parse_note`, и тонкий индекс выглядел нормой.
+        parse_line = parse_warning(data.get("files") or 0,
+                                   int((data.get("parse_status") or {}).get("failed") or 0),
+                                   data.get("parse_reasons"))
+        if parse_line:
+            print(f"  ! РАЗБОР: {parse_line}")
         print(f"  capability={data['capability']}")
         for st in data["stages"]:
             print(f"    {st['stage']:<8} {st['seconds']:>8.3f}s items={st['items']}"
@@ -693,7 +726,10 @@ def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         return EXIT_USAGE
 
     fc = Facade(cfg, tool="cli", agent=_agent_from_env()[0],
-                agent_kind=_agent_from_env()[1], task=_task_from_env())
+                agent_kind=_agent_from_env()[1], task=_task_from_env(),
+                reindex_on_read=(True if getattr(args, "reindex_on_stale", False) else None),
+                measure_phase=str(getattr(args, "phase", "") or ""),
+                measure_query=str(getattr(args, "query_id", "") or ""))
     try:
         data = dispatch_op(fc, args)
     except ValueError as exc:
@@ -705,6 +741,14 @@ def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         return EXIT_USAGE
     finally:
         fc.close()
+    # W6: компактная форма `путь:строка:текст` печатается как есть: она же
+    # сверяется с `rg -n` множествами, а не глазами.
+    if op == "grep" and getattr(args, "lines_format", False) and not args.json:
+        for item in data.get("result") or []:
+            print(f"{item.get('path')}:{item.get('line')}:{item.get('text')}")
+        for lim in data.get("limits") or []:
+            print(f"# {lim}")
+        return _exit_code(op, data)
     _print(data, args.json)
     return _exit_code(op, data)
 
@@ -733,6 +777,14 @@ def _exit_code(op: str, data: dict) -> int:
     `ok:false`, то есть «инструмент сломан», — и агент, получив честное
     «в индексе этого нет», начинал чинить несуществующую поломку.
     """
+    # Нарушение инварианта — находка, а не отсутствие данных: гейту нужен
+    # ненулевой код, иначе «проверить набор» в CI зелёный при сломанном
+    # ограничении. Это единственные две операции, у которых вердикт — результат.
+    result = data.get("result") if isinstance(data.get("result"), dict) else {}
+    if op == "invariant_verify" and result.get("verdict") == "broken":
+        return EXIT_ERROR
+    if op == "invariant_mutation" and result.get("status") in ("rolled_back", "partial_rollback"):
+        return EXIT_ERROR
     if not data.get("error"):
         return EXIT_OK
     # Отказ слоя: операция есть, но выполнить её сейчас нельзя.
@@ -878,6 +930,14 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
     if op == "symbol":
         return fc.op_symbol(args.name or args.text or "", path=args.path,
                             limit=args.limit, answer=answer)
+    if op == "grep":
+        # W6: исчерпывающий перебор. `--limit` у CLI — 50 по умолчанию, поэтому
+        # «все совпадения» задаются флагом `--all-hits`, а не нулём: явное
+        # сильнее молчаливого.
+        return fc.op_grep(args.grep_pattern or args.text or "",
+                          path=args.path,
+                          all_hits=bool(getattr(args, "all_hits", False)),
+                          limit=int(args.limit or 50))
     if op == "references":
         return fc.op_references(args.fqn or args.name or args.text or "", limit=args.limit,
                                 min_confidence=getattr(args, "min_confidence", None))
@@ -1137,6 +1197,25 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             from_run=int(getattr(args, "from_run", 0) or 0),
             to_run=int(getattr(args, "to_run", 0) or 0),
         )
+    if op == "communities":
+        wanted = str(getattr(args, "mode", "") or "")
+        return fc.op_communities(
+            mode=wanted if wanted in ("paths", "graph") else "paths",
+            level=int(getattr(args, "level", 0) or 0),
+            limit=int(getattr(args, "limit", 0) or 20),
+            min_size=int(getattr(args, "min_size", 0) or 0),
+        )
+    if op == "bench_run":
+        # Оценочный прогон: `--limit` здесь число хитов, которые смотрит судья
+        # (k), а не число вопросов — набор прогоняется целиком. Умолчание
+        # `--limit` у query равно 50 (для выдачи это норма), поэтому опираться
+        # на него нельзя: судья смотрел бы в десять раз больше хитов, чем
+        # объявлено, и попадание считалось бы по другому k.
+        given = getattr(args, "limit", None)
+        return fc.op_bench_run(
+            path=str(getattr(args, "file", "") or ""),
+            k=int(given) if given is not None and int(given) != 50 else 5,
+        )
     if op == "quality_pair":
         # Парный прогон по ФИКСИРОВАННЫМ кейсам (X4). От `quality_diff` отличается
         # предметом: там показатели индекса и отказ от вердикта между ревизиями,
@@ -1164,6 +1243,51 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             # None — «флаг не указан»: у прореживания это сухой прогон.
             dry_run=True if raw_dry is None else bool(raw_dry),
             confirm=bool(getattr(args, "confirm", False)),
+        )
+    # --- инварианты (возможность invariant-pin, уровень pro) ---
+    # Проба передаётся JSON-строкой, а не десятком флагов: у пяти видов пробы
+    # разные поля, и общий набор флагов сделал бы неверное сочетание возможным.
+    # Проверка объявления — на пине, с машинным кодом причины.
+    if op == "invariant_pin":
+        return fc.op_invariant_pin(
+            key=getattr(args, "key", "") or "",
+            statement=getattr(args, "statement", "") or (args.text or ""),
+            probe=getattr(args, "probe", "") or "",
+            source=getattr(args, "provenance", "") or "",
+            anchor=getattr(args, "anchor", "") or "",
+            reason=getattr(args, "reason", "") or "",
+        )
+    if op == "invariant_release":
+        return fc.op_invariant_release(
+            key=getattr(args, "key", "") or "",
+            reason=getattr(args, "reason", "") or "",
+            anchor=getattr(args, "anchor", "") or "",
+        )
+    if op == "invariant_unpin":
+        return fc.op_invariant_unpin(
+            key=getattr(args, "key", "") or "",
+            mode=getattr(args, "unpin_mode", "") or "release",
+            reason=getattr(args, "reason", "") or "",
+            reindex=bool(getattr(args, "reindex", False)),
+        )
+    if op == "invariant_list":
+        return fc.op_invariant_list(
+            include_retired=bool(getattr(args, "include_retired", False)),
+        )
+    if op == "invariant_verify":
+        return fc.op_invariant_verify(
+            reindex=bool(getattr(args, "reindex", False)),
+            record=not bool(getattr(args, "no_record", False)),
+        )
+    if op == "invariant_mutation":
+        raw_paths = getattr(args, "paths", "") or ""
+        return fc.op_invariant_mutation(
+            action=getattr(args, "mutation_action", "") or "begin",
+            mutation_id=getattr(args, "mutation_id", "") or "",
+            paths=[item.strip() for item in str(raw_paths).split(",") if item.strip()],
+            note=getattr(args, "note", "") or "",
+            reindex=bool(getattr(args, "reindex", False)),
+            on_violation=getattr(args, "on_violation", "") or "rollback",
         )
     # --- память фактов (возможность memory-facts, уровень pro) ---
     if op == "fact_store":
@@ -1217,6 +1341,42 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_skill_reference(
             name=args.name or "",
             file=getattr(args, "file", "") or "",
+        )
+    # --- обмен навыками (skills-mcp — community, skill-exchange — pro) ---
+    if op == "skill_sources":
+        return fc.op_skill_sources(extra=getattr(args, "skill_dir", "") or "")
+    if op == "skill_entry":
+        return fc.op_skill_entry(uri=getattr(args, "uri", "") or "")
+    if op == "skill_export":
+        return fc.op_skill_export(
+            bundle=getattr(args, "bundle", "") or "",
+            source=getattr(args, "skill_source", "") or "",
+            skills=getattr(args, "skills", "") or "",
+            instructions=getattr(args, "instructions", "") or "",
+            out=getattr(args, "out", "") or "",
+            agent_id=getattr(args, "agent_id", "") or "",
+            agent_name=getattr(args, "agent_name", "") or "",
+            agent_body=getattr(args, "agent_body", "") or "",
+            extra=getattr(args, "skill_dir", "") or "",
+            http_catalog=bool(getattr(args, "http_catalog", False)),
+            base_url=getattr(args, "base_url", "") or "",
+        )
+    if op == "skill_import":
+        return fc.op_skill_import(
+            bundle=getattr(args, "bundle", "") or "",
+            to=getattr(args, "to", "") or "",
+            materialize=bool(getattr(args, "materialize", False)),
+            on_conflict=getattr(args, "on_conflict", "skip") or "skip",
+            project=bool(getattr(args, "project_dir", False)),
+            with_agent=bool(getattr(args, "with_agent", True)),
+            dry_run=not bool(getattr(args, "apply", False)),
+        )
+    if op == "skill_verify":
+        return fc.op_skill_verify(bundle=getattr(args, "bundle", "") or "")
+    if op == "skill_sign":
+        return fc.op_skill_sign(
+            bundle=getattr(args, "bundle", "") or "",
+            key=getattr(args, "signing_key", "") or "",
         )
     raise SystemExit(EXIT_USAGE)
 
@@ -2075,6 +2235,10 @@ def cmd_ensure(args: argparse.Namespace) -> int:
         print(f"  причина:    {data['reason']}")
     for note in data["notes"]:
         print(f"  примечание: {note}")
+    if data.get("parse_warning"):
+        # Отдельной строкой, а не в списке примечаний: это не деталь, а причина,
+        # по которой поиску можно не верить.
+        print(f"  ! РАЗБОР: {data['parse_warning']}")
     print(f"  время:      {data['seconds']:.2f} с")
     return EXIT_OK if data["status"] != "error" else EXIT_ERROR
 
@@ -2684,6 +2848,27 @@ def build_parser() -> argparse.ArgumentParser:
     pq = sub.add_parser("query", help="операции фасада (фиксированный набор)")
     pq.add_argument("op", choices=OPS)
     pq.add_argument("text", nargs="?", default=None)
+    # W1 (замер 30.11.2026): чтение само не пересобирает индекс. Флаг —
+    # единственный способ разрешить пересбор в ходе запроса; без него ответ
+    # несёт `stale` и причину, а ревизия не меняется.
+    pq.add_argument("--reindex-on-stale", dest="reindex_on_stale",
+                    action="store_true",
+                    help="разрешить переиндексацию при чтении (по умолчанию — только пометка stale)")
+    # W7: сквозные метки замера. Идут в журнал RAGRAF_MEASURE вместе с вызовом.
+    pq.add_argument("--phase", default="", help="метка фазы замера (W7)")
+    pq.add_argument("--query-id", dest="query_id", default="",
+                    help="метка вопроса замера (W7)")
+    # W6: исчерпывающий перебор. Регулярное выражение по индексу, ВСЕ
+    # совпадения с адресами `путь:строка:текст` — то, чего не давал `search`
+    # (топ выдачи) и ради чего писался внешний `survey.py` (42 адреса вне индекса).
+    # Имена флагов не пересекаются с `--regex` у `search_multi` (там это
+    # переключатель, а здесь — само выражение).
+    pq.add_argument("--grep", dest="grep_pattern", default="",
+                    help="grep: регулярное выражение по тексту индекса")
+    pq.add_argument("--all-hits", dest="all_hits", action="store_true",
+                    help="grep: все совпадения, а не первые N")
+    pq.add_argument("--lines", dest="lines_format", action="store_true",
+                    help="grep: компактный вывод `путь:строка:текст`")
     pq.add_argument("--name")
     pq.add_argument("--fqn")
     pq.add_argument("--target")
@@ -2707,6 +2892,10 @@ def build_parser() -> argparse.ArgumentParser:
     # `class_usage --mode missing` из инструкции проекта отклонялись
     # argparse ещё до запуска операции.
     pq.add_argument("--mode", default=None, choices=MODE_ALL)
+    pq.add_argument("--level", type=int, default=0,
+                    help="уровень иерархии сообществ (0 — нижний)")
+    pq.add_argument("--min-size", dest="min_size", type=int, default=0,
+                    help="минимум файлов в сообществе (0 — 1)")
     pq.add_argument("--action", default=None,
                     help="policy_trace: имя действия, решение о котором нужно проследить")
     pq.add_argument("--direction", default="back",
@@ -2775,6 +2964,48 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skill_load: с какого символа тела читать")
     pq.add_argument("--chars", type=int, default=0,
                     help="skill_load: сколько символов отдать (0 — всё тело)")
+    # Обмен навыками. `--bundle`/`--out` уже есть в этой группе (набор
+    # аттестации и приёмник лицензии), поэтому имена те же: у обмена бандл —
+    # это каталог набора, а `--out` — куда его собрать.
+    pq.add_argument("--uri", default="", help="skill_entry: URI навыка вида "
+                                               "skill://<источник>/<имя>/SKILL.md")
+    pq.add_argument("--skill-dir", dest="skill_dir", default="",
+                    help="skill_sources/skill_export: явный каталог навыков "
+                         "(можно несколько через запятую)")
+    pq.add_argument("--skill-source", dest="skill_source", default="",
+                    help="skill_export: источник навыков через запятую "
+                         "(corpus, autoclaw, deepseek-harness, multitool, ...)")
+    pq.add_argument("--skills", default="",
+                    help="skill_export: имена навыков через запятую")
+    pq.add_argument("--instructions", default="",
+                    help="skill_export: файл инструкций агента (AGENTS.md)")
+    pq.add_argument("--agent-id", dest="agent_id", default="",
+                    help="skill_export: идентификатор агента в бандле")
+    pq.add_argument("--agent-name", dest="agent_name", default="",
+                    help="skill_export: имя и описание агента")
+    pq.add_argument("--agent-body", dest="agent_body", default="",
+                    help="skill_export: файл с телом профиля агента")
+    pq.add_argument("--to", default="",
+                    help="skill_import: харнесс-получатель (slug из integrations)")
+    pq.add_argument("--materialize", action="store_true",
+                    help="skill_import: копировать навыки в каталог клиента, "
+                         "а не регистрировать путь бандла")
+    pq.add_argument("--on-conflict", dest="on_conflict", default="skip",
+                    help="skill_import: skip | overwrite | keep-both")
+    pq.add_argument("--project-dir", dest="project_dir", action="store_true",
+                    help="skill_import: писать в проектный каталог, не в глобальный")
+    pq.add_argument("--no-agent", dest="with_agent", action="store_false",
+                    default=True,
+                    help="skill_import: не создавать файл агента")
+    pq.add_argument("--http-catalog", dest="http_catalog", action="store_true",
+                    help="skill_export: записать HTTP-каталог рядом с бандлом "
+                         "(opencode index.json + agentskills well-known)")
+    pq.add_argument("--base-url", dest="base_url", default="",
+                    help="skill_export: внешний адрес каталога для ссылок "
+                         "well-known (если он публикуется за прокси)")
+    pq.add_argument("--signing-key", dest="signing_key", default="",
+                    help="skill_sign: файл ключа Ed25519 (по умолчанию — "
+                         "catalog/audit-signing.key или RAGRAF_SIGNING_KEY)")
     # P2-2: готовый ответ вместо структурного результата. Оболочка (op, ревизия,
     # capability, found) остаётся — это контракт, по которому клиент понимает,
     # на какую ревизию опирается ответ.
@@ -2890,6 +3121,40 @@ def build_parser() -> argparse.ArgumentParser:
                     help="quality_prune: выполнять удаление (нужен ещё --confirm)")
     pq.add_argument("--confirm", dest="confirm", action="store_true",
                     help="quality_prune: подтверждение необратимого удаления")
+    # Инварианты (этап 30, уровень pro). Проба — JSON-строкой: у пяти видов
+    # пробы разные поля, и общий набор флагов сделал бы неверное сочетание
+    # возможным. `--anchor` — адрес происхождения `путь:строка`.
+    pq.add_argument("--key", default="",
+                    help="invariant_*: ключ инварианта (например corpus.self-exclude)")
+    pq.add_argument("--statement", default="",
+                    help="invariant_pin: утверждение, которое обязано держаться")
+    pq.add_argument("--probe", default="",
+                    help="invariant_pin: проба JSON (symbol|edge|index|command|manual)")
+    pq.add_argument("--provenance", default="",
+                    help="invariant_pin: откуда утверждение (doctrine|measured|test|owner|file)")
+    pq.add_argument("--anchor", default="",
+                    help="invariant_*: адрес происхождения `путь:строка`; у release — путь")
+    pq.add_argument("--unpin-mode", dest="unpin_mode", default="release",
+                    choices=["release", "retire"],
+                    help="invariant_unpin: release — ограничение убрано; "
+                         "retire — утверждение никогда не было инвариантом")
+    pq.add_argument("--paths", default="",
+                    help="invariant_mutation: область мутации (шаблоны через запятую)")
+    pq.add_argument("--mutation-action", dest="mutation_action", default="begin",
+                    choices=["begin", "commit", "abort", "list"],
+                    help="invariant_mutation: begin — объявить и снять копию, "
+                         "commit — проверить и откатить при нарушении, "
+                         "abort — вернуть снимок без проверки, list — список")
+    pq.add_argument("--mutation-id", dest="mutation_id", default="",
+                    help="invariant_mutation: id открытой мутации")
+    pq.add_argument("--on-violation", dest="on_violation", default="rollback",
+                    choices=["rollback", "accept"],
+                    help="invariant_mutation: что делать при нарушении на commit")
+    pq.add_argument("--include-retired", dest="include_retired", action="store_true",
+                    help="invariant_list: показать снятые и отозванные")
+    pq.add_argument("--reindex", dest="reindex", action="store_true",
+                    help="invariant_verify/invariant_mutation: пересобрать индекс "
+                         "перед проверкой (с записью прогона в реестр)")
     pq.add_argument("--start", type=int, default=None)
     pq.add_argument("--end", type=int, default=None)
     pq.add_argument("--kind", default=None,

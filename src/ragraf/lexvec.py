@@ -111,6 +111,12 @@ class LexVecStore:
     работает, запись — нет.
     """
 
+    #: Предел расширения соседей в векторном поиске. Первая порция (`limit*3`)
+    #: хитов не гарантирует: в `vec0` лежат векторы всех ревизий и всех прежних
+    #: редакций чанков, поэтому ближайшие соседи могут целиком принадлежать
+    #: файлам, которых в этой ревизии уже нет (замер 30.11.2026: 0 живых из 15).
+    VECTOR_NEIGHBOUR_CAP = 4096
+
     def __init__(self, cfg: ProjectConfig, *, readonly: bool = False) -> None:
         self.cfg = cfg
         self.writable = not readonly
@@ -509,51 +515,71 @@ class LexVecStore:
         """
         if not self.vec_ok or not vector:
             return []
-        try:
-            rows = self.conn.execute(
-                "SELECT chunk_id, distance, embedding FROM vec_chunk"
-                " WHERE embedding MATCH ? ORDER BY distance LIMIT ?",
-                (_vec_to_blob(vector), limit * 3),
-            ).fetchall()
-        except sqlite3.Error:
-            return []
-
+        blob = _vec_to_blob(vector)
         q_norm = math.sqrt(sum(x * x for x in vector))
+        want = max(1, int(limit))
         out: list[SearchHit] = []
-        for r in rows:
-            meta = self.conn.execute(
-                """SELECT path, node_id, start_line, end_line, source_kind, doc_role
-                   FROM chunk_map
-                   WHERE rev_id = ? AND chunk_id = ?""",
-                (rev_id, r["chunk_id"]),
-            ).fetchone()
-            if meta is None:
-                continue
+        seen: set[str] = set()
+        k = max(12, want * 3)
+        done = 0
+        # Порция `limit*3` НЕ гарантирует ни одного хи­та: в vec0 лежат векторы
+        # ВСЕХ ревизий, а у чанка, чей файл изменился, идентификатор (хеш
+        # текста) уже другой. Замер 30.11.2026 на CONBAT rev-0014: из 15
+        # ближайших соседей ревизии принадлежал 0, из 100 — 14. Ответ был
+        # пуст при живых 31 213 векторах, и это неотличимо от «не нашлось».
+        # Поэтому выборка расширяется шагами, а предел назван явно.
+        while True:
+            try:
+                rows = self.conn.execute(
+                    "SELECT chunk_id, distance, embedding FROM vec_chunk"
+                    " WHERE embedding MATCH ? ORDER BY distance LIMIT ?",
+                    (blob, k),
+                ).fetchall()
+            except sqlite3.Error:
+                return []
+            exhausted = len(rows) < k
+            for r in rows[done:]:
+                cid = str(r["chunk_id"])
+                if cid in seen:
+                    continue
+                seen.add(cid)
+                meta = self.conn.execute(
+                    """SELECT path, node_id, start_line, end_line, source_kind, doc_role
+                       FROM chunk_map
+                       WHERE rev_id = ? AND chunk_id = ?""",
+                    (rev_id, r["chunk_id"]),
+                ).fetchone()
+                if meta is None:
+                    continue
 
-            chunk_vec = _blob_to_vec(r["embedding"])
-            c_norm = math.sqrt(sum(x * x for x in chunk_vec))
-            if q_norm > 0.0 and c_norm > 0.0:
-                dist = float(r["distance"])
-                cos = (q_norm ** 2 + c_norm ** 2 - dist ** 2) / (2.0 * q_norm * c_norm)
-            else:
-                cos = 0.0
-            cos = max(-1.0, min(1.0, cos))
+                chunk_vec = _blob_to_vec(r["embedding"])
+                c_norm = math.sqrt(sum(x * x for x in chunk_vec))
+                if q_norm > 0.0 and c_norm > 0.0:
+                    dist = float(r["distance"])
+                    cos = (q_norm ** 2 + c_norm ** 2 - dist ** 2) / (2.0 * q_norm * c_norm)
+                else:
+                    cos = 0.0
+                cos = max(-1.0, min(1.0, cos))
 
-            out.append(
-                SearchHit(
-                    chunk_id=str(r["chunk_id"]),
-                    path=str(meta["path"]),
-                    node_id=meta["node_id"],
-                    start_line=meta["start_line"],
-                    end_line=meta["end_line"],
-                    source_kind=str(meta["source_kind"] or "symbol"),
-                    score=round((cos + 1.0) / 2.0, 4),
-                    why="семантическая близость (эмбеддинг)",
-                    doc_role=str(meta["doc_role"] or ""),
+                out.append(
+                    SearchHit(
+                        chunk_id=str(r["chunk_id"]),
+                        path=str(meta["path"]),
+                        node_id=meta["node_id"],
+                        start_line=meta["start_line"],
+                        end_line=meta["end_line"],
+                        source_kind=str(meta["source_kind"] or "symbol"),
+                        score=round((cos + 1.0) / 2.0, 4),
+                        why="семантическая близость (эмбеддинг)",
+                        doc_role=str(meta["doc_role"] or ""),
+                    )
                 )
-            )
-            if len(out) >= limit:
-                break
+                if len(out) >= want:
+                    return out
+            done = len(rows)
+            if exhausted or k >= self.VECTOR_NEIGHBOUR_CAP:
+                return out
+            k = min(k * 4, self.VECTOR_NEIGHBOUR_CAP)
         return out
 
     def search_hybrid(

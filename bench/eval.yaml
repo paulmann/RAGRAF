@@ -1,0 +1,139 @@
+# Оценочный набор кодовых вопросов корпуса RAGRAF.
+#
+# Зачем: «поиск стал лучше» — утверждение о числе. Набор заморожен по состоянию
+# корпуса на 2026-12-06 (rev-1743): эталоны сверены с файлами на диске, поэтому
+# уехавшая строка видна как truth=drift, а не принимается за попадание.
+#
+# Как читать вердикты:
+#   definition — файл, сам узел и строка определения в выдаче (k=5);
+#   callpath   — эталонные вызыватели, найденные ДОКАЗАННЫМИ рёбрами; связи
+#                по имени без привязки считаются отдельной мерой (any_recall);
+#   feature    — попадание файлов-целей и охват целей выдачей (k=5).
+#
+# Прогон: python tools/ragraf.py -p config/ragraf.yaml query bench_run
+schema: 1
+fixed_at: "2026-12-06"
+source: "собственный корпус RAGRAF, rev-1743; эталоны сверены с файлами"
+questions:
+  # --- определение символа ---
+  - id: def-corpus-hash
+    kind: definition
+    question: "где определён метод corpus_hash"
+    expect:
+      symbol: corpus_hash
+      path: src/ragraf/corpus.py
+      line: 75
+  - id: def-stable-id
+    kind: definition
+    question: "где определена функция stable_id"
+    expect:
+      symbol: stable_id
+      path: src/ragraf/util.py
+      line: 199
+  - id: def-pick-primary
+    kind: definition
+    question: "где определена функция выбора главной копии дубля pick_primary"
+    expect:
+      symbol: pick_primary
+      path: src/ragraf/analysis.py
+      line: 1139
+  - id: def-active-revision
+    kind: definition
+    question: "где определена функция active_revision"
+    expect:
+      symbol: active_revision
+      path: src/ragraf/store.py
+      line: 174
+  - id: def-record-index-run
+    kind: definition
+    question: "где определена функция record_index_run, записывающая прогон в реестр"
+    expect:
+      symbol: record_index_run
+      path: src/ragraf/watch.py
+      line: 1296
+  - id: def-op-symbol
+    kind: definition
+    question: "где определена операция op_symbol"
+    expect:
+      symbol: op_symbol
+      path: src/ragraf/facade.py
+      line: 3908
+  - id: def-op-callers
+    kind: definition
+    question: "где определена операция op_callers"
+    expect:
+      symbol: op_callers
+      path: src/ragraf/facade.py
+      line: 4116
+
+  # --- путь вызовов: только доказанные рёбра ---
+  - id: call-pick-primary
+    kind: callpath
+    question: "кто вызывает pick_primary"
+    expect:
+      symbol: pick_primary
+      path: src/ragraf/analysis.py
+      callers:
+        - "src/ragraf/analysis.py:pick_primary"
+  - id: call-stable-id
+    kind: callpath
+    question: "кто вызывает stable_id"
+    expect:
+      symbol: stable_id
+      path: src/ragraf/util.py
+      callers:
+        - "src/ragraf/cpg.py:merge_calls"
+        - "src/ragraf/docchunk.py:chunk_node"
+
+  # --- устройство возможности ---
+  - id: feat-dedupe
+    kind: feature
+    question: "как устроено схлопывание дублей и выбор главной копии"
+    expect:
+      paths:
+        - src/ragraf/dedupe.py
+        - src/ragraf/analysis.py
+        - src/ragraf/corpus.py
+  - id: feat-freshness
+    kind: feature
+    question: "как устроен сторож свежести и переиндексация по расхождению суммы"
+    expect:
+      paths:
+        - src/ragraf/watch.py
+        - src/ragraf/corpus.py
+  - id: feat-bench
+    kind: feature
+    question: "как устроен оценочный прогон набора вопросов"
+    expect:
+      paths:
+        - src/ragraf/bench.py
+        - src/ragraf/facade.py
+  - id: feat-invariants
+    kind: feature
+    question: "как устроен пиннинг инвариантов и откат мутации"
+    expect:
+      paths:
+        - src/ragraf/invariants.py
+        - src/ragraf/facade.py
+  - id: feat-quality
+    kind: feature
+    question: "как устроен контур качества индекса и разбор расхождений"
+    expect:
+      paths:
+        - src/ragraf/quality_loop.py
+        - src/ragraf/quality.py
+        - src/ragraf/facade.py
+  - id: feat-documents
+    kind: feature
+    question: "как устроено чтение документов PDF и Word и адресация строк извлечённого текста"
+    expect:
+      paths:
+        - src/ragraf/documents.py
+        - src/ragraf/docchunk.py
+  - id: feat-vault
+    kind: feature
+    question: "как устроено хранилище секретов с шифрованием и аудитом выдачи"
+    expect:
+      paths:
+        - src/ragraf/vault.py
+        - src/ragraf/vault_ops.py

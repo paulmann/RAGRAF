@@ -1192,6 +1192,11 @@ def external_access_state(control: Any | None = None) -> dict[str, Any]:
             "missing": [{"name": item.get("name"), "reason": item.get("reason"),
                          "absent_operations": list(item.get("absent_operations") or [])}
                         for item in state.missing],
+            # Возможность с неполным составом действует для тех операций, что
+            # есть; отсутствующие называются здесь, а не выпадают из отчёта.
+            "partial": [{"name": item.get("name"), "reason": item.get("reason"),
+                         "absent_operations": list(item.get("absent_operations") or [])}
+                        for item in state.partial],
             "license": dict(state.license),
             "notes": list(state.notes),
             "sso_feature": "sso" in state.features,

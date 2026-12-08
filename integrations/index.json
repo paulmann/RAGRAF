@@ -15,7 +15,22 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "OpenClaw 2026.10.5"
+      "l0": "OpenClaw 2026.10.5",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "~/.openclaw/openclaw.json",
+          "key": "",
+          "format": "json"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "не измерено"
+      }
     },
     {
       "slug": "hermes",
@@ -31,7 +46,22 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "не измерено на этой машине"
+      "l0": "не измерено на этой машине",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "~/.config/hermes/config.yaml",
+          "key": "",
+          "format": "yaml"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "не измерено"
+      }
     },
     {
       "slug": "claude-code",
@@ -47,7 +77,26 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "Claude Code 2.1.316 (не авторизован в этой сессии)"
+      "l0": "Claude Code 2.1.316 (не авторизован в этой сессии)",
+      "skills": {
+        "native": "mcp-resource",
+        "roots": {
+          "global": [
+            "~/.claude/skills"
+          ],
+          "project": [
+            ".claude/skills"
+          ]
+        },
+        "config": {
+          "path": ".mcp.json",
+          "key": "",
+          "format": "json"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "навыки по skill:// (бета); при отсутствии расширения — инструменты"
+      }
     },
     {
       "slug": "codex-cli",
@@ -63,7 +112,22 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "codex-cli 0.166.0"
+      "l0": "codex-cli 0.166.0",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "~/.codex/config.toml",
+          "key": "",
+          "format": "toml"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "своих навыков нет"
+      }
     },
     {
       "slug": "opencode",
@@ -79,7 +143,27 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "opencode 1.19.5"
+      "l0": "opencode 1.19.5",
+      "skills": {
+        "native": "skill-md",
+        "roots": {
+          "global": [
+            "~/.config/opencode/skills"
+          ],
+          "project": [
+            ".opencode/skills"
+          ]
+        },
+        "config": {
+          "path": "opencode.json",
+          "key": "skills",
+          "format": "json-array"
+        },
+        "http_catalog": "opencode",
+        "restart_required": true,
+        "measured_at": "2026-12-09",
+        "note": "в docs opencode ключ skills — массив путей и URL; в сборке MultiTool — объект"
+      }
     },
     {
       "slug": "cline",
@@ -94,7 +178,22 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
-      "l0": "Cline 4.1.26 (GUI, смоука нет)"
+      "l0": "Cline 4.1.26 (GUI, смоука нет)",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "cline_mcp_settings.json",
+          "key": "",
+          "format": "json"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "своих навыков нет"
+      }
     },
     {
       "slug": "pi",
@@ -110,7 +209,22 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "Pi 1.4.0"
+      "l0": "Pi 1.4.0",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "~/.pi/config.json",
+          "key": "",
+          "format": "json"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "каталог навыков не измерен"
+      }
     },
     {
       "slug": "deepseek-harness",
@@ -125,7 +239,26 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
-      "l0": "DeepSeek Harness 0.2.1-rc.3 (GUI)"
+      "l0": "DeepSeek Harness 0.2.1-rc.3 (GUI)",
+      "skills": {
+        "native": "skill-md",
+        "roots": {
+          "global": [
+            "~/.dsh/skills"
+          ],
+          "project": [
+            ".dsh/skills"
+          ]
+        },
+        "config": {
+          "path": "~/.dsh/profiles/<profile>/cordis.patch.yml",
+          "key": "",
+          "format": "yaml"
+        },
+        "restart_required": true,
+        "measured_at": "2026-12-09",
+        "note": "каталог профиля; копии навыка объявлены в VARIANTS.json"
+      }
     },
     {
       "slug": "autoclaw",
@@ -140,7 +273,26 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
-      "l0": "AutoClaw 1.20.0 (GUI)"
+      "l0": "AutoClaw 1.20.0 (GUI)",
+      "skills": {
+        "native": "skill-md",
+        "roots": {
+          "global": [
+            "~/.pi/agent/skills"
+          ],
+          "project": [
+            ".pi/agent/skills"
+          ]
+        },
+        "config": {
+          "path": "",
+          "key": "",
+          "format": ""
+        },
+        "restart_required": true,
+        "measured_at": "2026-12-09",
+        "note": "навыки читаются из служебного каталога учётной записи"
+      }
     },
     {
       "slug": "cursor",
@@ -155,7 +307,22 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
-      "l0": "не измерено (GUI)"
+      "l0": "не измерено (GUI)",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": ".cursor/mcp.json",
+          "key": "",
+          "format": "json"
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "своих навыков нет: доставка через MCP-инструменты"
+      }
     },
     {
       "slug": "manus",
@@ -170,7 +337,22 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
-      "l0": "облачный SaaS, локальной установки нет"
+      "l0": "облачный SaaS, локальной установки нет",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "",
+          "key": "",
+          "format": ""
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "облачный SaaS, локальной установки нет"
+      }
     },
     {
       "slug": "langchain",
@@ -186,7 +368,22 @@
       ],
       "smoke": "smoke.ps1",
       "checklist": "",
-      "l0": "langchain 1.4.8 в отдельном окружении (замерено 03.11.2026)"
+      "l0": "langchain 1.4.8 в отдельном окружении (замерено 03.11.2026)",
+      "skills": {
+        "native": "tool-only",
+        "roots": {
+          "global": [],
+          "project": []
+        },
+        "config": {
+          "path": "",
+          "key": "",
+          "format": ""
+        },
+        "restart_required": false,
+        "measured_at": "2026-12-09",
+        "note": "библиотека, не клиент"
+      }
     },
     {
       "slug": "multitool",
@@ -201,7 +398,28 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
-      "l0": "MultiTool 1.0.20261207 (установлен на рабочей машине, не на стенде)"
+      "l0": "MultiTool 1.0.20261207 (установлен на рабочей машине, не на стенде)",
+      "skills": {
+        "native": "skill-md",
+        "roots": {
+          "global": [
+            "~/.config/gigatool/skills"
+          ],
+          "project": [
+            ".opencode/skills"
+          ]
+        },
+        "config": {
+          "path": "~/.config/gigatool/opencode.json",
+          "key": "skills",
+          "format": "json-object"
+        },
+        "http_catalog": "opencode",
+        "restart_required": true,
+        "measured_at": "2026-12-09",
+        "note": "ключ skills — объект {paths,urls}; ID навыка = имя каталога; схема сборки рядом (config-schema.json)"
+      }
     }
-  ]
+  ],
+  "skills_schema": "ragraf.integrations.skills/1: native (skill-md|mcp-resource|tool-only|http-catalog), roots.global/project, config.path/key/format, restart_required, measured_at"
 }

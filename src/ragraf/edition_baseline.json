@@ -7,6 +7,13 @@
     "enterprise"
   ],
   "default": "community",
+  "importance_policy": {
+    "pro_max": 7,
+    "since": "2026-11-30",
+    "rule": "В Pro действуют возможности с важностью до pro_max включительно, в Enterprise — все. Важность объявляется полем importance (1..10) в записи возможности; возможность важнее порога объявляется в издании enterprise, а не pro.",
+    "source": "указание владельца 2026-11-30",
+    "check": "edition.baseline_problems отказывает в загрузке, если возможность с importance > pro_max объявлена в pro; tools/Invoke-ProjectDoctrine.ps1 (Test-EditionLayer) проверяет правило свойством"
+  },
   "titles": {
     "community": "Community",
     "pro": "Pro",
@@ -82,6 +89,7 @@
       "operations": [
         "search",
         "search_multi",
+        "grep",
         "symbol",
         "references",
         "code",
@@ -192,6 +200,20 @@
       ]
     },
     {
+      "name": "invariant-pin",
+      "title": "пиннинг инвариантов: утверждение с происхождением, append-only набор, две части снятия, перепроверка всего набора по состоянию и откат всей мутации при нарушении",
+      "edition": "pro",
+      "status": "shipped",
+      "operations": [
+        "invariant_pin",
+        "invariant_release",
+        "invariant_unpin",
+        "invariant_list",
+        "invariant_verify",
+        "invariant_mutation"
+      ]
+    },
+    {
       "name": "preflight",
       "title": "цена и границы до старта: распределение файлов, доля сгенерированного кода, миграции, ожидаемое время разбора с погрешностью, слепые зоны динамики с адресами, готовность векторов и Joern",
       "edition": "pro",
@@ -286,6 +308,62 @@
         "skill_catalog",
         "skill_load",
         "skill_reference"
+      ]
+    },
+    {
+      "name": "skills-mcp",
+      "title": "навыки как MCP-ресурсы: skill:// и skills/list (стандарт SEP-2640)",
+      "edition": "community",
+      "status": "shipped",
+      "importance": 4,
+      "operations": [
+        "skill_sources",
+        "skill_entry"
+      ],
+      "note": "Стандартный транспорт своих же навыков. Платить за чтение собственного SKILL.md через стандартный протокол — повод не подключать сервер вовсе, поэтому уровень community."
+    },
+    {
+      "name": "skill-exchange",
+      "title": "обмен навыками между харнессами: бандл, импорт, сверка",
+      "edition": "pro",
+      "status": "shipped",
+      "importance": 7,
+      "operations": [
+        "skill_export",
+        "skill_import",
+        "skill_verify"
+      ],
+      "note": "Перенос агента между клиентами: сборка набора с хэшами, правка конфигурации целевого клиента с откатом, сверка бандла."
+    },
+    {
+      "name": "skill-attestation",
+      "title": "подпись и аттестация бандлов навыков (Ed25519)",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 9,
+      "operations": [
+        "skill_sign"
+      ],
+      "note": "Бандл без подписи помечается signed=false и проверенным не называется; ключ вне поставки."
+    },
+    {
+      "name": "community-hierarchy",
+      "title": "иерархия сообществ: подсистемы по раскладке или по связям файлов, отчёт на сообщество с разделением доказанных и выведенных связей",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 10,
+      "operations": [
+        "communities"
+      ]
+    },
+    {
+      "name": "bench-harness",
+      "title": "оценочный прогон: размеченный набор вопросов против индекса — определение, путь вызовов, устройство возможности, достаточность контекста; вердикты без модели",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 10,
+      "operations": [
+        "bench_run"
       ]
     }
   ],

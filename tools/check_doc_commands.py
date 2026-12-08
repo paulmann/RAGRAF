@@ -30,7 +30,12 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 # Стандартная библиотека и внешние инструменты: к нашему дереву отношения не имеют.
 FOREIGN = {"pip", "venv", "pytest", "http", "json", "sqlite3", "unittest", "site", "zipfile"}
 
-SKIP_DIRS = {".ragraf", ".git", ".zwork", ".staging", "node_modules", "__pycache__", ".mypy_cache"}
+#: `.work` — рабочая свалка проекта (исключена из корпуса и из поставки): там
+#: лежат сторонние копии (например, GraphRAG-Bench с собственным README),
+#: и их команды — не обещания этой поставки. Замер 07.12.2026: без этого
+#: правила проверка требовала `src/Evaluation/` по README чужой копии.
+SKIP_DIRS = {".ragraf", ".git", ".zwork", ".work", ".staging", "node_modules",
+             "__pycache__", ".mypy_cache"}
 SKIP_PREFIX = ("editions/legacy-",)
 
 

@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -355,6 +356,56 @@ def _quote(value: Any) -> str:
     return text
 
 
+def _writable_temp_dir() -> Path | None:
+    """Первый записываемый каталог для временного файла проверки — или None.
+
+    Замер 03.12.2026: `TEMP` может указывать туда, куда запись запрещена
+    (ограниченный профиль, песочница, служба без прав), и тогда проверка
+    падала `PermissionError` — то есть о дефекте каталога сообщала как о
+    поломке патча. Проверка обязана сказать «не проверил» и назвать причину.
+    """
+    seen: set[str] = set()
+    for raw in (os.environ.get("TEMP"), os.environ.get("TMP"),
+                tempfile.gettempdir(), "."):
+        text = str(raw or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        path = Path(text)
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / f".ragraf-write-{os.getpid()}"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return path
+        except OSError:
+            continue
+    return None
+
+
+def _verifier_unavailable(text: str) -> str:
+    """Почему проверятель НЕ СМОГ проверить патч — или пустая строка.
+
+    Различие обязательное. Проверятель — чужое приложение (`dsh`), и ему
+    бывает нечем работать: он пишет свои `profiles/<имя>/cordis.yml` и падает
+    `EPERM`, если каталог профиля закрыт (замер 03.12.2026: `Error: EPERM:
+    operation not permitted, open '…\\.dsh\\profiles\\headless\\cordis.yml'`,
+    код 1, `Node.js v24.21.0` в хвосте). Раньше это читалось как «патч плохой»:
+    `harness_apply` откатывал годный блок, а в отчёте было только имя Node.
+
+    Здесь называется только то, что видно в выводе; вид отказа не выводится
+    из кода возврата, потому что тот же код 1 даёт и отвергнутый патч.
+    """
+    lowered = (text or "").lower()
+    if any(mark in lowered for mark in
+           ("code: 'eperm'", "errno: -4048", "eacces", "operation not permitted",
+            "permission denied")):
+        return "проверяющему нет доступа к своему каталогу профиля: разбор патча не выполнен"
+    if "node.js v" in lowered and "cordis" in lowered:
+        return "проверяющий завершился аварией до разбора патча: разбор не выполнен"
+    return ""
+
+
 def _verify_patch() -> dict[str, Any]:
     """Проверить профиль тем же разбором, что использует приложение.
 
@@ -365,7 +416,11 @@ def _verify_patch() -> dict[str, Any]:
     dsh = _find_dsh()
     if not dsh:
         return {"ok": True, "skipped": "команда dsh не найдена — разбор не проверен"}
-    tmp = Path(os.environ.get("TEMP") or ".") / "ragraf-patch-verify.yml"
+    tmp_dir = _writable_temp_dir()
+    if tmp_dir is None:
+        return {"ok": True, "skipped": "нет записываемого временного каталога: "
+                                            "разбор патча не проверен"}
+    tmp = tmp_dir / f"ragraf-patch-verify-{os.getpid()}.yml"
     try:
         text = DSH_PATCH.read_text(encoding="utf-8")
         m = re.search(re.escape(MARK_BEGIN) + r"(.*?)" + re.escape(MARK_END),
@@ -391,6 +446,10 @@ def _verify_patch() -> dict[str, Any]:
                if ln.strip().lower().startswith(("error", "failed to", "invalid "))]
         ok = ("serverName: ragraf" in out and proc.returncode == 0 and not bad)
         last = out.strip().splitlines()[-1][:160] if out.strip() else "нет вывода"
+        unavailable = "" if ok else _verifier_unavailable(out)
+        if unavailable:
+            return {"ok": True, "skipped": unavailable, "detail": last,
+                    "returncode": proc.returncode}
         return {"ok": ok, "detail": ("патч разбирается приложением" if ok else last),
                 "returncode": proc.returncode}
     except Exception as exc:

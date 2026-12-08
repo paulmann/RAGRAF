@@ -294,7 +294,7 @@ def main() -> int:
 
     if builder.is_file() and verifier.is_file():
         global BUILT_TREE, _SANDBOX
-        sandbox = pathlib.Path(tempfile.mkdtemp(prefix="ragraf-manifest-check-"))
+        sandbox = rel.temp_dir("ragraf-manifest-check-", avoid=REPO)
         _SANDBOX = sandbox
         # Замер 29.10.2026: 437 брошенных песочниц `ragraf-manifest-check-*` — по одной
         # на каждый прогон проверки. `atexit` убирает каталог на любом пути выхода,

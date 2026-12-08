@@ -368,8 +368,8 @@ why = "отклонённая часть заплатки: рабочий мус
 
 [[exclude]]
 pattern = "**/*.tmp"
-state = "active"
-why = "временный файл: содержимое недописано по определению"
+state = "guard"
+why = "временные файлы атомарной записи (`util.write_json` кладёт `<имя>.tmp-<pid>`); сейчас их в сборке нет, правило страхует будущую запись, которая не успела переименоваться"
 
 [[exclude]]
 pattern = "**/~$*"
@@ -502,9 +502,44 @@ state = "active"
 why = "закрытый модуль Pro/Enterprise: контур качества (suite/diff/prune). Измерение индекса осталось в quality.py — его читает базовая операция index_status"
 
 [[exclude]]
+pattern = "src/ragraf/invariants.py"
+state = "active"
+why = "закрытый модуль Pro: инварианты (append-only набор, две части снятия, откат мутации). Возвращается объявлением pro_only в manifest-enterprise.toml"
+
+[[exclude]]
+pattern = "tests/test_invariants.py"
+state = "active"
+why = "проверка закрытого модуля: поднимает ragraf.invariants, которого в Community нет"
+
+[[exclude]]
+pattern = ".media-api/**"
+state = "guard"
+why = "токен доступа к API очереди идей (14j.ru): машинно-локальный секрет, в поставке не появляется никогда. Файл лежит в дереве потому, что им работает агент этой машины"
+
+[[exclude]]
 pattern = "tests/test_quality_loop.py"
 state = "active"
 why = "проверка закрытого модуля: импортирует src/ragraf/quality_loop.py, которого в Community нет"
+
+[[exclude]]
+pattern = "src/ragraf/bench.py"
+state = "active"
+why = "закрытый модуль Enterprise: оценочный прогон (возможность bench-harness). Операция op_bench_run объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module: граница — отсутствие кода, а не проверка, которую можно обойти"
+
+[[exclude]]
+pattern = "tests/test_bench_harness.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.bench, которого в Community нет"
+
+[[exclude]]
+pattern = "src/ragraf/communities.py"
+state = "active"
+why = "закрытый модуль Enterprise: иерархия сообществ (возможность community-hierarchy). Операция op_communities объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module: граница — отсутствие кода, а не проверка, которую можно обойти"
+
+[[exclude]]
+pattern = "tests/test_communities.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.communities, которого в Community нет"
 
 [[exclude]]
 pattern = "src/ragraf/broker.py"
@@ -717,7 +752,7 @@ gate = "tools/Invoke-ProjectDoctrine.ps1"
 # правилом манифеста (вход правообладателя: требует закрытого модуля
 # src/ragraf/license_offline.py). Сторона покупателя живёт в базе:
 # `ragraf edition --fingerprint`.
-oneoff_shipped_now = 351
+oneoff_shipped_now = 353
 note = """Разовый инструмент объявлен группой темы; класс рабочего определяется
 достижимостью от гейта, поэтому «рабочий по имени» невозможен по построению."""
 
@@ -763,6 +798,13 @@ reason = """Копия ДО удаления (правило владельца 
 опирается инвариант 23, хотя гейт его не вызывает."""
 
 [[tools_classes.manual]]
+path = "tools/scale_sml.py"
+class = "oneoff"
+reason = """Замер трёх точек масштаба (W9, 30.11.2026): цена вопроса индексом и
+перебором на трёх размерах корпуса, продолжение замера ``_ab/COMPARE.md``. Разовый:
+гейт его не вызывает, результат — отчёт, а не проверка."""
+
+[[tools_classes.manual]]
 path = "tools/text_hygiene.py"
 class = "working"
 reason = """Политика чистоты текста (этап 12, 31.10.2026): по ней решает
@@ -774,3 +816,41 @@ tools/check_bom_crlf.py и по ней же выполняется очистк�
 path = "tools/ragraf-mcp-http.py"
 class = "working"
 reason = """Точка входа HTTP-сервера MCP: поверхность продукта, а не разовый скрипт."""
+
+# ---------------------------------------------------------------------------
+# Обмен навыками (0.16.0): закрытые модули Pro/Enterprise.
+# Граница — отсутствие файла в Community-сборке: операции объявлены в фасаде и
+# на Community получают отказ слоя изданий, а в сборке без модуля — отказ
+# _feature_module. Стандартный транспорт (skill://, skills/list) остаётся в
+# Community: skillpack.py, skillregistry.py и обработчики mcp_server.py.
+# ---------------------------------------------------------------------------
+
+[[exclude]]
+pattern = "src/ragraf/skillx.py"
+state = "active"
+why = "закрытый модуль Pro: бандл навыков, импорт в чужой харнесс, сверка и откат (возможность skill-exchange)"
+
+[[exclude]]
+pattern = "src/ragraf/harnesses.py"
+state = "active"
+why = "закрытый модуль Pro: планирование записи в конфигурацию клиента и материализаторы; без него импорт не выполняется"
+
+[[exclude]]
+pattern = "src/ragraf/skillhttp.py"
+state = "active"
+why = "закрытый модуль Pro: HTTP-каталог для skills.urls (opencode index.json и agent-skills well-known)"
+
+[[exclude]]
+pattern = "tests/test_skill_exchange.py"
+state = "active"
+why = "проверка закрытых модулей: импортирует skillx и harnesses, которых в Community нет"
+
+[[exclude]]
+pattern = "tests/test_skill_http.py"
+state = "active"
+why = "проверка закрытого модуля каталога: импортирует skillhttp"
+
+[[exclude]]
+pattern = "tests/test_skill_sign.py"
+state = "active"
+why = "проверка подписи бандла: импортирует skillx (закрытый модуль)"

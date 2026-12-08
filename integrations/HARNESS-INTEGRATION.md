@@ -292,6 +292,31 @@ Attribute the work: `query task_set --name "<what you are doing>"` once per sess
 | a shell `rg` / `Select-String` call is refused | optional index gate hook in `deny` mode | use the CLI (it counts as index use) or read files; reads are never blocked |
 | first query minutes, later fast | embedding model download + vector build | wait once; state is reused from `<project>/.ragraf/` |
 
+## 9.1 Skills over MCP (optional)
+
+The server declares the `io.modelcontextprotocol/skills` extension (SEP-2640), so a
+client that speaks it can load skills natively; a client that does not still sees
+ordinary resources and the `ragraf_skill_*` tools.
+
+| What | How |
+|---|---|
+| list skills | `skills/list` (paged, `nextCursor`), or `ragraf_skill_sources` to see where skills live on this machine |
+| one skill with digests | `skills/get` by URI, or `ragraf_skill_entry` |
+| read a file | `resources/read` with `skill://<source>/<name>/SKILL.md`; reading does **not** activate the skill |
+| directory listing | `resources/directory/read` (`directoryRead: true` is declared) |
+| move a set to another harness | `ragraf_skill_export` (bundle with a `sha256` manifest), then `ragraf_skill_import` — plan first, `dry_run: false` to write |
+
+Rules that the tool enforces and you should not bypass:
+
+- a bundle is written under `.ragraf/exchange/` — anywhere else inside the corpus
+  changes the corpus hash and triggers a full rebuild;
+- import writes only declared config keys (`skills`, `instructions`), keeps a
+  `*.bak-YYYYMMDD-HHMMSS` copy and can roll back by `operation_id`;
+- a skill that is not publishable (bad name, name/frontmatter mismatch, no
+  description, over 512 files or 16 MiB) is still transferable as files, but is
+  not served over `skill://`; the reason is named in `skill_sources`;
+- a tampered bundle fails `skill_verify` and `import` refuses before writing.
+
 ## 10. Boundaries
 
 - **Static analysis only** — runtime values and dynamic dispatch are outside the model.

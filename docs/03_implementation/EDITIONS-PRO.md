@@ -48,19 +48,84 @@
 | `exclude-management` | pro | `shipped` | `src/ragraf/excludes.py`: профиль «шумных» каталогов (`temp`, `tmp`, `cache`, `logs`) управляется настройками `exclude_noisy_enabled` / `exclude_noisy_dirs`; операция `excludes` считает эффект тем же сканером, что и индексация, и ОТКАЗЫВАЕТ, если из индекса выпадают файлы кода; проверка `tests/test_exclude_settings.py` (36 свойств) | — |
 | `memory-facts` | pro | `shipped` | `src/ragraf/facts.py`: память фактов — ключ `namespace+subject+predicate` (частичный уникальный индекс, один активный факт на ключ), версия с историей замещений в `fact_history`, срок жизни, который СКРЫВАЕТ, но не удаляет (истечение — сравнение с `now`, а не `DELETE`), мягкое удаление с надгробием и причиной в журнале заметок; сверка значения со значениями хранилища секретов — `src/ragraf/secretscan.py` (Community: базовая безопасность не платная). Схема — в контрольном хранилище корпуса (`fact`, `fact_history`), поэтому запись факта не двигает контрольную сумму корпуса. Операции `fact_store`, `fact_recall`, `fact_replace`, `fact_forget`, `fact_history`; инструменты `ragraf_fact_*`; проверка `tests/test_facts.py` (37 свойств) | — |
 | `skills-catalog` | pro | `shipped` | `src/ragraf/skills_catalog.py`: каталог навыков корпуса (`<root>/docs/skills/<имя>/SKILL.md`) — что есть, размер тела и остаток бюджета инструкций ДО чтения; тело постранично (`offset`/`limit`, `sha256`, `next_offset=0` в конце); файл `reference/<имя>.md` по имени. Имя — слаг, путь — `resolve()` плюс `relative_to`, кэша между вызовами нет (правка видна сразу). Сами тексты навыка остаются в Community: платна служба. Операции `skill_catalog`, `skill_load`, `skill_reference`; инструменты `ragraf_skill_*`; проверка `tests/test_skills_catalog.py` (32 свойства) | — |
+| `skill-exchange` | pro | `shipped` | `src/ragraf/skillx.py`, `src/ragraf/harnesses.py`, `src/ragraf/skillhttp.py`: обмен навыками между харнессами — бандл с манифестом каждого файла (`sha256` + размер) и отпечатком содержимого, план импорта (форма агента по схеме целевой сборки: V1 `agent` / V2 `agents`), правка только объявленных ключей (`skills`, `instructions`) с резервной копией и откатом по `operation_id`, сверка бандла и HTTP-каталог (opencode `index.json` и agent-skills well-known). Операции `skill_export`, `skill_import`, `skill_verify`; инструменты `ragraf_skill_*`; проверки `tests/test_skill_exchange.py`, `tests/test_skill_http.py` | — |
+| `skill-attestation` | enterprise | `shipped` | подпись бандла Ed25519 (`src/ragraf/signing.py`, ключ `catalog/audit-signing.key` вне поставки): подпись ложится в манифест, `skill_verify` различает «не подписан», «сходится», «не сходится», при отсутствии ключа — отказ `signing_unavailable`. Операция `skill_sign`; инструмент `ragraf_skill_sign`; проверка `tests/test_skill_sign.py` | — |
+| `invariant-pin` | pro | `shipped` | `src/ragraf/invariants.py`: инварианты как факты первого класса — утверждение, машинная проба и адрес происхождения `путь:строка`, который обязан существовать в корпусе. Набор append-only: строка `invariant` не правится и не удаляется (триггеры базы), а второе событие на тот же ключ — отказ. Снятие — ДВЕ части: `release` (ограничение убрано из системы, названы причина и место) и затем `unpin`; второй без первого отвергается, как и `unpin` при ЖИВОМ ограничении (проба исполняется сейчас); если вердикта нет (устаревший индекс, проба `manual`) — отказ, а не «сняли на всякий случай». `retire` — отдельный факт «это не было инвариантом»: запись остаётся в журнале. Проверка `invariant_verify` читает ВЕСЬ набор по текущему состоянию (символ, связь с проверкой направления, контрольная сумма, объявленный скрипт, честное `manual`), списка изменённых файлов у неё нет; вердикты `hold` / `partial` / `broken` / `empty`; два прогона на неизменённом состоянии дают один `digest`. Мутация `invariant_mutation` объявляет область, снимает её копию в `.ragraf/mutations/`, а на нарушении возвращает ВСЮ область (а не чинит место), называя файлы, изменённые вне области. Операции `invariant_pin`, `invariant_release`, `invariant_unpin`, `invariant_list`, `invariant_verify`, `invariant_mutation`; инструменты `ragraf_invariant_*`; проверка `tests/test_invariants.py` (61 свойство); подробности — [Инварианты](INVARIANTS.md) | — |
 | `contract-pin` | enterprise | `shipped` | `src/ragraf/pin.py` и `src/ragraf/contract_diff.py`: пиннинг двух контрактов — операций (имя, параметры с умолчаниями, ключи ответа) и инструментов MCP (схема входа, пометки безопасности): канонический хеш из `surface`, подтверждение человеком (`contract_pin_approve`, `kind` = op/tool/all), наблюдение на каждом вызове (`observed_hash` для операций, запись в журнал для инструментов) и события в `control.sqlite`: `pin_mismatch` (оба хеша и возраст пина) и `pin_break` (первый неуспешный вызов после расхождения, со ссылкой на него); состояние набора — `contract_pin_status` (`none`/`agreed`/`partial`/`diverged`, оно же решает ворота выпуска), сводка изменений между выпусками — `contract_diff`, проба поведения (ответ вызывается и сравнивается без изменчивых полей) — `contract_pin_sample`; инструменты `ragraf_contract_pin_status`, `ragraf_contract_pin_approve`, `ragraf_contract_pin_history`, `ragraf_contract_pin_sample`, `ragraf_contract_diff`; проверка `tests/test_contract_pin.py` (173 проверки); выпуск одной командой — `tools/release/release.py` (сборка → ворота → подтверждение пинов → отчёт; имя подтверждающего обязательно), разрешённые поимённо поломки — `--allow-breaking` с причиной `--break-reason`; подробности — [Пиннинг подписи](CONTRACT-PIN.md) | — |
 | `sso` | enterprise | `shipped` | `src/ragraf/sso.py`: OIDC authorization code + PKCE, роли только из групп отображения | SAML — отказ с причиной |
 | `siem-export` | enterprise | `shipped` | `src/ragraf/siem.py`: syslog/HTTP, курсор доставки, только метаданные | — |
 | `offline-license` | enterprise | `shipped` | `src/ragraf/license_offline.py`: заявка, выпуск, приёмка по подписи и отпечатку установки, перенос | — |
 | `attestation` | enterprise | `shipped` | `src/ragraf/attest.py`: подписанный набор, проверка пересчётом хэшей из файлов | — |
 | `contract-drift` | enterprise | `shipped` | `src/ragraf/contracts.py` и `src/ragraf/anchors.py`: сверка замысла и кода по FQN — внешний YAML-манифест проекта (модули, зависимости, контракты с `bind`) и якоря в комментариях (`START_MODULE_CONTRACT`, `START_CONTRACT`, `MODULE_MAP`) против вычисленного графа; манифест главнее якоря, расхождение — находка `anchor_conflict` с двумя адресами; закрытый список видов дрейфа из 11 (`module_without_code`, `code_without_module`, `unbound_fqn`, `stale_crosslink`, `contract_violation`, `missing_verification`, `declared_edge_missing`, `computed_edge_unexpected`, `anchor_conflict`, `markup_malformed`, `map_mismatch`); у каждого code-side расхождения адрес `файл:строка`; операции `contract_drift` (параметр `source`: `manifest` по умолчанию, `anchors`, `both`), инструмент `ragraf_contract_drift`; проверки `tests/test_contracts.py` (44 свойства) и `tests/test_contracts_anchors.py` (35 свойств), замер выгоды `tools/measure_contract_drift.py`; подробности — [Якоря замысла](CONTRACT-ANCHORS.md) | — |
+| `bench-harness` | enterprise | `shipped` | `src/ragraf/bench.py`: оценочный прогон — размеченный набор вопросов (`bench/eval.yaml`, закрытая схема: `definition`, `callpath`, `feature`, `passage`) против индекса текущей ревизии через операции чтения фасада; вердикты без модели: попадание файла, узла и строки определения, доля эталонных вызывателей, найденных доказанными рёбрами (связи по имени — отдельная мера), охват файлов-целей, достаточность контекста; `unknown` при отказе операции в знаменатель не входит, уехавший эталон виден как `truth=drift`; операция `bench_run`, инструмент `ragraf_bench_run`; проверка `tests/test_bench_harness.py` (30 свойств) | — |
+| `community-hierarchy` | enterprise | `shipped` | `src/ragraf/communities.py`: иерархия сообществ корпуса — режим `paths` (группа = каталог, уровень = число отрезанных сегментов пути) и режим `graph` (детерминированное распространение меток по связям файлов, отказ при числе доказанных межфайловых рёбер ниже порога); отчёт сообщества: файлы, внутренние/внешние рёбра с разделением `proven`/`derived`, сцепление, центральный файл, findings, детерминированная сводка и отчёт моделью по запросу; операция `communities`, инструмент `ragraf_communities`; проверка `tests/test_communities.py` (24 свойства) | — |
 
-Итог по изданиям: <!-- surface:caps_claim -->у **enterprise** действуют **22 возможности**<!-- /surface:caps_claim --> (шесть базовых
-Community + `quality-loop` + `shared-index` + `secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + шесть enterprise).
-<!-- surface:pro_claim -->У **pro** действуют **16**<!-- /surface:pro_claim --> (шесть базовых + `quality-loop` + `shared-index` +
-`secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog`), в `missing` — шесть enterprise. Объявленных и не написанных
+Итог по изданиям: <!-- surface:caps_claim -->у **enterprise** действуют **28 возможности**<!-- /surface:caps_claim --> (шесть базовых
+Community + `quality-loop` + `shared-index` + `secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + `invariant-pin` + восемь enterprise).
+<!-- surface:pro_claim -->У **pro** действуют **19**<!-- /surface:pro_claim --> (шесть базовых + `quality-loop` + `shared-index` +
+`secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + `invariant-pin`), в `missing` — восемь enterprise. Объявленных и не написанных
 возможностей не осталось: `connectors` и `fleet` сняты из предмета уровней и названы
 в разделе `roadmap` базовой линии с причиной и датой решения.
+
+## 2.1. Порог важности: в Pro до 7/10 включительно
+
+Указание владельца 30.11.2026: новые доработки делаются только для Pro и
+Enterprise, и в Pro работают те, чья важность не выше **7 из 10**; в Enterprise
+работают все. Код при этом один и тот же: различается только то, что открывает
+активированная лицензия.
+
+Правило живёт в ДАННЫХ, а не в условии кода:
+
+* `src/ragraf/edition_baseline.json` — раздел `importance_policy` (`pro_max: 7`,
+  `since`, текст правила и источник). Порог — коммерческое решение, поэтому его
+  меняют правкой данных, а не пересборкой.
+* У возможности может быть поле `importance` (целое 1..10). Оно необязательно:
+  у возможностей, выпущенных до правила, важность не объявлена, и это не
+  пробел в данных, а граница действия правила (новая доработка — да, история —
+  без переоценки).
+* `edition.baseline_problems` ОТКАЗЫВАЕТ в загрузке, если возможность с
+  `importance > pro_max` объявлена в издании `pro`. Опечатка «9 в pro» иначе
+  проявилась бы только в счёте покупателя.
+* Отказ на Pro называет важность причиной: `importance_note` добавляет к тексту
+  «важность 9/10 выше порога Pro (7/10)». Без этого отказ читался бы как
+  «допишите лицензию», хотя дело не в подписи.
+
+Порядок для новой доработки: важность берётся из очереди идей (поле
+`importance` карточки). `1..7` — возможность объявляется в `pro`, `8..10` — в
+`enterprise`. Свойства проверены `tests/test_editions.py` (141 проверка, включая
+три приманки: важность 9 в pro, важность 11, важность без объявленного порога)
+и 27-й проверкой чекера.
+
+## 2.2. Неполный состав сборки: одна отсутствующая операция не отменяет возможность
+
+Замер 03.12.2026. Живой MCP-сервер RAGRAF (запущен 30.11.2026 01:44) отказывал
+`search` с причиной «возможность «search» объявлена в издании community, но в
+сборке нет её операций: grep». Операция `grep` появилась в коде позже запуска
+процесса, а правило тогда было двоичным: нет ХОТЯ БЫ ОДНОЙ операции
+возможности — возможности нет целиком. В результате отказывали десять
+работавших операций той же возможности (`search`, `search_multi`, `symbol`,
+`references`, `code`, `live_read`, `freshness`, `route`, `neighbors`,
+`doc_search_levels`), а причина называла не ту операцию, которую вызывали.
+
+Правило теперь разделяет два состояния, и это разные факты:
+
+* **Нет ни одной операции возможности** — `missing`, как прежде: код, которого
+  в сборке нет вовсе, работой не объявляется.
+* **Нет части операций** — возможность ДЕЙСТВУЕТ для тех, что есть; отсутствующие
+  названы поимённо в разделе `partial` (`absent_operations`), и в `notes`
+  появляется строка «возможностей с неполным составом сборки: N».
+
+Вызов отсутствующей операции получает отказ, который называет СВОЮ операцию и
+обе возможные причины: процесс работает на коде старше диска (нужен перезапуск
+сервера) либо операция объявлена и не написана. Выбор одной из двух — не дело
+гейта: он не знает содержимого диска, и выдать догадку за факт здесь дороже,
+чем назвать обе.
+
+Свойства — девять проверок раздела 3a `tests/test_editions.py`: неполный
+состав не отнимает возможность, отсутствующая операция отвергнута со своим
+именем, причина не говорит «нет её операций», когда соседние есть, пустая
+сборка возможности по-прежнему в `missing`, целая сборка не объявляет
+неполных.
 
 ## 3. Решение 26.10.2026: брокер сделан, две возможности сняты
 
@@ -127,7 +192,7 @@ Community + `quality-loop` + `shared-index` + `secret-broker` + `exclude-managem
 
 ```powershell
 python tools\ragraf.py edition                 # Community: 5 возможностей
-python tests\test_editions.py                  # 118 свойств, включая статусы
+python tests\test_editions.py                  # 141 свойство, включая статусы
 python tests\test_quality_loop.py              # 158 свойств
 python tests\test_broker.py                    # 44 свойства брокера секретов
 python tests\test_offline_attest.py            # 78 свойств, enterprise = 20 возможностей

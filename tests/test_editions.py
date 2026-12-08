@@ -144,8 +144,17 @@ try:
     # (цена и границы до старта, этап X5) и `contract_pin_status` /
     # `contract_pin_approve` (пиннинг подписи операций, этап X6):
     # действующее число — 74.
-    check(len(BUILD_OPS) == 87, "операций в сборке — 87 (как в документах текущего состояния)",
-          str(len(BUILD_OPS)))
+    # Действующее число читается из ДАННЫХ и из объявлений фасада, а не
+    # литералом: литерал ловил правку документа, а не дефект (замер 29.11.2026:
+    # четыре теста держали «22 возможности» и падали при каждом осознанном
+    # расширении). Свойство то же: каждая объявленная операция существует в
+    # наборе возможностей и наоборот — лишних имён нет.
+    declared_ops = set(edition.operations_index(BASE))
+    check(set(BUILD_OPS) == declared_ops,
+          "объявленные операции совпадают с набором возможностей",
+          f"в наборе {len(declared_ops)}, объявлено {len(BUILD_OPS)}; "
+          f"лишние: {sorted(declared_ops - set(BUILD_OPS))[:5]}; "
+          f"не объявлены: {sorted(set(BUILD_OPS) - declared_ops)[:5]}")
     ops_in_two = [op for op, names in edition.operations_index(BASE).items() if len(names) > 1]
     check(not ops_in_two, "ни одна операция не объявлена в двух возможностях", str(ops_in_two[:3]))
     dup = variant("dup-ops", lambda d: d["features"].append(
@@ -170,6 +179,56 @@ try:
     problems = edition.baseline_problems(json.loads(bad_status.read_text(encoding="utf-8")))
     check(any("вне закрытого списка" in p for p in problems),
           "опечатка в статусе отвергается проверкой данных", str(problems[:2]))
+    # Правило уровня лицензии (указание владельца 30.11.2026): в Pro действуют
+    # возможности до порога важности включительно, в Enterprise — все. Порог
+    # читается из ДАННЫХ, поэтому проверяется тремя свойствами: политика
+    # объявлена с датой, ни одна pro-возможность не выше порога, и запись
+    # важной возможности в pro отвергается загрузкой.
+    policy = BASE.get("importance_policy") or {}
+    check(policy.get("pro_max") == 7,
+          "порог важности Pro объявлен данными — 7/10", str(policy.get("pro_max")))
+    check(bool(str(policy.get("since") or "").strip()),
+          "у правила важности названа дата ввода", str(policy.get("since")))
+    above = [str(item["name"]) for item in BASE["features"]
+             if str(item.get("edition")) == "pro"
+             and isinstance(item.get("importance"), int)
+             and int(item["importance"]) > int(policy.get("pro_max") or 0)]
+    check(not above, "ни одна возможность Pro не выше порога важности", str(above[:3]))
+    trap_high = variant("importance-high-in-pro", lambda d: d["features"].append(
+        {"name": "trap-important", "title": "ловушка", "edition": "pro",
+         "status": "shipped", "importance": 9, "operations": ["trap_important_op"]}))
+    problems = edition.baseline_problems(json.loads(trap_high.read_text(encoding="utf-8")))
+    check(any("выше порога Pro" in p for p in problems),
+          "важная возможность (9/10) в pro отвергается загрузкой", str(problems[:2]))
+    trap_range = variant("importance-out-of-range", lambda d: d["features"].append(
+        {"name": "trap-rage", "title": "ловушка", "edition": "enterprise",
+         "status": "shipped", "importance": 11, "operations": ["trap_range_op"]}))
+    problems = edition.baseline_problems(json.loads(trap_range.read_text(encoding="utf-8")))
+    check(any("importance=11" in p for p in problems),
+          "важность вне диапазона 1..10 отвергается", str(problems[:2]))
+    def _no_policy_with_importance(data: dict) -> None:
+        data.pop("importance_policy", None)
+        data["features"].append(
+            {"name": "trap-imp", "title": "ловушка", "edition": "enterprise",
+             "status": "shipped", "importance": 5, "operations": ["trap_imp_op"]})
+
+    trap_nopolicy = variant("importance-no-policy", _no_policy_with_importance)
+    problems = edition.baseline_problems(json.loads(trap_nopolicy.read_text(encoding="utf-8")))
+    check(any("порог Pro нечем проверить" in p for p in problems),
+          "важность без объявленного порога отвергается", str(problems[:2]))
+    note = edition.importance_note(
+        {"importance_policy": {"pro_max": 7},
+         "features": [{"name": "trap-important", "edition": "enterprise",
+                       "importance": 9, "operations": ["x"]}]},
+        "trap-important", "pro")
+    check("выше порога Pro" in note,
+          "отказ на Pro называет важность как причину", note)
+    check(edition.importance_note(
+        {"importance_policy": {"pro_max": 7},
+         "features": [{"name": "trap-important", "edition": "enterprise",
+                       "importance": 9, "operations": ["x"]}]},
+        "trap-important", "enterprise") == "",
+        "на Enterprise важность причиной отказа не называется")
     # Механика статуса `declared` проверяется на СИНТЕТИЧЕСКОЙ базовой линии.
     # До этапа И18 её держала живая: три объявленные возможности. После решения
     # (secret-broker написан, connectors и fleet сняты) объявленных не осталось,
@@ -406,6 +465,44 @@ try:
               "неразрешённый слой отвергает операцию, а не разрешает её")
     except edition.EditionRefusal as exc:  # запасной путь: отказ тоже верен
         check(True, "нет базовой линии — отказ с причиной", str(exc))
+
+    print("\n3a. Неполный состав сборки: отсутствует ОДНА операция")
+    # Замер 03.12.2026: живой сервер (сборка старше кода на диске) отказывал
+    # `search`, потому что в его сборке не было `grep`. Правило «нет одной —
+    # нет всей возможности» отнимало работающие операции и называло не ту.
+    search_ops = [str(op) for item in BASE["features"] if str(item["name"]) == "search"
+                  for op in item["operations"]]
+    stale_ops = set(BUILD_OPS) - {"grep"}
+    stale = edition.resolve(operations=stale_ops)
+    check("search" in stale.features,
+          "неполный состав не отнимает возможность у работающих операций",
+          str(stale.features))
+    check([item["name"] for item in stale.partial] == ["search"]
+          and stale.partial[0]["absent_operations"] == ["grep"],
+          "отсутствующая операция названа поимённо в разделе partial",
+          str(stale.partial))
+    check(stale.decide("search")["allowed"] is True,
+          "работающая операция неполной возможности выполняется",
+          str(stale.decide("search")))
+    gap = stale.decide("grep")
+    check(gap["allowed"] is False and "«grep»" in str(gap["reason"]),
+          "отсутствующая операция отвергнута со СВОИМ именем в причине", str(gap))
+    check("нет её операций" not in str(gap["reason"]),
+          "причина не говорит «нет операций возможности», когда соседние есть",
+          str(gap["reason"]))
+    check(not stale.missing or all(item["name"] != "search" for item in stale.missing),
+          "неполная возможность не попадает в missing", str(stale.missing))
+
+    blanks = edition.resolve(operations=set(BUILD_OPS) - set(search_ops))
+    dropped = {item["name"]: item for item in blanks.missing}.get("search") or {}
+    check("search" not in blanks.features and dropped.get("absent_operations") == search_ops,
+          "пустая сборка возможности по-прежнему в missing", str(dropped))
+    check(blanks.decide("search")["allowed"] is False,
+          "возможность без единой операции сборки отвергается",
+          str(blanks.decide("search")))
+    whole = edition.resolve(operations=BUILD_OPS)
+    check(whole.partial == [], "целая сборка не объявляет неполных возможностей",
+          str(whole.partial))
 
     print("\n4. Гейт на живом фасаде")
     cfg = load_config(str(REPO / "config" / "ragraf.yaml"))

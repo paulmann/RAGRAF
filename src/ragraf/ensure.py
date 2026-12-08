@@ -132,6 +132,10 @@ class EnsureOutcome:
     reason: str = ""
     reindex_mode: str = ""
     reindex_seconds: float = 0.0
+    # Разбор: предупреждение и причины. Замер 03.12.2026: ensure отвечал «успех»
+    # при 710 неразобранных файлах из 958, и тонкий индекс выглядел нормой.
+    parse_warning: str = ""
+    parse_reasons: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -146,6 +150,8 @@ class EnsureOutcome:
             "reason": self.reason,
             "reindex_mode": self.reindex_mode,
             "reindex_seconds": round(self.reindex_seconds, 3),
+            "parse_warning": self.parse_warning,
+            "parse_reasons": list(self.parse_reasons),
             "notes": list(self.notes),
         }
 
@@ -514,7 +520,77 @@ def _ensure_existing(catalog: Catalog, category: str, root: Path, start: float, 
         outcome.reason = "сумма корпуса совпадает с проиндексированной"
 
     outcome.seconds = time.time() - start
+    _note_repeated_names(cfg, outcome)
+    _attach_parse_health(cfg, outcome)
     return outcome
+
+
+def _attach_parse_health(cfg, outcome) -> None:
+    """Назвать долю неразобранных файлов и причину — или не мешать ответу.
+
+    Замер 03.12.2026 на свежей установке: `ensure` ответил «индекс собран» при
+    710 неразобранных файлах из 958 (74 %). Причина лежала в `file.parse_note`,
+    а `coverage.files_failed` видно было только отдельным запросом, поэтому
+    тонкий индекс выглядел нормой. `index_warning` пуст, когда провал ниже
+    порога: единичный файл без прав на чтение — не событие.
+    """
+    if not outcome.rev_id:
+        return
+    conn = None
+    try:
+        from . import store
+        from .indexer import parse_health
+
+        conn = store.connect(cfg.graph_db, readonly=True)
+        cov = {str(row[0]): row[1] for row in conn.execute(
+            "SELECT metric, value FROM coverage WHERE rev_id = ?",
+            (outcome.rev_id,))}
+        health = parse_health(conn, outcome.rev_id, cov)
+    except Exception as exc:  # noqa: BLE001 — подсказка не имеет права рушить ensure
+        outcome.notes.append(f"разбор не проверен: {type(exc).__name__}")
+        return
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+    outcome.parse_warning = str(health.get("warning") or "")
+    outcome.parse_reasons = list(health.get("reasons") or [])
+
+
+def _note_repeated_names(cfg, outcome) -> None:
+    """Назвать долю путей-копий в корпусе (W2).
+
+    Замер 30.11.2026: 211 путей из 889 были копиями, и это выяснилось только
+    ручным разбором выдачи. Здесь число называется само — до того, как агент
+    потратит вызов. Выше 10 % — предупреждение с примерами имён: по одному
+    признаку копию от канона не отличить, но «корпус засорён» — уже действие
+    (исключить каталог или задать `canon:` в конфиге).
+
+    Ошибка сканирования не лишает ответа: ensure обязан ответить и тогда,
+    когда доля не посчиталась.
+    """
+    try:
+        from . import corpus as corpus_mod
+
+        scanned = corpus_mod.scan(cfg, digest=False)
+        share = scanned.repeated_name_share()
+    except Exception as exc:  # noqa: BLE001 — подсказка не имеет права рушить ensure
+        outcome.notes.append(f"доля путей-копий не посчитана: {type(exc).__name__}")
+        return
+    if not share.get("files"):
+        return
+    top = ", ".join(f"{item['name']}×{item['copies']}" for item in share.get("top") or [])
+    percent = share["share"] * 100
+    line = (f"путей с повторяющимся именем файла: {share['repeated']} из "
+            f"{share['files']} ({percent:.1f} %)" + (f", чаще всего: {top}" if top else ""))
+    outcome.notes.append(line)
+    if percent > 10.0:
+        outcome.notes.append(
+            "ВНИМАНИЕ: больше 10 % путей — копии: выдача поиска будет тонуть в них. "
+            "Исключите служебные каталоги (exclude) или задайте `canon:` в конфиге "
+            "корпуса, чтобы канон шёл выше копии")
 
 
 def _ensure_new(catalog: Catalog, root: Path, start: float, *, create: bool,
@@ -661,4 +737,5 @@ def _ensure_new(catalog: Catalog, root: Path, start: float, *, create: bool,
         except Exception as exc:  # noqa: BLE001 — учёт не отменяет индексацию
             outcome.notes.append(f"реестр не обновлён: {type(exc).__name__}")
     outcome.seconds = time.time() - start
+    _attach_parse_health(cfg, outcome)
     return outcome

@@ -159,15 +159,27 @@ def main() -> int:
         # «3 из 17» (воспроизведено 30.10.2026). Остатки снимаются явно
         # и называются в выводе, а не убираются молча.
         inside_home = home / f"_ragraf_ensure_probe_{os.getpid()}"
-        for stale in sorted(home.glob("_ragraf_ensure_probe*")):
-            if stale.name == inside_home.name or not stale.is_dir():
-                continue
-            shutil.rmtree(stale, ignore_errors=True)
-            if stale.exists():
-                print(f"  [ВНИМАНИЕ] остаток прошлого прогона не убран: {stale}")
-            else:
-                print(f"  убран остаток прошлого прогона: {stale.name}")
-        inside_home.mkdir(parents=True, exist_ok=True)
+        try:
+            for stale in sorted(home.glob("_ragraf_ensure_probe*")):
+                if stale.name == inside_home.name or not stale.is_dir():
+                    continue
+                shutil.rmtree(stale, ignore_errors=True)
+                if stale.exists():
+                    print(f"  [ВНИМАНИЕ] остаток прошлого прогона не убран: {stale}")
+                else:
+                    print(f"  убран остаток прошлого прогона: {stale.name}")
+            inside_home.mkdir(parents=True, exist_ok=True)
+        except PermissionError as exc:
+            # Замер 03.12.2026: в ограниченной среде запись в профиль запрещена
+            # (WinError 5), и набор падал ДО остальных разделов. Здесь это
+            # называется тем, чем есть: свойство про профиль НЕ ПРОВЕРЕНО,
+            # а остальные свойства (реестр, повторный ensure, переиндексация)
+            # идут по песочному пути и продолжают проверяться.
+            print(f"  [SKIP] профиль недоступен для записи: {exc.filename or exc}")
+            print("         свойство «проект в профиле пользователя не отклоняется»")
+            print("         в этой среде НЕ подтверждено; остальные разделы — по песочному пути")
+            inside_home = tmp / f"profile_probe_{os.getpid()}"
+            inside_home.mkdir(parents=True, exist_ok=True)
         (inside_home / ".gitignore").write_text("probe\n", encoding="utf-8")
         for name in ("alpha", "beta", "gamma"):
             (inside_home / f"{name}.py").write_text(

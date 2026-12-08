@@ -106,8 +106,8 @@ UnicodeEncodeError: 'charmap' codec can't encode characters in position 97-105
 `/sources`), документы PDF/DOCX/XLSX/PPTX/EML/ODT/RTF (язык `document`,
 `search` + `live_read`) и локальная польза (CLI `feedback`, `analytics`,
 страница `/value`). Числа берутся из кода, а не из этого текста, и сверяются
-проверкой `Test-DocumentedNumbers`: сервер отдаёт **94 инструмента**,
-фасад — 87 операций, CLI — 26 подкоманд; чекер — 53 проверки.
+проверкой `Test-DocumentedNumbers`: сервер отдаёт **108 инструментов**,
+фасад — 102 операции, CLI — 26 подкоманд; чекер — 56 проверок.
 
 Настройка обоих агентов и полный каталог возможностей —
 `docs/03_implementation/AGENTS_SETUP_AND_CAPABILITIES.md`.
@@ -187,13 +187,30 @@ python tests\test_gate_live.py                 # свежий и отставш�
 
 ```powershell
 '{"tool_name":"grep","tool_input":{"pattern":"x","path":"src"},"cwd":"RAGRAF","session_id":"t1"}' |
-  .venv\Scripts\python.exe tools\ragraf.py -p config\ragraf.yaml query gate --payload - --json
+  .venv\Scripts\python.exe tools\ragraf.py --json -p config\ragraf.yaml query gate --payload - --gate-mode deny
 ```
+
+`--gate-mode deny` ставится затем, чтобы пример отвечал так же, как живой хук:
+в `~/.dsh/ragraf/hooks.json` режим именно `deny`, а умолчание CLI — `warn`.
+`--json` — глобальный флаг и ставится ПЕРЕД подкомандой: `query gate --payload - --json`
+разбирается как неизвестный аргумент (замер 03.12.2026, код 2).
 
 Режим — `RAGRAF_GATE_MODE` (`warn` по умолчанию; `ask`, `deny`, `off`). Довод в
 пользу `warn` по умолчанию измерен: HARNESS в этой установке сообщает
 «approval prompts are disabled: actions that require approval are rejected
 automatically» — то есть `ask` здесь молча превращается в отказ.
+
+**CLI — тоже обращение к индексу (замер 03.12.2026).** Классификация шла по
+тексту команды, и аргументы собственного CLI попадали под шаблоны файлового
+поиска: `query grep "x"` → `\bgrep\b`, `query search "rg"` → `\brg\b`. При
+свежем индексе и режиме `deny` такой вызов получал ОТКАЗ — гейт запрещал тот
+самый канал, который советует, — и признак «индексом пользовались» не
+выставлялся, поэтому CLI-агент не мог выйти из отказа вообще. Теперь
+`tools\ragraf.py`, `scripts\ragraf.ps1` и `python -m ragraf.cli` распознаются
+как обращение к индексу ДО проверки шаблонов поиска (`gate.CLI_RE`), и такой
+вызов отмечает сеанс как «индекс использован». Проверки — `tests\test_gate.py`
+(пять форм CLI и две приманки: `rg` и `Select-String` остаются файловым
+поиском).
 
 **1. Сервер сам по себе, в урезанном окружении.** Это проверка того самого дефекта:
 

@@ -211,6 +211,16 @@ class Telemetry:
         reading.write_error = ""
         reading._warned_failures = set()
         reading.session_id = ""
+        # Был ли журнал ДО создания схемы (W8). "Таблица создана сейчас" и
+        # "таблица была и пуста" — разные ответы: в первом случае журнал
+        # никогда не вёлся, и нули в сводке означают не «мало пользовались».
+        try:
+            from . import store as store_mod
+
+            reading.journal_preexisting = store_mod.table_exists(
+                control.conn, "usage_call")
+        except Exception:  # noqa: BLE001
+            reading.journal_preexisting = None
         reading._ensure_schema()
         return reading
 
@@ -910,6 +920,21 @@ class Telemetry:
             # «вызовы приносили факты» — разные утверждения.
             "hit_rate": round(calls_with_facts / total, 4) if total else 0.0,
             "calls_with_facts": calls_with_facts,
+            # W8: название и смысл расходились. Замер 30.11.2026: сводка
+            # показывала 0,83 там, где из пяти содержательных вопросов принят
+            # ОДИН факт (20 %). Причина не в арифметике, а в предмете: доли
+            # считаются по «ответ не пуст», а не по «факт принят». Два разных
+            # числа теперь названы каждое своим именем и со своим источником.
+            "hit_rate_means": ("доля вызовов, вернувших ХОТЯ БЫ один факт "
+                                "(журнал: usage_call.found); это не доля "
+                                "принятых фактов"),
+            "facts_per_call": round(facts / total, 3) if total else 0.0,
+            "journal_preexisting": getattr(self, "journal_preexisting", None),
+            "journal_note": (
+                "журнал вызовов не создан: ни один вызов не записывался, "
+                "и нули в этой сводке не значат «индексом не пользовались»"
+                if getattr(self, "journal_preexisting", True) is False
+                else "числа взяты из журнала вызовов (usage_call)"),
             "avg_ms": avg_ms,
             "misses": misses,
             "stale_served": stale_served,

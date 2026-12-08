@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 87,
-    "tools": 94,
+    "ops": 102,
+    "tools": 108,
     "cli": 26,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 22,
-    "caps_pro": 16,
-    "caps_enterprise": 22
+    "caps": 28,
+    "caps_pro": 19,
+    "caps_enterprise": 28
   },
   "ops": [
     {
@@ -58,6 +58,35 @@
       ],
       "returns": [],
       "returns_from": "variable"
+    },
+    {
+      "name": "bench_run",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "k",
+          "type": "int",
+          "default": "5"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "0"
+        },
+        {
+          "name": "include_context",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "returns": [
+        "problems"
+      ],
+      "returns_from": "literal"
     },
     {
       "name": "broker_issue",
@@ -302,6 +331,48 @@
       ],
       "returns": [],
       "returns_from": "variable"
+    },
+    {
+      "name": "communities",
+      "params": [
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "'paths'"
+        },
+        {
+          "name": "level",
+          "type": "int",
+          "default": "0"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "20"
+        },
+        {
+          "name": "min_size",
+          "type": "int",
+          "default": "0"
+        },
+        {
+          "name": "llm",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "returns": [
+        "communities",
+        "cross_file",
+        "digest",
+        "files",
+        "items",
+        "level",
+        "levels",
+        "mode",
+        "truncated"
+      ],
+      "returns_from": "literal"
     },
     {
       "name": "compact",
@@ -1216,6 +1287,37 @@
       "returns_from": "variable"
     },
     {
+      "name": "grep",
+      "params": [
+        {
+          "name": "pattern",
+          "type": "str"
+        },
+        {
+          "name": "path",
+          "type": "str | None",
+          "default": "None"
+        },
+        {
+          "name": "ignore_case",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "all_hits",
+          "type": "bool",
+          "default": "True"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "0"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
       "name": "impact",
       "params": [
         {
@@ -1274,6 +1376,7 @@
         "embedding_model",
         "graph_compute",
         "lexvec",
+        "parse",
         "project",
         "quality",
         "rev",
@@ -1286,6 +1389,178 @@
         "vectors_indexed"
       ],
       "returns_from": "literal"
+    },
+    {
+      "name": "invariant_list",
+      "params": [
+        {
+          "name": "include_retired",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "invariant_mutation",
+      "params": [
+        {
+          "name": "action",
+          "type": "str",
+          "default": "'begin'"
+        },
+        {
+          "name": "mutation_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "paths",
+          "type": "list[str] | None",
+          "default": "None"
+        },
+        {
+          "name": "note",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reindex",
+          "type": "bool",
+          "default": "True"
+        },
+        {
+          "name": "on_violation",
+          "type": "str",
+          "default": "'rollback'"
+        },
+        {
+          "name": "agent",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "invariant_pin",
+      "params": [
+        {
+          "name": "key",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "statement",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "probe",
+          "type": "dict | str | None",
+          "default": "None"
+        },
+        {
+          "name": "source",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "anchor",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "agent",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "invariant_release",
+      "params": [
+        {
+          "name": "key",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "anchor",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "agent",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "invariant_unpin",
+      "params": [
+        {
+          "name": "key",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "'release'"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reindex",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "agent",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "invariant_verify",
+      "params": [
+        {
+          "name": "reindex",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "record",
+          "type": "bool",
+          "default": "True"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
     },
     {
       "name": "license_offline",
@@ -1921,6 +2196,142 @@
       "returns_from": "variable"
     },
     {
+      "name": "skill_entry",
+      "params": [
+        {
+          "name": "uri",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "skill_export",
+      "params": [
+        {
+          "name": "bundle",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "source",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "skills",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "instructions",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "out",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "agent_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "agent_name",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "agent_body",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "extra",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "http_catalog",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "base_url",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [
+        "bundle",
+        "content_digest",
+        "name",
+        "skills",
+        "totals"
+      ],
+      "returns_from": "literal"
+    },
+    {
+      "name": "skill_import",
+      "params": [
+        {
+          "name": "bundle",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "to",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "materialize",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "on_conflict",
+          "type": "str",
+          "default": "'skip'"
+        },
+        {
+          "name": "project",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "with_agent",
+          "type": "bool",
+          "default": "True"
+        },
+        {
+          "name": "dry_run",
+          "type": "bool",
+          "default": "True"
+        }
+      ],
+      "returns": [
+        "agent_id",
+        "config",
+        "counts",
+        "dry_run",
+        "harness",
+        "manual",
+        "operation_id",
+        "restart_required",
+        "root",
+        "shape",
+        "skipped",
+        "verify",
+        "written"
+      ],
+      "returns_from": "literal"
+    },
+    {
       "name": "skill_load",
       "params": [
         {
@@ -1952,6 +2363,47 @@
         },
         {
           "name": "file",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "skill_sign",
+      "params": [
+        {
+          "name": "bundle",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "key",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "skill_sources",
+      "params": [
+        {
+          "name": "extra",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "skill_verify",
+      "params": [
+        {
+          "name": "bundle",
           "type": "str",
           "default": "''"
         }
@@ -2240,6 +2692,7 @@
   ],
   "tools": [
     "ragraf_attest_bundle",
+    "ragraf_bench_run",
     "ragraf_broker_issue",
     "ragraf_broker_rotate",
     "ragraf_callees",
@@ -2247,6 +2700,7 @@
     "ragraf_catalog",
     "ragraf_class_usage",
     "ragraf_code",
+    "ragraf_communities",
     "ragraf_compact",
     "ragraf_context",
     "ragraf_contract_diff",
@@ -2289,6 +2743,12 @@
     "ragraf_global_overview",
     "ragraf_impact",
     "ragraf_index_status",
+    "ragraf_invariant_list",
+    "ragraf_invariant_mutation",
+    "ragraf_invariant_pin",
+    "ragraf_invariant_release",
+    "ragraf_invariant_unpin",
+    "ragraf_invariant_verify",
     "ragraf_license_offline",
     "ragraf_live_read",
     "ragraf_neighbors",
@@ -2319,8 +2779,14 @@
     "ragraf_siem_export",
     "ragraf_siem_test",
     "ragraf_skill_catalog",
+    "ragraf_skill_entry",
+    "ragraf_skill_export",
+    "ragraf_skill_import",
     "ragraf_skill_load",
     "ragraf_skill_reference",
+    "ragraf_skill_sign",
+    "ragraf_skill_sources",
+    "ragraf_skill_verify",
     "ragraf_slice",
     "ragraf_sso_login",
     "ragraf_sso_map_roles",
@@ -2419,6 +2885,7 @@
         "code",
         "doc_search_levels",
         "freshness",
+        "grep",
         "live_read",
         "neighbors",
         "references",
@@ -2521,6 +2988,19 @@
       ]
     },
     {
+      "name": "invariant-pin",
+      "edition": "pro",
+      "status": "shipped",
+      "operations": [
+        "invariant_list",
+        "invariant_mutation",
+        "invariant_pin",
+        "invariant_release",
+        "invariant_unpin",
+        "invariant_verify"
+      ]
+    },
+    {
       "name": "preflight",
       "edition": "pro",
       "status": "shipped",
@@ -2603,6 +3083,49 @@
         "skill_load",
         "skill_reference"
       ]
+    },
+    {
+      "name": "skills-mcp",
+      "edition": "community",
+      "status": "shipped",
+      "operations": [
+        "skill_entry",
+        "skill_sources"
+      ]
+    },
+    {
+      "name": "skill-exchange",
+      "edition": "pro",
+      "status": "shipped",
+      "operations": [
+        "skill_export",
+        "skill_import",
+        "skill_verify"
+      ]
+    },
+    {
+      "name": "skill-attestation",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "skill_sign"
+      ]
+    },
+    {
+      "name": "community-hierarchy",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "communities"
+      ]
+    },
+    {
+      "name": "bench-harness",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "bench_run"
+      ]
     }
   ],
   "sources": {
@@ -2613,13 +3136,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "2008c1a519eff6758d8b1304e35b0374517b560cb2e4bf63cde499116fc4c9ab",
+  "digest": "bd7666b9ce627fe9f96401aec95b571c5262b620636a42bb475dcee07bc5d745",
   "revision": {
-    "rev_id": "rev-1531",
-    "files": 1001,
-    "nodes": 7410,
-    "edges": 104525,
-    "sealed_at": "2026-11-22T03:47:26+03:00",
+    "rev_id": "rev-1758",
+    "files": 1143,
+    "nodes": 8147,
+    "edges": 113909,
+    "sealed_at": "2026-12-09T01:28:32+03:00",
     "source": "graph",
     "notes": []
   }

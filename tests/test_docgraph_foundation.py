@@ -417,6 +417,62 @@ def main() -> int:
     lex.close()
     check(cached == 2, "в кэше две записи (два разных входа)", str(cached))
 
+    print()
+    print("=" * 78)
+    print("3a. РЕЖИМ РАЗМЫШЛЕНИЯ: ПОЛЕ УХОДИТ ТОЛЬКО КОГДА ЗАДАНО")
+    print("=" * 78)
+    # Замер 07.12.2026: локальная qwen3.5:9b тратит 3 186 токенов рассуждений
+    # на короткий вопрос; `reasoning_effort: none` снимает это. Настройка
+    # пустая по умолчанию — иначе поведение прежних установок изменилось бы
+    # молча, а внешние провайдеры получили бы незнакомое поле.
+    bodies: list[dict] = []
+
+    def spy(request: dict) -> dict:
+        bodies.append(dict(request.get("json") or {}))
+        return {"status": 200,
+                "body": json.dumps({"choices": [{"message": {"content": "ответ"}}]})}
+
+    plain_cfg = llm_mod.config_from_settings({
+        "llm_enabled": True, "llm_provider": "local", "llm_model": "fake-model",
+        "llm_prompt_version": "docgraph-v1", "llm_secret_name": "",
+        "llm_cache_enabled": False,
+    })
+    llm_mod.LLMClient(cfg, config=plain_cfg, transport=spy).complete("промпт", input_text="вход")
+    check("reasoning_effort" not in bodies[-1],
+          "без настройки поле в запрос не идёт",
+          json.dumps(sorted(bodies[-1]), ensure_ascii=False))
+    check(llm_mod.describe(plain_cfg).get("reasoning_effort") is None,
+          "в состоянии клиента режим назван пустым",
+          str(llm_mod.describe(plain_cfg).get("reasoning_effort")))
+
+    none_cfg = llm_mod.config_from_settings({
+        "llm_enabled": True, "llm_provider": "local", "llm_model": "fake-model",
+        "llm_prompt_version": "docgraph-v1", "llm_secret_name": "",
+        "llm_cache_enabled": True, "llm_reasoning_effort": "none",
+    })
+    check(llm_mod.describe(none_cfg).get("reasoning_effort") == "none",
+          "в состоянии клиента режим назван",
+          str(llm_mod.describe(none_cfg).get("reasoning_effort")))
+    quiet = llm_mod.LLMClient(cfg, config=none_cfg, transport=spy)
+    quiet.complete("промпт", input_text="вход")
+    check(bodies[-1].get("reasoning_effort") == "none",
+          "с настройкой поле уходит в запрос",
+          json.dumps(bodies[-1], ensure_ascii=False)[:160])
+    # Тот же текст, другой режим — это ДРУГОЙ ответ, и кэш не должен отдать
+    # прежний: режим входит в ключ кэша.
+    before = len(bodies)
+    llm_mod.LLMClient(cfg, config=none_cfg, transport=spy).complete("промпт", input_text="вход")
+    check(len(bodies) == before,
+          "повтор с тем же режимом обслужен кэшем",
+          f"обращений {len(bodies)}")
+    lex = sqlite3.connect(str(cfg.lexvec_db))
+    versions = [str(row[0]) for row in lex.execute(
+        "SELECT prompt_version FROM llm_cache WHERE model = 'fake-model'")]
+    lex.close()
+    check(any("reasoning=none" in item for item in versions),
+          "режим виден в записи кэша",
+          ", ".join(sorted(set(versions))))
+
     no_cache_cfg = llm_mod.config_from_settings({
         "llm_enabled": True, "llm_provider": "local", "llm_model": "fake-model",
         "llm_prompt_version": "docgraph-v1", "llm_secret_name": "",

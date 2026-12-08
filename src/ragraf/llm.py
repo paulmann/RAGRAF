@@ -156,6 +156,13 @@ class LLMConfig:
     timeout_seconds: float = 60.0
     max_attempts: int = 2
     cache_enabled: bool = True
+    #: Режим размышления для моделей, которые умеют его включать (OpenAI
+    #: `reasoning_effort`). Пусто — поле в запрос не идёт, и поведение прежних
+    #: установок не меняется. Замер 07.12.2026: локальная qwen3.5:9b по
+    #: умолчанию тратит 3 186 токенов рассуждений на вопрос «2+2», а с
+    #: `none` — 4 токена; официальная точка Ollama понимает это поле, а
+    #: `think=false` и `/no_think` через `/v1` не действуют.
+    reasoning_effort: str = ""
     problems: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -230,6 +237,7 @@ def config_from_settings(values: dict[str, Any] | None) -> LLMConfig:
         timeout_seconds=max(1.0, timeout),
         max_attempts=max(1, attempts),
         cache_enabled=_as_bool(data.get("llm_cache_enabled"), True),
+        reasoning_effort=str(data.get("llm_reasoning_effort") or "").strip().lower(),
         problems=tuple(problems),
     )
 
@@ -271,6 +279,7 @@ def describe(config: LLMConfig) -> dict[str, Any]:
         "timeout_seconds": config.timeout_seconds,
         "max_attempts": config.max_attempts,
         "cache_enabled": config.cache_enabled,
+        "reasoning_effort": config.reasoning_effort or None,
         "secret_name": config.secret_name or None,
         "key_source": "хранилище секретов RAGRAF (значение в настройках не хранится)",
     }
@@ -616,7 +625,12 @@ class LLMClient:
                             "model": self.config.model})
 
         temp = self.temperature if temperature is None else float(temperature)
-        key = cache_key(prompt, input_text, self.config.model, self.config.prompt_version)
+        # Режим размышления входит в ключ кэша: ответ «с рассуждением» и ответ
+        # без него — разные ответы, и один не должен выдаваться за другой.
+        prompt_version = self.config.prompt_version
+        if self.config.reasoning_effort:
+            prompt_version = f"{prompt_version}|reasoning={self.config.reasoning_effort}"
+        key = cache_key(prompt, input_text, self.config.model, prompt_version)
         base = {
             "model": self.config.model,
             "prompt_version": self.config.prompt_version,
@@ -652,6 +666,8 @@ class LLMClient:
                 "messages": messages,
                 "temperature": temp,
                 "stream": False,
+                **({"reasoning_effort": self.config.reasoning_effort}
+                   if self.config.reasoning_effort else {}),
             },
             "timeout": self.config.timeout_seconds,
         }
@@ -671,6 +687,6 @@ class LLMClient:
                 time.sleep(min(2.0, 0.5 * attempt))
                 continue
             if self.config.cache_enabled:
-                self.cache.put(key, self.config.model, self.config.prompt_version, text)
+                self.cache.put(key, self.config.model, prompt_version, text)
             return dict(base, text=text, cached=False, calls=self.calls)
         raise last or LLMError("error", "вызов не состоялся")

@@ -18,7 +18,7 @@
     результат Ok=$true при нулевом осмотре считается ложным PASS и валит прогон.
 
     Ожидаемый baseline на момент передачи проекта: 0 ошибок, 0 предупреждений,
-    53 проверки — ровно столько, сколько записей в реестре `$script:CheckFunctions`;
+    56 проверок — ровно столько, сколько записей в реестре `$script:CheckFunctions`;
     это сверяет Test-DocumentedNumbers. Прежние две ошибки («запись прогона в реестр
     не покрывала путь ensure» и «документы называли 18 и 16 инструментов там, где
     в коде 23») закрыты
@@ -2953,6 +2953,10 @@ function Test-EditionLayer {
     $probes = @(
         @{ Path = 'tests/test_editions.py'; Minimum = 30; What = 'слоя изданий' }
         @{ Path = 'tests/test_quality_loop.py'; Minimum = 25; What = 'контура качества' }
+        # Инварианты (этап 30): возможность `invariant-pin`. Без этой строки
+        # новый платный слой не осматривал бы никто: `test_editions.py` знает
+        # только о регистрации в базовой линии, а поведение — здесь.
+        @{ Path = 'tests/test_invariants.py'; Minimum = 55; What = 'инвариантов' }
     )
 
     $python = Get-Command python -ErrorAction SilentlyContinue
@@ -4718,6 +4722,52 @@ function Test-SkillsCatalogWiring {
     return Get-ProFeatureWiring -Feature 'skills-catalog' -Name $name -Label 'каталога навыков'
 }
 
+function Test-SkillExchangeWiring {
+    <#
+    .SYNOPSIS
+        Возможность skill-exchange объявлена так же, как исполнена.
+
+    .DESCRIPTION
+        Обмен навыками — три операции и три инструмента: экспорт бандла, импорт
+        в чужой харнесс и сверка. Проверяется тот же набор утверждений, что у
+        остальных платных возможностей: объявление в данных изданий, код в
+        фасаде, инструменты MCP, путь CLI, граница издания отдельным модулем
+        (skillx.py и harnesses.py не должны уезжать в Community) и непустой тест.
+    #>
+    $name = 'skill exchange is declared as it is wired'
+    return Get-ProFeatureWiring -Feature 'skill-exchange' -Name $name -Label 'обмена навыками'
+}
+
+function Test-SkillMcpWiring {
+    <#
+    .SYNOPSIS
+        Возможность skills-mcp объявлена так же, как исполнена.
+
+    .DESCRIPTION
+        Запись навыка и список источников — базовый слой стандарта SEP-2640.
+        Проверка нужна ровно потому, что возможность объявлена в community:
+        расхождение «объявлено в данных, а операции нет в сборке» должно
+        ловиться так же строго, как у платных.
+    #>
+    $name = 'skills over MCP is declared as it is wired'
+    return Get-ProFeatureWiring -Feature 'skills-mcp' -Name $name -Label 'навыков поверх MCP'
+}
+
+function Test-SkillAttestationWiring {
+    <#
+    .SYNOPSIS
+        Возможность skill-attestation (подпись бандла) объявлена так же, как исполнена.
+
+    .DESCRIPTION
+        Подпись — закрытый контур: операция обращается к ключу, которого нет в
+        поставке. Проверяется, что операция есть в фасаде и в инструментах, что
+        модуль подписи не входит в Community-сборку без объявления и что тест
+        называет отказ при отсутствии ключа.
+    #>
+    $name = 'bundle signing is declared as it is wired'
+    return Get-ProFeatureWiring -Feature 'skill-attestation' -Name $name -Label 'подписи бандла'
+}
+
 function Test-ContractPinWiring {
     <#
     .SYNOPSIS
@@ -4969,6 +5019,9 @@ $script:CheckFunctions = @(
     'Test-DocumentedNumbers'
     'Test-FactMemoryWiring'
     'Test-SkillsCatalogWiring'
+    'Test-SkillExchangeWiring'
+    'Test-SkillMcpWiring'
+    'Test-SkillAttestationWiring'
     'Test-ContractPinWiring'
     'Test-PowerShellVintage'
     'Test-SourceMaterialHygiene'

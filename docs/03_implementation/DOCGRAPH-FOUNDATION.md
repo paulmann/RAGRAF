@@ -120,13 +120,14 @@ python tools/ragraf.py --json -p config/ragraf.yaml docgraph status
 | `llm_timeout_seconds` | жёсткий предел ожидания ответа |
 | `llm_max_attempts` | попытки при временном отказе |
 | `llm_cache_enabled` | кэш ответов |
+| `llm_reasoning_effort` | режим размышления (`none`/`low`/`medium`/`high`), пусто — поле не шлётся |
 | `docgraph_max_chars` | знаков чанка в один запрос |
 | `docgraph_max_entities` | предел сущностей из одного чанка |
 | `docgraph_min_quote_chars` | минимальная длина цитаты упоминания |
 
 ## 8. Проверка
 
-`tests/test_docgraph_foundation.py` — 70 проверок, группа `core`, песочница в `%TEMP%`,
+`tests/test_docgraph_foundation.py` — 78 проверок, группа `core`, песочница в `%TEMP%`,
 поддельный транспорт вместо сети; живой реестр, живое хранилище и живой индекс не
 трогаются.
 

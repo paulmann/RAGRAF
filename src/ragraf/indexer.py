@@ -75,6 +75,11 @@ class IndexReport:
     counts_by_kind: dict[str, int] = field(default_factory=dict)
     counts_by_edge: dict[str, int] = field(default_factory=dict)
     parse_status: dict[str, int] = field(default_factory=dict)
+    # Почему файлы не разобрались: вид провала и строка причины с числом файлов.
+    # Замер 03.12.2026: на свежей установке ensure отрапортовал успех, а разбор
+    # провалился у 710 файлов из 958 — причина лежала в `file.parse_note` и в
+    # отчёт не попадала, поэтому «тонкий индекс» выглядел нормой.
+    parse_reasons: list[dict] = field(default_factory=list)
     resolved_by_name: int = 0
     # Прогон прерван по бюджету времени: ревизия НЕ закреплена, прежний индекс рабочий.
     # Поле нужно вызывающему (`ensure`), чтобы вернуть статус «partial», а не молчание.
@@ -118,6 +123,7 @@ class IndexReport:
             "counts_by_kind": self.counts_by_kind,
             "counts_by_edge": self.counts_by_edge,
             "parse_status": self.parse_status,
+            "parse_reasons": self.parse_reasons,
             "resolved_by_name": self.resolved_by_name,
             "budget_exceeded": self.budget_exceeded,
             "budget_stage": self.budget_stage,
@@ -909,6 +915,7 @@ class Indexer:
         self.report.counts_by_kind = built["kind_counts"]
         self.report.counts_by_edge = built["edge_counts"]
         self.report.parse_status = built["parse_status"]
+        self.report.parse_reasons = built["parse_reasons"]
         self.report.resolved_by_name = resolved_cnt
         return self.report
 
@@ -944,6 +951,9 @@ class Indexer:
         edge_counts: dict[str, int] = {}
         parse_status: dict[str, int] = {}
         ast_notes: list[str] = []
+        # Причины провалов и неполного разбора: в конец отчёта они попадают
+        # свернутыми по виду и тексту, а не списком на тысячу строк.
+        parse_reasons: list[tuple[str, str]] = []
 
         # Раньше здесь были два жёстких набора:
         #   PARSE_LANGS = {"php", "css", "html"}
@@ -1072,10 +1082,12 @@ class Indexer:
             try:
                 data = cf.abs_path.read_bytes()
             except OSError as exc:
+                note = f"чтение: {type(exc).__name__}: {exc}"
                 file_rows.append(
                     (rev_id, cf.path, cf.lang, cf.lines, cf.sha256, "failed",
-                     f"чтение: {exc}", "")
+                     note, "")
                 )
+                parse_reasons.append(("failed", note))
                 parse_status["failed"] = parse_status.get("failed", 0) + 1
                 continue
 
@@ -1197,6 +1209,7 @@ class Indexer:
             chunks.extend(file_chunks)
             if res.parse_status != "ok":
                 ast_notes.append(f"{res.path}: {res.parse_status}")
+                parse_reasons.append((res.parse_status, res.parse_note or "причина не названа"))
 
         return {
             "file_rows": file_rows,
@@ -1209,6 +1222,7 @@ class Indexer:
             "kind_counts": kind_counts,
             "edge_counts": edge_counts,
             "parse_status": parse_status,
+            "parse_reasons": summarize_parse_reasons(parse_reasons),
             "ast_notes": ast_notes,
         }
 
@@ -2755,3 +2769,101 @@ class Indexer:
         self.graph.close()
         self.lexvec.close()
         self.control.close()
+
+
+#: Доля неразобранных файлов, с которой прогон обязан сказать об этом громко.
+#: Замер 03.12.2026: 710 из 958 (74 %) прошли как обычный успех.
+PARSE_FAIL_SHARE_WARN = 0.05
+
+#: Измеренные причины массового провала и что с ними делать. Подсказка
+#: подбирается по тексту причины: перечень закрыт, чтобы «подсказка» не
+#: превращалась в догадку.
+_PARSE_HINTS = (
+    ("DownloadError",
+     "грамматики скачиваются при первом разборе и недоступны: нужен "
+     "tree-sitter-language-pack>=1.20,<1.21 (грамматики внутри пакета)"),
+    ("ModuleNotFoundError",
+     "нет пакета разбора: pip install -r requirements.txt"),
+    ("ImportError", "пакет разбора не импортируется: pip install -r requirements.txt"),
+    ("PermissionError", "нет доступа к файлу: проверьте права на каталог корпуса"),
+)
+
+
+def summarize_parse_reasons(items: list[tuple[str, str]], limit: int = 3) -> list[dict]:
+    """Свернуть причины неполного разбора: вид и текст → число файлов.
+
+    Свёртка, а не список путей: одна и та же причина повторяется у сотен
+    файлов, и перечень адресов занял бы в отчёте больше места, чем факты.
+    """
+    counts: dict[tuple[str, str], int] = {}
+    for status, note in items:
+        key = (str(status), str(note))
+        counts[key] = counts.get(key, 0) + 1
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1]))
+    return [{"status": status, "files": files, "note": note}
+            for (status, note), files in ordered[:limit]]
+
+
+def parse_warning(total: int, failed: int, reasons: list[dict] | None = None,
+                  *, share_warn: float = PARSE_FAIL_SHARE_WARN) -> str:
+    """Предупреждение о массовом провале разбора — или пустая строка.
+
+    Молчание здесь — измеренный дефект, а не экономия места: 710 неудачных
+    разборов из 958 не останавливали `ensure` и не попадали в его вывод,
+    поэтому «тонкий» индекс выглядел нормой. Единичный провал (файл без прав
+    на чтение) — норма и шума не создаёт.
+    """
+    total = int(total or 0)
+    failed = int(failed or 0)
+    if total <= 0 or failed <= 0:
+        return ""
+    share = failed / total
+    if share < share_warn:
+        return ""
+    parts = [f"не разобрано {failed} из {total} файлов ({share * 100:.1f} %): "
+             "индекс разрежён — поиск и граф видят только остальное"]
+    for item in (reasons or [])[:2]:
+        parts.append(f"{item.get('status')}: {item.get('note')} — файлов {item.get('files')}")
+    for text, hint in _PARSE_HINTS:
+        if any(text in str((item or {}).get("note") or "") for item in (reasons or [])[:2]):
+            parts.append(f"что делать: {hint}")
+            break
+    return "; ".join(parts)
+
+
+def parse_health(conn, rev_id: str, cov: dict | None = None) -> dict:
+    """Разбор по состоянию ревизии: сколько файлов не разобрано и почему.
+
+    Одна реализация на всех потребителей (`index_status`, `ensure`, проверки):
+    второй такой же запрос разошёлся бы с первым текстом причины, а именно
+    текст и надо назвать.
+    """
+    from . import store as _store
+
+    cov = cov or {}
+    total = int(cov.get("files_total") or cov.get("files_found") or 0)
+    failed = int(cov.get("files_failed") or 0)
+    reasons: list[dict] = []
+    if conn is not None and _store.table_exists(conn, "file"):
+        try:
+            rows = conn.execute(
+                "SELECT parse_status, COALESCE(parse_note, '') AS note,"
+                " COUNT(*) AS n FROM file WHERE rev_id = ?"
+                " AND parse_status IN ('failed','partial')"
+                " GROUP BY parse_status, note ORDER BY n DESC LIMIT 3",
+                (rev_id,),
+            ).fetchall()
+            reasons = [
+                {"status": str(row[0]), "note": str(row[1]), "files": int(row[2])}
+                for row in rows
+            ]
+        except sqlite3.Error:
+            reasons = []
+    return {
+        "files_total": total,
+        "files_failed": failed,
+        "share": round(failed / total, 4) if total else 0.0,
+        "share_warn": PARSE_FAIL_SHARE_WARN,
+        "reasons": reasons,
+        "warning": parse_warning(total, failed, reasons),
+    }

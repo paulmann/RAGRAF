@@ -52,12 +52,32 @@ CORE = [
     # герметичен: песочный корпус строится сам, векторы и CPG выключены,
     # чужой индекс сверяется по sha256 до и после вызова.
     "test_contracts.py",
+    # Инварианты (возможность invariant-pin, уровень pro): append-only набор,
+    # две части снятия, проверка по состоянию и откат всей мутации. Набор
+    # герметичен: песочный корпус в %TEMP%, реестр прогонов — в песочнице,
+    # лицензия подписана ключом песочницы.
+    "test_invariants.py",
+    # Оценочный прогон (bench-harness) и иерархия сообществ (community-hierarchy):
+    # судьи без модели, закрытая схема набора, детерминизм разбиения и честная
+    # пометка выведенных связей. Оба набора герметичны (граф в памяти, sqlite).
+    "test_bench_harness.py", "test_communities.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
     "test_cli_ops_dispatch.py", "test_task_stats.py", "test_telemetry_facts.py",
     "test_catalog_state.py", "test_budget_stage.py", "test_budget_ceiling.py", "test_partial_cleanup.py", "test_evidence_lines.py", "test_publish_resume.py", "test_publish_archive.py",
+    # Массовый провал разбора обязан называть причину: замер 03.12.2026 —
+    # ensure отрапортовал успех при 710 неразобранных файлах из 958.
+    "test_parse_health.py",
     "test_structure_p1.py", "test_polyglot_p13.py", "test_p2_features.py",
+    # W1–W7 замера A/B 30.11.2026: чтение не пересобирает индекс, служебные
+    # каталоги замера вне корпуса, канон впереди копии, доказанность связей,
+    # исчерпывающий перебор, журнал замера, словарь понятий. Наборы герметичны
+    # (корпус в %TEMP%, векторы и CPG выключены, реестр — в песочнице): иначе
+    # они мерили бы состояние чужих корпусов и мешали бы друг другу.
+    "test_read_no_reindex.py", "test_excludes_service_dirs.py",
+    "test_canon_copies.py", "test_callers_proven.py", "test_grep_all.py",
+    "test_measure.py", "test_synonyms.py",
     "test_docrole.py", "test_exclude_defaults.py", "test_auto_thresholds.py",
     "test_audit_report.py", "test_dedupe_prompt.py",
     # Проверки ядра, которым не нужны ни чужие корпуса, ни сервисы.
@@ -134,6 +154,13 @@ CORE = [
     # ревизии не удаляет векторы живых ревизий. Плюс страховка от возврата
     # соединения `vec_meta` с `vec_chunk` — оно стоило 16,98 с против 0,17 с.
     "test_vector_reuse.py",
+    # Проверка git-бота: короткий sha приводится к полному, а не даёт ложный
+    # «0 прогонов» (измерено 04.12.2026); сеть не трогается — gh_api подменён.
+    "test_ci_health_sha.py",
+    # Векторный слой: число векторов ревизии в контракте ответа и выдача при
+    # ближайших соседях, принадлежащих другим ревизиям. Модель эмбеддингов
+    # подменяется детерминированной заглушкой — проверяется хранилище, а не ONNX.
+    "test_vector_layer.py",
     # Этап 12, находка 2: брошенная ревизия закрывается по признаку живости.
     # Набор герметичен (журнал в %TEMP%) и проверяет ровно то, что нельзя
     # проверить чтением кода: живая запись не закрывается, устаревшая —
@@ -257,6 +284,17 @@ CORE = [
     # громкий отказ на повреждённом реестре, доступность каталога состояния.
     "test_client_report.py",
     "test_drift_restore.py",
+    # 09.12.2026: навыки поверх MCP (SEP-2640) и обмен между харнессами.
+    # Пять наборов: модель навыка (манифест, лимиты, границы), проводной слой
+    # (skills/list, skills/get, skill://, directory/read), обмен (бандл, сверка,
+    # импорт, откат, V1/V2), HTTP-каталог (opencode + agent-skills), подпись.
+    # Все герметичны: корпус, конфигурации клиентов и ключи — во временном
+    # каталоге, живые харнессы не читаются и не меняются.
+    "test_skill_pack.py",
+    "test_skill_mcp.py",
+    "test_skill_exchange.py",
+    "test_skill_http.py",
+    "test_skill_sign.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).
@@ -371,6 +409,60 @@ def live_state_semantic_digest() -> dict[str, str]:
     return out
 
 
+def suite_temp_base() -> Path:
+    """Каталог временных файлов для наборов: вне корпуса, но записываемый.
+
+    Замер 03.12.2026: `TEMP` в этой среде указывает в профиль, куда запись
+    запрещена, а `tempfile.gettempdir()` в таком случае ОТКАТЫВАЕТСЯ на
+    рабочий каталог. Следствие: песочные корпуса наборов появлялись в корне
+    проекта и попадали в скан — число файлов корпуса 1055 → 1109 за один
+    прогон, а числа README переставали совпадать с ревизией. База выбирается
+    явно: `.ragraf/tmp/suites` внутри дерева, но вне корпуса (`.ragraf`
+    исключён сканером и не входит в git).
+    """
+    import tempfile
+
+    explicit = os.environ.get("RAGRAF_SUITE_TMP", "").strip()
+    candidates = ([Path(explicit)] if explicit else []) + [ROOT / ".ragraf" / "tmp" / "suites"]
+    for path in candidates:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / f".write-probe-{os.getpid()}"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return path
+        except OSError:
+            continue
+    return Path(tempfile.mkdtemp(prefix="ragraf-suite-"))
+
+
+def clean_suite_temp() -> tuple[int, int, float]:
+    """Убрать каталоги наборов во временной базе. Возвращает (убрано, осталось, МБ).
+
+    Почему отдельная уборка: `run_one` убирает свой каталог, но SQLite держит
+    `-wal`/`-shm` до выхода процесса, и удаление молча не удаётся — каталог
+    остаётся жить. Здесь повторная попытка на всю базу сразу и честный счёт
+    того, что осталось.
+    """
+    base = suite_temp_base()
+    removed = 0
+    for path in sorted(base.glob("ragraf-state-*"), reverse=True):
+        shutil.rmtree(path, ignore_errors=True)
+        if path.exists():
+            continue
+        removed += 1
+    left = [p for p in base.glob("ragraf-state-*") if p.exists()]
+    size = 0
+    for path in left:
+        for item in path.rglob("*"):
+            try:
+                if item.is_file():
+                    size += item.stat().st_size
+            except OSError:
+                continue
+    return removed, len(left), round(size / 1_048_576, 1)
+
+
 def suite_state_dir(name: str) -> Path:
     """Каталог состояния ОДНОГО набора: копия реестра, а не живой файл.
 
@@ -382,7 +474,8 @@ def suite_state_dir(name: str) -> Path:
     """
     import tempfile
 
-    base = Path(tempfile.mkdtemp(prefix=f"ragraf-state-{name.replace('.py', '')}-"))
+    base = Path(tempfile.mkdtemp(prefix=f"ragraf-state-{name.replace('.py', '')}-",
+                                 dir=str(suite_temp_base())))
     live = ROOT / "catalog"
     for fname in LIVE_STATE:
         source = live / fname
@@ -431,7 +524,12 @@ def run_one(name: str, timeout: int) -> dict:
     timeout = SLOW_TIMEOUTS.get(name, timeout)
     live_before = live_state_digest()
     state_dir = suite_state_dir(name)
-    env = dict(os.environ, RAGRAF_CATALOG_DIR=str(state_dir))
+    # TEMP/TMP/TMPDIR отводятся в тот же внекорпусный каталог: иначе
+    # `tempfile` у набора откатывается на рабочий каталог и песочные корпуса
+    # снова попадают в скан (замер 03.12.2026).
+    temp = str(suite_temp_base())
+    env = dict(os.environ, RAGRAF_CATALOG_DIR=str(state_dir),
+               TEMP=temp, TMP=temp, TMPDIR=temp)
     try:
         proc = subprocess.run([PYTHON, str(ROOT / "tests" / name)], cwd=str(ROOT),
                               capture_output=True, text=True, encoding="utf-8",
@@ -612,6 +710,13 @@ def main() -> int:
                                        keep=bool(getattr(args, "keep_sandboxes", False)))
     if dropped or left:
         print(f"песочниц убрано: {dropped}" + (f", осталось: {left}" if left else ""))
+    # Временная база наборов (`suite_temp_base`) убирается той же уборкой, что и
+    # песочницы: без этого каждый прогон оставлял в ней каталог на каждый набор
+    # (замер 03.12.2026: 56 каталогов, 34 МБ после одного прогона core).
+    temp_dropped, temp_left, temp_mb = clean_suite_temp()
+    if temp_dropped or temp_left:
+        print(f"временная база наборов: убрано {temp_dropped}" +
+              (f", осталось {temp_left} ({temp_mb} МБ)" if temp_left else ""))
     ok = [r for r in results if r["exit"] == 0 and not r.get("silent")]
     bad = [r for r in results if r["exit"] != 0 or r.get("silent")]
     checks_passed = sum(r["passed"] for r in results)

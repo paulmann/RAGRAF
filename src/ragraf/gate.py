@@ -103,6 +103,16 @@ def is_index_tool(name: str) -> bool:
     return (text in INDEX_TOOLS or text.startswith(INDEX_TOOLS)
             or bool(PLUGIN_INDEX_RE.match(text)))
 
+#: Признаки обращения к индексу через СОБСТВЕННЫЙ CLI. Нужны отдельно от
+#: `INDEX_TOOLS`: там имена инструментов MCP, а CLI живёт в оболочке, и его
+#: аргументы похожи на файловый поиск — замер 03.12.2026: `query grep "x"` и
+#: `query search "rg"` попадали под `\bgrep\b`/`\brg\b` и в режиме `deny`
+#: получали отказ, то есть гейт запрещал тот самый канал, который советует.
+CLI_RE = re.compile(
+    r"ragraf\.py|ragraf\.ps1|(?:^|[\s\"'])-m[\s\"']+ragraf\.cli\b",
+    re.IGNORECASE,
+)
+
 SEARCH_RE = re.compile("|".join(SEARCH_PATTERNS), re.IGNORECASE)
 
 
@@ -139,6 +149,12 @@ def classify_call(tool_name: str, tool_input: Any) -> dict:
 
     if is_index_tool(name):
         return {"kind": "index", "command": command, "path": path, "is_code": False}
+
+    # Раньше проверки поиска: аргумент запроса может САМ содержать `grep`/`rg`,
+    # и тогда обращение к индексу выдавалось за файловый поиск.
+    if CLI_RE.search(command):
+        return {"kind": "index", "command": command, "path": path, "is_code": False,
+                "match": "ragraf-cli"}
 
     # Инструмент поиска по содержимому — тот же файловый поиск, что `grep` в
     # оболочке: у агента он есть как отдельный инструмент (`grep`), и без этой

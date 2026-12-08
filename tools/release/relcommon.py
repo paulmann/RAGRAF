@@ -33,9 +33,11 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import os
 import pathlib
 import re
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 
@@ -369,6 +371,51 @@ def overlaps(first: pathlib.Path, second: pathlib.Path) -> bool:
 def default_source() -> pathlib.Path:
     """Корень живого дерева: два каталога вверх от tools/release/."""
     return pathlib.Path(__file__).resolve().parents[2]
+
+
+def temp_dir(prefix: str, *, avoid: pathlib.Path | None = None) -> pathlib.Path:
+    """Временный каталог ВНЕ дерева проекта и обязательно записываемый.
+
+    Замер 03.12.2026: `TEMP` в этой среде указывает в профиль без права записи,
+    и `tempfile.mkdtemp()` в таком случае откатывается на РАБОЧИЙ каталог.
+    Гейт создавал песочницу `ragraf-gate-*` внутри живого дерева и отказывался
+    собирать в неё же («приёмник пересекается с живым деревом») — выпуск
+    блокировался причиной, не относящейся к поставке, а в живом дереве
+    оставались каталоги песочниц.
+
+    Порядок выбора: `RAGRAF_TEMP_DIR`, системный `TEMP`, сосед дерева
+    (`.ragraf-tmp` рядом с корнём). Каждый кандидат проверяется на два свойства:
+    не внутри дерева и записывается.
+    """
+    root = (avoid or default_source()).resolve()
+    candidates: list[pathlib.Path] = []
+    explicit = os.environ.get("RAGRAF_TEMP_DIR", "").strip()
+    if explicit:
+        candidates.append(pathlib.Path(explicit))
+    candidates.append(pathlib.Path(tempfile.gettempdir()))
+    # Каталог индекса — единственное место ВНУТРИ дерева, куда можно писать:
+    # он исключён из корпуса (`**/.ragraf/**`) и не входит в git. Системный
+    # `TEMP` в ограниченной среде недоступен для записи, а сосед дерева
+    # (`.ragraf-tmp`) закрыт для python — без этого кандидата песочницу
+    # поставить некуда (замер 03.12.2026).
+    candidates.append(root / ".ragraf" / "tmp")
+    for base in candidates:
+        try:
+            candidate = base.resolve()
+        except OSError:
+            continue
+        # Внутри дерева допустим ТОЛЬКО каталог индекса: всё остальное попадёт
+        # в корпус и в git. Сосед дерева допустим, если записывается.
+        inside_index = is_inside((root / ".ragraf").resolve(), candidate)
+        if overlaps(root, candidate) and not inside_index:
+            continue
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            return pathlib.Path(tempfile.mkdtemp(prefix=prefix, dir=str(candidate)))
+        except OSError:
+            continue
+    raise SystemExit(fail("нет записываемого временного каталога вне дерева: "
+                          "задайте RAGRAF_TEMP_DIR"))
 
 
 def fail(message: str, code: int = 2) -> int:

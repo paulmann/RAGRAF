@@ -55,7 +55,11 @@ INSTRUCTIONS = (
     "4. Перед записью в базу вызовите ragraf_write_check, перед правкой прав — "
     "ragraf_policy_trace. "
     "5. Поле stale=true означает, что код ушёл вперёд индекса: сначала "
-    "ragraf_ensure, потом выводы."
+    "ragraf_ensure, потом выводы. "
+    "6. Навыки этого сервера адресуются как skill://<источник>/<имя>/SKILL.md; "
+    "список даёт skills/list, запись с хэшами файлов — skills/get или "
+    "ragraf_skill_entry. Перенос навыка в другой харнесс — ragraf_skill_export, "
+    "раскладка у получателя — ragraf_skill_import (сначала dry_run)."
 )
 
 # Ресурсы (MCP resources): состояние и реестр читаются клиентом по требованию,
@@ -64,6 +68,17 @@ STATUS_URI = "ragraf://status"
 CATALOG_URI = "ragraf://catalog"
 CORPUS_MAP_URI = "ragraf://corpus/{name}/map"
 CORPUS_MAP_URI_PREFIX = "ragraf://corpus/"
+
+#: Расширение «навыки поверх MCP» (SEP-2640). Объявляется в
+#: `capabilities.extensions`; без него клиент вправе не звать `skills/list`.
+SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
+
+#: Схема URI навыка: последний сегмент пути = имя из frontmatter.
+SKILL_URI_PREFIX = "skill://"
+
+#: Сколько записей в одной странице `skills/list`. Запись атомарна: файлы
+#: навыка не делятся между страницами.
+SKILL_PAGE = 50
 
 
 def force_utf8_stdio() -> None:
@@ -823,6 +838,72 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_communities",
+        "description": (
+            "ИЕРАРХИЯ СООБЩЕСТВ: на какие подсистемы распадается корпус и что в них. "
+            "Два режима: paths — группа = каталог (уровень = сколько сегментов пути "
+            "отрезано), работает на любом корпусе; graph — кластеры по связям файлов "
+            "(детерминированное распространение меток, не случайный Leiden) и отказ, "
+            "если доказанных межфайловых рёбер меньше порога: кластер на почти пустом "
+            "графе был бы вымыслом. Каждое ребро отчёта названо: proven — оба конца "
+            "символы с путями; derived — заглушка, имя которой однозначно совпало с "
+            "символом одного файла; ничьи имена не используются. У сообщества: файлы, "
+            "внутренние/внешние рёбра, сцепление, центральный файл, findings и "
+            "детерминированная сводка (llm=true добавляет отчёт моделью). Сначала: "
+            "communities без параметров, затем level=1. Возможность издания enterprise "
+            "(community-hierarchy)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["paths", "graph"], "default": "paths"},
+                "level": {"type": "integer", "default": 0,
+                          "description": "уровень иерархии (0 — самый нижний)"},
+                "limit": {"type": "integer", "default": 20},
+                "min_size": {"type": "integer", "default": 0,
+                              "description": "минимум файлов в сообществе (0 — 1)"},
+                "llm": {"type": "boolean", "default": False,
+                        "description": "заголовок и сводка моделью"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_bench_run",
+        "description": (
+            "ОЦЕНОЧНЫЙ ПРОГОН НАБОРА ВОПРОСОВ ПРОТИВ ИНДЕКСА: вопросы с "
+            "эталоном прогоняются через операции чтения (поиск, символ, "
+            "вызыватели, документный поиск), вердикты считает судья без "
+            "модели. Четыре вида вопроса: definition (попал ли в выдачу файл, "
+            "сам узел и строка определения), callpath (доля эталонных "
+            "вызывателей, найденных доказанными рёбрами), feature (попадание "
+            "файлов-целей и охват), passage (достаточен ли извлечённый контекст, "
+            "чтобы ответ был в нём дословно или по словам). Вердикт относится к "
+            "ПОИСКУ: ответа модели здесь нет, «промах» означает «выдача не "
+            "содержит эталона», а не «ответ неверен». Вопрос без вердикта "
+            "(unknown: операция отказала, символа нет в индексе) в знаменатель "
+            "не входит. Эталон строгий: если записанная строка определения "
+            "уехала, попадание по строке не засчитывается, а расхождение видно "
+            "(truth, truth_drift). Набор по умолчанию — bench/eval.yaml в корне "
+            "корпуса, другой — именем в path. Возможность издания enterprise "
+            "(bench-harness)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string",
+                         "description": "набор вопросов YAML (по умолчанию bench/eval.yaml)"},
+                "k": {"type": "integer", "default": 5,
+                      "description": "сколько хитов выдачи смотрит судья (1..50)"},
+                "limit": {"type": "integer", "default": 0,
+                         "description": "сколько вопросов прогонять (0 — все)"},
+                "include_context": {"type": "boolean", "default": False,
+                                    "description": "вернуть текст извлечённых чанков"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_quality_trace",
         "description": (
             "ТРАССА ПОДТВЕРЖДЁННОГО СБОЯ: записать сбой кейса целиком "
@@ -877,6 +958,152 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "boolean", "default": False,
                     "description": "подтверждение необратимого удаления",
                 },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_invariant_pin",
+        "description": (
+            "ЗАПИСАТЬ ИНВАРИАНТ: утверждение, машинная проба и адрес "
+            "происхождения (путь:строка, который обязан существовать в корпусе). "
+            "Набор append-only: второй пин на тот же ключ отвергается, правка "
+            "записи невозможна. Снятие — две части: invariant_release (ограничение "
+            "убрано) и затем invariant_unpin. Возможность издания pro "
+            "(invariant-pin)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string",
+                        "description": "ключ: строчные латинские буквы, цифры, точка, "
+                                       "дефис, подчёркивание (например corpus.self-exclude)"},
+                "statement": {"type": "string",
+                              "description": "что обязано держаться, словами и проверяемо"},
+                "probe": {
+                    "type": "object",
+                    "description": ("как проверяется: {kind: symbol|edge|index|command|manual}. "
+                                    "symbol — {name, path?}; edge — {src, dst, kind_of_edge?}; "
+                                    "index — {assert: checksum_match|not_stale|capability_full|files_at_least, n?}; "
+                                    "command — {script, args?, timeout_s?} (только .py внутри корпуса); "
+                                    "manual — {why} (не проверяется никогда)"),
+                    "additionalProperties": True,
+                },
+                "source": {"type": "string",
+                           "enum": ["doctrine", "measured", "test", "owner", "file"],
+                           "description": "откуда взято утверждение"},
+                "anchor": {"type": "string",
+                           "description": "адрес происхождения `путь:строка` в корпусе"},
+                "reason": {"type": "string", "description": "почему инвариант появился"},
+            },
+            "required": ["key", "statement", "probe", "source", "anchor"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_invariant_release",
+        "description": (
+            "ПЕРВАЯ ЧАСТЬ СНЯТИЯ: ограничение убрано из системы. Пин при этом "
+            "ОСТАЁТСЯ в наборе и продолжает проверяться — «решили убрать» и "
+            "«убрали» — разные факты. Место удаления — путь файла корпуса."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string", "description": "ключ инварианта"},
+                "reason": {"type": "string", "description": "почему ограничение убрано"},
+                "anchor": {"type": "string",
+                           "description": "путь (или путь:строка) где ограничение было"},
+            },
+            "required": ["key", "reason", "anchor"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_invariant_unpin",
+        "description": (
+            "ВТОРАЯ ЧАСТЬ СНЯТИЯ. mode=release требует пройденного release И "
+            "доказанного отсутствия ограничения: проба исполняется сейчас, и если "
+            "она держится — отказ constraint_present; если вердикта нет (устаревший "
+            "индекс, проба manual) — отказ unverifiable_constraint. mode=retire — "
+            "для утверждения, которое никогда не было настоящим: остаётся в журнале "
+            "отозванным. Запись не удаляется никогда."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string", "description": "ключ инварианта"},
+                "mode": {"type": "string", "enum": ["release", "retire"],
+                         "default": "release", "description": "как снимать"},
+                "reason": {"type": "string", "description": "причина снятия (обязательна)"},
+                "reindex": {"type": "boolean", "default": False,
+                            "description": "пересобрать индекс перед проверкой ограничения"},
+            },
+            "required": ["key", "reason"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_invariant_list",
+        "description": (
+            "Что в наборе: активные инварианты с происхождением и последним "
+            "вердиктом, снятые/отозванные (include_retired), последние прогоны и "
+            "открытая мутация. Пробы НЕ исполняются: список — чтение реестра."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_retired": {"type": "boolean", "default": False,
+                                    "description": "показать снятые и отозванные"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_invariant_verify",
+        "description": (
+            "ПЕРЕПРОВЕРИТЬ ВЕСЬ НАБОР по текущему состоянию. Списка изменённых "
+            "файлов у проверки нет: каждая проба заново читает граф, контрольную "
+            "сумму или объявленный скрипт. Вердикты: hold (всё держится), partial "
+            "(часть не проверена — stale/manual), broken (нарушение), empty (набор "
+            "пуст). reindex=true пересобирает индекс перед проверкой."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "reindex": {"type": "boolean", "default": False,
+                            "description": "пересобрать индекс перед проверкой"},
+                "record": {"type": "boolean", "default": True,
+                           "description": "записать прогон в журнал"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_invariant_mutation",
+        "description": (
+            "МУТАЦИЯ ПОД ОХРАНОЙ НАБОРА. begin — объявить область и снять её "
+            "копию до правки; commit — проверить набор (при reindex=true после "
+            "пересбора) и при нарушении вернуть ВСЮ область, а не чинить место; "
+            "abort — вернуть снимок без проверки; list — открытые и закрытые. "
+            "Файлы, изменённые вне области, называются: их копии нет. "
+            "destructiveHint: abort/commit возвращают файлы из снимка."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["begin", "commit", "abort", "list"],
+                           "default": "begin", "description": "что сделать"},
+                "mutation_id": {"type": "string",
+                                "description": "id открытой мутации (commit/abort)"},
+                "paths": {"type": "array", "items": {"type": "string"},
+                          "description": "область мутации: шаблоны POSIX-путей (обязательно для begin)"},
+                "note": {"type": "string", "description": "что за мутация и зачем"},
+                "reindex": {"type": "boolean", "default": True,
+                            "description": "пересобрать индекс перед проверкой и после отката"},
+                "on_violation": {"type": "string", "enum": ["rollback", "accept"],
+                                 "default": "rollback",
+                                 "description": "rollback — вернуть всю область; accept — принять нарушение осознанно"},
             },
             "additionalProperties": False,
         },
@@ -2101,6 +2328,139 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "ragraf_skill_sources",
+        "description": (
+            "Источники навыков: корпус, объявленные харнессы (AutoClaw, DSH, "
+            "MultiTool, Claude Code…) и явный каталог. У каждого — корни, "
+            "число навыков, публикуемые, пропущенные с причиной. Отвечает на "
+            "вопрос «где ещё лежат навыки», чтобы перенос не начинался с "
+            "догадки. Возможность community (skills-mcp)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "skill_dir": {"type": "string",
+                               "description": "явный каталог навыков (через запятую)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_skill_entry",
+        "description": (
+            "Запись навыка по SEP-2640: URI skill://<источник>/<имя>/SKILL.md, "
+            "дословный frontmatter и полный манифест файлов с sha256 и "
+            "размером. Это то же, что отдаёт skills/get, и годится клиенту, "
+            "который не умеет расширение навыков. Возможность community "
+            "(skills-mcp)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "uri": {"type": "string",
+                        "description": "skill://<источник>/<имя>/SKILL.md"},
+            },
+            "required": ["uri"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_skill_export",
+        "description": (
+            "Собрать бандл навыков для переноса в другой харнесс: файлы, "
+            "инструкции агента, профиль и манифест с хэшами. Каталог по "
+            "умолчанию — .ragraf/exchange/<имя>; вне его внутри корпуса "
+            "отказ, иначе экспорт меняет сумму корпуса. Тексты сверяются с "
+            "хранилищем секретов. Возможность pro (skill-exchange)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bundle": {"type": "string", "description": "имя бандла (слаг)"},
+                "source": {"type": "string",
+                           "description": "источники через запятую (corpus, autoclaw…)"},
+                "skills": {"type": "string", "description": "имена навыков через запятую"},
+                "instructions": {"type": "string",
+                                 "description": "файл AGENTS.md для бандла"},
+                "out": {"type": "string", "description": "куда собрать бандл"},
+                "agent_id": {"type": "string", "description": "идентификатор агента"},
+                "agent_name": {"type": "string", "description": "имя агента"},
+                "agent_body": {"type": "string", "description": "файл с телом профиля"},
+                "skill_dir": {"type": "string", "description": "явный каталог навыков"},
+                "http_catalog": {"type": "boolean",
+                                 "description": "записать HTTP-каталог рядом с бандлом"},
+                "base_url": {"type": "string",
+                             "description": "внешний адрес каталога для well-known"},
+            },
+            "required": ["bundle"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_skill_import",
+        "description": (
+            "Перенести бандл в харнесс: план изменений, а с dry_run=false — "
+            "запись с резервной копией каждого файла и откатом. Форма агента "
+            "выбирается по схеме ЦЕЛЕВОЙ сборки (V1 agent / V2 agents), а не "
+            "по названию продукта. Возможность pro (skill-exchange)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bundle": {"type": "string", "description": "каталог бандла"},
+                "to": {"type": "string", "description": "харнесс-получатель (slug)"},
+                "materialize": {"type": "boolean",
+                                "description": "копировать файлы в каталог клиента"},
+                "on_conflict": {"type": "string",
+                                "description": "skip | overwrite | keep-both"},
+                "project": {"type": "boolean",
+                            "description": "писать в проектный каталог"},
+                "with_agent": {"type": "boolean",
+                               "description": "создавать файл агента (по умолчанию да)"},
+                "dry_run": {"type": "boolean",
+                            "description": "только план (по умолчанию да)"},
+            },
+            "required": ["bundle", "to"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_skill_verify",
+        "description": (
+            "Сверить бандл с его манифестом: каждый файл на месте, размер и "
+            "sha256 совпадают, отпечаток содержимого тот же. Импорт делает эту "
+            "сверку сам и без неё не начинает работу. Возможность pro "
+            "(skill-exchange)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bundle": {"type": "string", "description": "каталог бандла"},
+            },
+            "required": ["bundle"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_skill_sign",
+        "description": (
+            "Подписать бандл ключом Ed25519: подпись ложится в манифест, а "
+            "skill_verify её проверяет и отказывает при расхождении. Без ключа "
+            "— отказ с причиной, а не «подписи нет, но выглядит как подписано». "
+            "Возможность enterprise (skill-attestation)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bundle": {"type": "string", "description": "каталог бандла"},
+                "key": {"type": "string",
+                        "description": "файл ключа Ed25519 (по умолчанию — ключ аудита)"},
+            },
+            "required": ["bundle"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -2275,6 +2635,14 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "title": "Расхождения между двумя прогонами качества",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
+    "ragraf_communities": {
+        "title": "Иерархия сообществ: подсистемы корпуса и отчёты (связи помечены)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
+    "ragraf_bench_run": {
+        "title": "Оценочный прогон: набор вопросов с эталоном против индекса (вердикты без модели)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
     "ragraf_quality_pair": {
         "title": "Парный прогон по фиксированным кейсам (регрессия видна сразу)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -2286,6 +2654,30 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     },
     "ragraf_quality_prune": {
         "title": "Прореживание журнала прогонов качества (с копией и подтверждением)",
+        "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
+    },
+    "ragraf_invariant_pin": {
+        "title": "Записать инвариант: утверждение, проба и происхождение",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+    },
+    "ragraf_invariant_release": {
+        "title": "Первая часть снятия: ограничение убрано из системы",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+    },
+    "ragraf_invariant_unpin": {
+        "title": "Вторая часть снятия: убрать из набора только при доказанном отсутствии",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+    },
+    "ragraf_invariant_list": {
+        "title": "Набор инвариантов: активные, снятые, последний вердикт",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
+    "ragraf_invariant_verify": {
+        "title": "Перепроверить весь набор по текущему состоянию",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+    },
+    "ragraf_invariant_mutation": {
+        "title": "Мутация под охраной: снимок области, проверка, откат всей области",
         "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
     },
     "ragraf_search": {
@@ -2547,6 +2939,36 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     "ragraf_skill_reference": {
         "title": "Каталог навыков: файл справки по требованию",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_skill_sources": {
+        "title": "Навыки: где они есть (корпус и харнессы)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_skill_entry": {
+        "title": "Навыки: запись навыка с манифестом файлов",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_skill_export": {
+        "title": "Навыки: собрать бандл для другого харнесса",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_skill_import": {
+        "title": "Навыки: перенести бандл в харнесс",
+        "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "ragraf_skill_verify": {
+        "title": "Навыки: сверить бандл с манифестом",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_skill_sign": {
+        "title": "Навыки: подписать бандл ключом Ed25519",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
         "openWorldHint": False,
     },
 
@@ -3054,6 +3476,16 @@ class McpServer:
             return self._ok(req_id, self._resource_templates_list())
         if method == "resources/read":
             return self._read_resource(req_id, params)
+        if method == "skills/list":
+            _note_contact(self.agent, "skills/list")
+            return self._skills_list(req_id, params)
+        if method == "skills/get":
+            _note_contact(self.agent, "skills/get", str(params.get("uri") or ""))
+            return self._skills_get(req_id, params)
+        if method == "resources/directory/read":
+            _note_contact(self.agent, "resources/directory/read",
+                          str(params.get("uri") or ""))
+            return self._directory_read(req_id, params)
         if method == "prompts/list":
             return self._ok(req_id, self._prompts_list())
         if method == "prompts/get":
@@ -3079,6 +3511,14 @@ class McpServer:
           (после сверки состава с обработчиками), а не сколько их в списке.
         """
         listed = self._tools_list()
+        registry, reason = self._skill_view()
+        skills = 0
+        sources: list[str] = []
+        if registry is not None:
+            skills = len(registry.publishable())
+            sources = sorted({s.id for s in registry.sources if s.available})
+        elif reason:
+            self.log(f"навыки на initialize недоступны: {reason}")
         return {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {
@@ -3088,15 +3528,94 @@ class McpServer:
                 "tools": {"listChanged": False},
                 "resources": {"subscribe": False, "listChanged": False},
                 "prompts": {"listChanged": False},
+                # SEP-2640: расширение объявляет само себя, а `directoryRead`
+                # обещает `resources/directory/read`. Без поля `resources`
+                # объявление недействительно — поэтому оно есть выше.
+                "extensions": {
+                    SKILLS_EXTENSION: {"directoryRead": True},
+                },
             },
             "serverInfo": {
                 "name": SERVER_NAME,
                 "version": __version__,
                 "build": self.build,
                 "tools": len(listed["tools"]),
+                # Числа навыков и имена источников — ответ на «почему модель не
+                # видит навык», до первого вызова `skills/list`.
+                "skills": skills,
+                "skillSources": sources,
             },
             "instructions": INSTRUCTIONS,
         }
+
+    # ---------------- навыки: SEP-2640 ----------------
+
+    def _skill_view(self):
+        """(реестр, причина) — без исключений: initialize не должен падать.
+
+        Корпус может быть не выбран (клиент запустил сервер без `--project`).
+        Это штатное состояние, и ответ на него — пустой список навыков с
+        записью в журнал, а не мёртвый процесс.
+        """
+        try:
+            cfg = self.config()
+        except Exception as exc:  # noqa: BLE001 — корпус не выбран — это причина
+            return None, f"{type(exc).__name__}: {exc}"
+        try:
+            from . import skillregistry
+
+            return skillregistry.registry_from_config(cfg), ""
+        except Exception as exc:  # noqa: BLE001
+            return None, f"{type(exc).__name__}: {exc}"
+
+    def _skills_list(self, req_id: Any, params: dict) -> dict:
+        """`skills/list`: записи навыков с полным манифестом, постранично."""
+        registry, reason = self._skill_view()
+        if registry is None:
+            self.log(f"skills/list без корпуса: {reason}")
+            return self._ok(req_id, {"skills": [], "reason": reason})
+        raw = params.get("cursor", params.get("offset", 0))
+        try:
+            offset = int(raw or 0)
+        except (TypeError, ValueError):
+            return self._error(req_id, -32602,
+                               "курсор skills/list должен быть числом: его выдаёт "
+                               "предыдущий ответ в поле nextCursor")
+        entries, next_offset = registry.listing(limit=SKILL_PAGE, offset=offset)
+        result: dict[str, Any] = {"skills": entries}
+        if next_offset:
+            result["nextCursor"] = str(next_offset)
+        return self._ok(req_id, result)
+
+    def _skills_get(self, req_id: Any, params: dict) -> dict:
+        """`skills/get`: запись одного навыка по URI, включая вне листинга."""
+        from . import skillregistry
+
+        uri = str(params.get("uri") or "").strip()
+        registry, reason = self._skill_view()
+        if registry is None:
+            return self._error(req_id, -32602,
+                               f"навыки недоступны: {reason}")
+        try:
+            entry = registry.entry(uri)
+        except skillregistry.RegistryError as exc:
+            return self._error(req_id, -32602,
+                               f"{exc.code}: {exc.message}")
+        return self._ok(req_id, {"skill": entry})
+
+    def _directory_read(self, req_id: Any, params: dict) -> dict:
+        """`resources/directory/read`: прямые дети каталога навыка."""
+        from . import skillregistry
+
+        uri = str(params.get("uri") or "").strip()
+        registry, reason = self._skill_view()
+        if registry is None:
+            return self._error(req_id, -32602, f"навыки недоступны: {reason}")
+        try:
+            children = registry.directory(uri)
+        except skillregistry.RegistryError as exc:
+            return self._error(req_id, -32602, f"{exc.code}: {exc.message}")
+        return self._ok(req_id, {"resources": children})
 
     def note_roots(self, params: dict) -> None:
         """Запомнить корни проекта, если клиент их прислал.
@@ -3295,6 +3814,8 @@ class McpServer:
     def _read_resource(self, req_id: Any, params: dict) -> dict:
         """Прочитать ресурс. Неизвестный URI — честная ошибка, а не пустой ответ."""
         uri = str(params.get("uri") or "").strip()
+        if uri.startswith(SKILL_URI_PREFIX):
+            return self._read_skill_resource(req_id, uri)
         if uri == STATUS_URI:
             payload = self._op_context({"probe": False})
             return self._ok(req_id, self._resource_contents(uri, payload))
@@ -3328,6 +3849,38 @@ class McpServer:
                 }
             ]
         }
+
+    def _read_skill_resource(self, req_id: Any, uri: str) -> dict:
+        """Файл навыка по `skill://`: байты, MIME и хэш; без активации навыка.
+
+        Чтение через `resources/read` — транспорт, а не загрузка: согласие
+        пользователя и окно «хост действует на навыке» — на стороне хоста
+        (SEP-2640). Сервер об этом говорит полем `_meta`, а не молчанием.
+        """
+        from . import skillregistry
+
+        registry, reason = self._skill_view()
+        if registry is None:
+            return self._error(req_id, -32602, f"навыки недоступны: {reason}")
+        try:
+            data = registry.read(uri)
+        except skillregistry.RegistryError as exc:
+            return self._error(req_id, -32602, f"{exc.code}: {exc.message}")
+        item: dict[str, Any] = {
+            "uri": uri,
+            "mimeType": data["mimeType"],
+            "_meta": {
+                "io.modelcontextprotocol.skills/source": data["source"],
+                "io.modelcontextprotocol.skills/sha256": data["sha256"],
+                "io.modelcontextprotocol.skills/bytes": data["bytes"],
+                "io.modelcontextprotocol.skills/activate": False,
+            },
+        }
+        if data.get("binary"):
+            item["blob"] = data["blob"]
+        else:
+            item["text"] = data["text"]
+        return self._ok(req_id, {"contents": [item]})
 
     def _op_corpus_map(self, name: str) -> dict | None:
         """Карта КОНКРЕТНОГО корпуса, не переключая сервер.
@@ -3811,6 +4364,19 @@ class McpServer:
             # Прореживание журнала прогонов (ПРОМТ-И10). Инструмент помечен
             # destructiveHint: удаление записей необратимо, и клиент обязан
             # спросить человека хотя бы за счёт этой пометки.
+            "ragraf_communities": lambda a: f().op_communities(
+                mode=str(a.get("mode") or "paths"),
+                level=int(a.get("level") or 0),
+                limit=int(a.get("limit") or 20),
+                min_size=int(a.get("min_size") or 0),
+                llm=bool(a.get("llm")),
+            ),
+            "ragraf_bench_run": lambda a: f().op_bench_run(
+                path=str(a.get("path") or ""),
+                k=int(a.get("k") or 5),
+                limit=int(a.get("limit") or 0),
+                include_context=bool(a.get("include_context")),
+            ),
             "ragraf_quality_pair": lambda a: f().op_quality_pair(
                 from_run=int(a.get("from_run") or 0),
                 to_run=int(a.get("to_run") or 0),
@@ -3828,6 +4394,40 @@ class McpServer:
                 keep=None if a.get("keep") is None else int(a.get("keep")),
                 dry_run=bool(a.get("dry_run", True)),
                 confirm=bool(a.get("confirm", False)),
+            ),
+            "ragraf_invariant_pin": lambda a: f().op_invariant_pin(
+                key=str(a.get("key") or ""),
+                statement=str(a.get("statement") or ""),
+                probe=a.get("probe") or {},
+                source=str(a.get("source") or ""),
+                anchor=str(a.get("anchor") or ""),
+                reason=str(a.get("reason") or ""),
+            ),
+            "ragraf_invariant_release": lambda a: f().op_invariant_release(
+                key=str(a.get("key") or ""),
+                reason=str(a.get("reason") or ""),
+                anchor=str(a.get("anchor") or ""),
+            ),
+            "ragraf_invariant_unpin": lambda a: f().op_invariant_unpin(
+                key=str(a.get("key") or ""),
+                mode=str(a.get("mode") or "release"),
+                reason=str(a.get("reason") or ""),
+                reindex=bool(a.get("reindex", False)),
+            ),
+            "ragraf_invariant_list": lambda a: f().op_invariant_list(
+                include_retired=bool(a.get("include_retired", False)),
+            ),
+            "ragraf_invariant_verify": lambda a: f().op_invariant_verify(
+                reindex=bool(a.get("reindex", False)),
+                record=bool(a.get("record", True)),
+            ),
+            "ragraf_invariant_mutation": lambda a: f().op_invariant_mutation(
+                action=str(a.get("action") or "begin"),
+                mutation_id=str(a.get("mutation_id") or ""),
+                paths=[str(item) for item in (a.get("paths") or [])],
+                note=str(a.get("note") or ""),
+                reindex=bool(a.get("reindex", True)),
+                on_violation=str(a.get("on_violation") or "rollback"),
             ),
             "ragraf_search": lambda a: f().op_search(
                 a.get("query", ""), limit=a.get("limit", 20),
@@ -4071,6 +4671,41 @@ class McpServer:
             "ragraf_skill_reference": lambda a: f().op_skill_reference(
                 name=str(a.get("name") or ""),
                 file=str(a.get("file") or ""),
+            ),
+            "ragraf_skill_sources": lambda a: f().op_skill_sources(
+                extra=str(a.get("skill_dir") or ""),
+            ),
+            "ragraf_skill_entry": lambda a: f().op_skill_entry(
+                uri=str(a.get("uri") or ""),
+            ),
+            "ragraf_skill_export": lambda a: f().op_skill_export(
+                bundle=str(a.get("bundle") or ""),
+                source=str(a.get("source") or ""),
+                skills=str(a.get("skills") or ""),
+                instructions=str(a.get("instructions") or ""),
+                out=str(a.get("out") or ""),
+                agent_id=str(a.get("agent_id") or ""),
+                agent_name=str(a.get("agent_name") or ""),
+                agent_body=str(a.get("agent_body") or ""),
+                extra=str(a.get("skill_dir") or ""),
+                http_catalog=bool(a.get("http_catalog")),
+                base_url=str(a.get("base_url") or ""),
+            ),
+            "ragraf_skill_import": lambda a: f().op_skill_import(
+                bundle=str(a.get("bundle") or ""),
+                to=str(a.get("to") or ""),
+                materialize=bool(a.get("materialize")),
+                on_conflict=str(a.get("on_conflict") or "skip"),
+                project=bool(a.get("project")),
+                with_agent=bool(a.get("with_agent", True)),
+                dry_run=bool(a.get("dry_run", True)),
+            ),
+            "ragraf_skill_verify": lambda a: f().op_skill_verify(
+                bundle=str(a.get("bundle") or ""),
+            ),
+            "ragraf_skill_sign": lambda a: f().op_skill_sign(
+                bundle=str(a.get("bundle") or ""),
+                key=str(a.get("key") or ""),
             ),
         }
 

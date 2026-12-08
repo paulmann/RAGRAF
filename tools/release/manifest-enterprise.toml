@@ -46,6 +46,11 @@ pro_only = [
     "tests/test_offline_attest.py",
     "src/ragraf/quality_loop.py",
     "tests/test_quality_loop.py",
+    # Инварианты (этап 30): append-only набор ограничений, две части снятия,
+    # проверка по состоянию и откат всей мутации. Граница издания — отсутствие
+    # файла в Community-сборке.
+    "src/ragraf/invariants.py",
+    "tests/test_invariants.py",
     # Брокер секретов (этап И18): служба выдачи по запросу и плановой смены.
     # Хранилище (`vault.py`) остаётся в Community — платное здесь служба.
     "src/ragraf/broker.py",
@@ -60,6 +65,16 @@ pro_only = [
     # `check_pro_features.py --feature contract-pin` не даёт ей откатиться.
     "src/ragraf/contract_diff.py",
     "tests/test_contract_pin.py",
+    # Оценочный прогон (возможность bench-harness): судьи без модели и набор
+    # проверки. Граница издания — отсутствие файла в Community-сборке; сама
+    # операция `bench_run` в фасаде остаётся в общем дереве и без лицензии
+    # отвечает отказом.
+    "src/ragraf/bench.py",
+    "tests/test_bench_harness.py",
+    # Иерархия сообществ (идея hierarchical-communities): модуль и его проверка.
+    # Граница издания — отсутствие файла в Community-сборке.
+    "src/ragraf/communities.py",
+    "tests/test_communities.py",
     # Память фактов (уровень pro): версии, история замещений, срок жизни и
     # запрет противоречий. Граница издания — отсутствие файла в Community,
     # как у остальных платных модулей: код в сборке есть, а без лицензии
@@ -70,6 +85,15 @@ pro_only = [
     # Сами тексты навыка публичны и остаются в Community — платная здесь служба.
     "src/ragraf/skills_catalog.py",
     "tests/test_skills_catalog.py",
+    # Обмен навыками (0.16.0, pro): бандл с манифестом, план импорта,
+    # материализаторы конфигурации и HTTP-каталог. Стандартный транспорт
+    # (skill://, skills/list) остаётся в Community — платна работа переноса.
+    "src/ragraf/skillx.py",
+    "src/ragraf/harnesses.py",
+    "src/ragraf/skillhttp.py",
+    "tests/test_skill_exchange.py",
+    "tests/test_skill_http.py",
+    "tests/test_skill_sign.py",
 ]
 
 # Закрытые материалы поставки: документ, инвентарь прав, уровень Pro.

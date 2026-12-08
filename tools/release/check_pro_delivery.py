@@ -657,7 +657,11 @@ def main(argv: list[str] | None = None) -> int:
     # расхождение с базовой линией делает бессмысленной остальную проверку.
     inventory_features = check_inventory(chain)
 
-    sandbox = pathlib.Path(tempfile.mkdtemp(prefix="ragraf-edition-delivery-"))
+    # Песочница — через общий выбор (`rel.temp_dir`): системный `TEMP` бывает
+    # недоступен для записи, и `mkdtemp()` без `dir` откатывается на рабочий
+    # каталог — сборка тогда попадает внутрь дерева и отвергается собственной
+    # защитой (замер 03.12.2026: два прогона Pro падали кодом 2).
+    sandbox = rel.temp_dir("ragraf-edition-delivery-", avoid=REPO)
     try:
         files, tree = check_reproducible(manifest, sandbox)
         if tree is not None:
