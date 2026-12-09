@@ -5338,11 +5338,27 @@ class Facade:
                 rev, [*glossary_words, *_latin_words(query)], id_hints)
         except Exception as exc:  # noqa: BLE001 — канал имён не роняет поиск
             env.limits.append(f"канал имён не применён: {type(exc).__name__}")
+        # ПОРОГ ДОКАЗАТЕЛЬСТВА (09.12.2026): доля слов вопроса в пассаже и
+        # косинус как дополнительная улика. Умолчания — из настроек; атрибут
+        # фасада переопределяет (замер и проверка не должны зависеть от файла).
+        share, floor = 0.5, 0.0
+        try:
+            from . import settings as settings_mod
+
+            values = settings_mod.SettingsStore().load()
+            share = float(values.get("search_evidence_share", share) or 0.0)
+            floor = float(values.get("search_evidence_floor", floor) or 0.0)
+        except Exception:  # noqa: BLE001 — настройки не имеют права ронять поиск
+            pass
+        override = getattr(self, "evidence_share", None)
+        if override is not None:
+            share = float(override)
         hits = self.lexvec.search_hybrid(
             rev, search_query, vector, limit=fetch,
             extra_query=(" ".join(terms_added) if terms_weight > 0 else ""),
             extra_weight=terms_weight,
-            name_hits=name_hits)
+            name_hits=name_hits, question=query,
+            evidence_share=share, evidence_floor=floor)
         if name_report.get("words"):
             env.extra["name_channel"] = name_report
         if terms_added and terms_weight <= 0:
@@ -5366,6 +5382,25 @@ class Facade:
         if kinds:
             wanted = set(kinds)
             hits = [h for h in hits if h.source_kind in wanted][:max(1, int(limit))]
+        # Порог доказательства: что отсеклось и чем осталось — в том же ответе.
+        stats = getattr(self.lexvec, "last_evidence", None)
+        if stats:
+            env.extra["evidence"] = dict(stats)
+            if stats.get("dropped"):
+                env.limits.append(
+                    "порог доказательства: отсечено пассажей "
+                    f"{stats['dropped']} из {stats['before']} (доля слов "
+                    f"{stats['share']}, косинус {stats['floor']})")
+            if share > 0 and not hits and stats.get("before"):
+                # Пустота после порога — это факт «в корпусе нет доказательств»,
+                # а не ошибка и не топ-5 мусора: found=false с причиной.
+                env.found = False
+                env.error = ("нет доказательств: ни один пассаж не подтверждает "
+                             f"вопрос (доля слов вопроса ниже {stats['share']:.2f}, "
+                             "идентификатора и имени файла в них нет)")
+                env.extra["suggest"] = ["переформулировать запрос словами корпуса",
+                                        "symbol или code, если известно имя"]
+                return env.to_dict()
         out = []
         stale = self.stale_paths()
         mix: dict[str, int] = {}

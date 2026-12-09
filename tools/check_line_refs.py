@@ -455,7 +455,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:269", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:1392", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:988-989", key="F"),
-    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2585", key="F"),
+    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2601", key="F"),
     # docs/03_implementation/HARNESS_INTEGRATION.md
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:1200-1201", key="F"),
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:140-147", key="F"),

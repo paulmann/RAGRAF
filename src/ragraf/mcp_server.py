@@ -1557,6 +1557,29 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_grep",
+        "description": (
+            "Исчерпывающий перебор по тексту индекса: ВСЕ совпадения шаблона, "
+            "а не топ выдачи. Адрес берётся из индекса (path:line), поэтому он "
+            "сверяется с `rg -n` множествами. Для вопроса «где встречается X» "
+            "и для обзора множества: search отвечает «что лучше», grep — «что есть»."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "регулярное выражение"},
+                "path": {"type": "string", "description": "ограничить подкаталогом"},
+                "ignore_case": {"type": "boolean", "default": False},
+                "all_hits": {"type": "boolean", "default": True,
+                             "description": "True — все совпадения, False — первое на файл"},
+                "limit": {"type": "integer", "default": 0,
+                          "description": "0 — без предела"},
+            },
+            "required": ["pattern"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_schema",
         "description": "Схема БД из индекса: таблицы, колонки, ключи, источник схемы.",
         "inputSchema": {
@@ -2706,6 +2729,10 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     "ragraf_invariant_mutation": {
         "title": "Мутация под охраной: снимок области, проверка, откат всей области",
         "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
+    },
+    "ragraf_grep": {
+        "title": "Исчерпывающий перебор по тексту индекса",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
     "ragraf_search": {
         "title": "Гибридный поиск по коду и документации",
@@ -4547,6 +4574,12 @@ class McpServer:
                 scope=a.get("scope"), budget_tokens=a.get("budget_tokens", 2000),
                 detail=a.get("detail", "normal"),
             ),
+            "ragraf_grep": lambda a: f().op_grep(
+                pattern=a.get("pattern", ""), path=a.get("path"),
+                ignore_case=bool(a.get("ignore_case")),
+                all_hits=bool(a.get("all_hits", True)),
+                limit=int(a.get("limit") or 0),
+            ),
             "ragraf_schema": lambda a: f().op_schema(
                 table=a.get("table"), limit=a.get("limit", 200)
             ),
@@ -5139,66 +5172,15 @@ class McpServer:
             pass
 
     def _brief_view(self, data: dict) -> dict:
-        """Убрать служебную часть ответа, не трогая факты.
+        """Краткий вид ответа — общее правило обоих каналов.
 
-        Что именно убрано — перечислено в поле `brief_omitted`: «короткий
-        ответ» не должен превращаться в «ответ, о котором нельзя сказать, что
-        из него выбросили». Факты (ссылки `path:line`, найденные символы, строки
-        схемы, шаги обхода) не удаляются ни при каком режиме: ради них операция
-        и вызывается. Убирается книжка учёта — суммы контрольных сумм,
-        подробности журнала расхождений, хвост предупреждений.
-
-        Повод — замеренные размеры: `catalog` ≈ 10,3 КБ, `index_status` ≈ 3,4 КБ
-        одним текстовым блоком, а клиент показывает модели ТОЛЬКО текстовые блоки.
+        Тело живёт в `src/ragraf/brief.py`: тот же режим есть у CLI (`--brief`),
+        и две копии правила разошлись бы молча. Замеренные размеры, из которых
+        он вырос (`catalog` ≈ 10,3 КБ, `index_status` ≈ 3,4 КБ), названы там же.
         """
-        out = dict(data)
-        omitted: list[str] = []
+        from .brief import brief_view
 
-        fresh = out.get("freshness")
-        if isinstance(fresh, dict):
-            keep = ("checked", "stale", "changed_since_index", "index_present",
-                    "rev_id", "reindexed", "from_cache", "reindex_mode",
-                    "reindex_rev")
-            reduced = {k: fresh.get(k) for k in keep if k in fresh}
-            dropped = sorted(k for k in fresh if k not in keep)
-            if dropped:
-                omitted.append("freshness." + ",freshness.".join(dropped))
-            out["freshness"] = reduced
-
-        warnings = out.get("stale_warnings")
-        if isinstance(warnings, list) and len(warnings) > 3:
-            out["stale_warnings"] = warnings[:3]
-            out["stale_warnings_omitted"] = len(warnings) - 3
-            omitted.append(f"stale_warnings[{3}:]")
-
-        drift = out.get("drift")
-        if isinstance(drift, dict):
-            keep_drift = ("entries", "files", "harmless")
-            reduced_drift = {k: drift.get(k) for k in keep_drift if k in drift}
-            if len(reduced_drift) != len(drift):
-                omitted.append("drift:подробности")
-            out["drift"] = reduced_drift
-
-        res = out.get("result")
-        if isinstance(res, dict) and isinstance(res.get("entries"), list):
-            # Реестр разработок: строки реестра — не факты о коде. В кратком
-            # ответе достаточно состояния каждой разработки.
-            res = dict(res)
-            total = len(res["entries"])
-            if total > 10:
-                res["entries"] = res["entries"][:10]
-                res["entries_omitted"] = total - 10
-                omitted.append(f"result.entries[10:] из {total}")
-            out["result"] = res
-
-        corpus = out.get("corpus")
-        if isinstance(corpus, dict):
-            keep_corpus = ("category", "root", "source", "confirmed", "mismatch")
-            out["corpus"] = {k: corpus.get(k) for k in keep_corpus if k in corpus}
-
-        out["brief"] = True
-        out["brief_omitted"] = omitted
-        return out
+        return brief_view(data)
 
     # ---------------- формат ответов ----------------
 

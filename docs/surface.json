@@ -2,7 +2,7 @@
   "schema": 1,
   "counts": {
     "ops": 103,
-    "tools": 109,
+    "tools": 110,
     "cli": 26,
     "tree": 29,
     "text": 41,
@@ -2761,6 +2761,7 @@
     "ragraf_fact_store",
     "ragraf_freshness",
     "ragraf_global_overview",
+    "ragraf_grep",
     "ragraf_impact",
     "ragraf_index_status",
     "ragraf_invariant_list",
@@ -3157,13 +3158,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "244c19887dcea201f4efa02697ea698dde6015832839192791306e1dd4bd8e34",
+  "digest": "fdc1fc0ddc89e2bd7384147322d6e3baf308b19d94a08c8c54aad2c26fe76b7a",
   "revision": {
-    "rev_id": "rev-1768",
-    "files": 1098,
-    "nodes": 8311,
-    "edges": 116807,
-    "sealed_at": "2026-12-09T06:29:12+03:00",
+    "rev_id": "rev-1791",
+    "files": 1107,
+    "nodes": 8377,
+    "edges": 117683,
+    "sealed_at": "2026-12-09T17:54:18+03:00",
     "source": "graph",
     "notes": []
   }

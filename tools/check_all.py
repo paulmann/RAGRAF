@@ -65,6 +65,9 @@ CORE = [
     # судьи без модели, закрытая схема набора, детерминизм разбиения и честная
     # пометка выведенных связей. Оба набора герметичны (граф в памяти, sqlite).
     "test_bench_harness.py", "test_communities.py",
+    # Порог доказательства на пассаж (evidence-floor): улики, отказ без них,
+    # косинус как запасная улика, границы настройки. Набор герметичен.
+    "test_evidence_floor.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
@@ -81,6 +84,9 @@ CORE = [
     # они мерили бы состояние чужих корпусов и мешали бы друг другу.
     "test_read_no_reindex.py", "test_excludes_service_dirs.py",
     "test_canon_copies.py", "test_callers_proven.py", "test_grep_all.py",
+    # Паритет каналов: `ragraf_grep` в MCP и `--brief` в CLI — обещание
+    # политики «CLI первым» проверяется, а не подразумевается.
+    "test_cli_parity.py", "test_evidence_floor.py", "test_pathclass.py",
     "test_measure.py", "test_synonyms.py",
     "test_docrole.py", "test_exclude_defaults.py", "test_auto_thresholds.py",
     "test_audit_report.py", "test_dedupe_prompt.py",

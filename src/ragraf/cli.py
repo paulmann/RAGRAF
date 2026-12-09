@@ -231,7 +231,23 @@ def _index_status_line(res: dict) -> str:
     return " ".join(parts)
 
 
+#: Режим `--brief`, выставленный в main(): применяется к КАЖДОМУ ответу,
+#: который печатается через `_print`. Глобальная переменная, а не параметр,
+#: потому что точек печати полтора десятка, и забыть одну — значит обещать
+#: режим, которого местами нет (это уже было с `--json`).
+_BRIEF = False
+
+
 def _print(data, as_json: bool) -> None:
+    if _BRIEF and isinstance(data, dict):
+        # Импорт здесь: cli грузится на каждом вызове, а краткий вид нужен
+        # только при флаге. Ошибка импорта не имеет права менять ответ.
+        try:
+            from .brief import brief_view
+
+            data = brief_view(data)
+        except Exception:  # noqa: BLE001 — краткий вид не обязателен
+            pass
     if as_json:
         print(util.dumps(data, indent=2))
         return
@@ -2956,6 +2972,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--project", "-p", required=False, default=None,
                    help="путь к конфигурации корпуса (config/revoap.yaml)")
     p.add_argument("--json", action="store_true", help="машиночитаемый вывод")
+    # Тот же режим, что `brief` у MCP-инструментов: убрать книжку учёта,
+    # не трогая факты. Политика «CLI первым» требует, чтобы дешёвый ответ
+    # был у ОБОИХ каналов, иначе агент в терминале платит полную книжку.
+    p.add_argument("--brief", action="store_true",
+                   help="краткий ответ: без служебной части (факты остаются)")
     p.add_argument("--version", action="version", version=f"ragraf {__version__}")
 
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -3756,6 +3777,11 @@ def main(argv: list[str] | None = None) -> int:
         if int(getattr(exc, "code", 0) or 0) != 0:
             _note_bad_arguments(list(sys.argv[1:] if argv is None else argv))
         raise
+
+    # Краткий вид ответа включается один раз на вызов и действует на все
+    # ответы, которые печатает `_print`.
+    global _BRIEF
+    _BRIEF = bool(getattr(args, "brief", False))
 
     # Команды, которым конфигурация корпуса не нужна, выполняются без неё:
     # у `init` её ещё нет, `catalog` и `selftest` работают с реестром и

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from . import store, util
+from . import evidence
 from . import semkey
 from .config import ProjectConfig
 from .extract.php_ast import ChunkRec
@@ -107,6 +108,9 @@ class SearchHit:
     score: float
     why: str
     snippet: str | None = None
+    #: Косинус с запросом, если хит пришёл из векторного канала. Нужен порогу
+    #: доказательства и прозрачности ответа: видно, ПОЧЕМУ хит оставлен.
+    cosine: float | None = None
     # Роль документа: заполняется для чанков из документации (ТЗ, правила
     # агента, описание, отчёт). Для чанков кода остаётся пустой строкой.
     doc_role: str = ""
@@ -595,6 +599,7 @@ class LexVecStore:
                         source_kind=str(meta["source_kind"] or "symbol"),
                         score=round((cos + 1.0) / 2.0, 4),
                         why="семантическая близость (эмбеддинг)",
+                        cosine=round(cos, 4),
                         doc_role=str(meta["doc_role"] or ""),
                     )
                 )
@@ -655,10 +660,22 @@ class LexVecStore:
             )
         return out
 
+    def _chunk_text(self, rev_id: str, chunk_id: str) -> str:
+        """Текст чанка — только для решения о доказательстве (чтение по ключу)."""
+        try:
+            row = self.conn.execute(
+                "SELECT text FROM chunk_text WHERE rev_id = ? AND chunk_id = ?",
+                (rev_id, chunk_id)).fetchone()
+        except sqlite3.Error:
+            return ""
+        return str(row["text"] or "") if row is not None else ""
+
     def search_hybrid(
         self, rev_id: str, query: str, query_vector: list[float] | None, limit: int = 20,
         *, extra_query: str = "", extra_weight: float = 0.8,
         name_hits: list[SearchHit] | None = None, name_offset: int = 2,
+        question: str = "", evidence_share: float = 0.0,
+        evidence_floor: float = 0.0,
     ) -> list[SearchHit]:
         """Взвешенное RRF-слияние лексики и вектора.
 
@@ -709,7 +726,10 @@ class LexVecStore:
             # Вектора нет — слияние всё равно возможно: лексика + термины
             # + имена (канал имён от вектора не зависит вовсе).
             if not extra and not name_hits:
-                return lex[:limit]
+                # Порог доказательства применяется и здесь: ранжирование без
+                # вектора — тот же порядок без абсолютной проверки.
+                return self._apply_evidence(lex[:limit], rev_id, question,
+                                            evidence_share, evidence_floor, query)
             vec = []
 
         lex_weight = 1.0
@@ -806,7 +826,49 @@ class LexVecStore:
         # Штраф мог изменить порядок — сортируем окончательно и обрезаем.
         out.sort(key=lambda h: -h.score)
         self.last_role_prior = dict(sorted(prior_used.items()))
-        return out[:limit]
+        return self._apply_evidence(out[:limit], rev_id, question,
+                                    evidence_share, evidence_floor, query)
+
+    def _apply_evidence(self, hits: list[SearchHit], rev_id: str, question: str,
+                        share: float, floor: float, query: str) -> list[SearchHit]:
+        """Оставить пассажи с уликой; без `share` — вернуть как есть.
+
+        Слияние отвечает «что раньше в списке», порог — «есть ли в корпусе
+        доказательство». Косинус отдельной уликой, по умолчанию выключен:
+        замер показал, что он не разделяет релевантное и пустое.
+        """
+        self.last_evidence = {}
+        if not share or float(share) <= 0:
+            return hits
+        kept: list[SearchHit] = []
+        reasons: dict[str, int] = {}
+        for hit in hits:
+            # ИМЯ СИМВОЛА — САМОСТОЯТЕЛЬНАЯ УЛИКА. Хит, найденный каналом имён,
+            # законно не содержит слов вопроса в тексте: `ComLimitPolicy.cs` на
+            # вопрос «пределы измерений» не содержит ни «предел», ни «измерен».
+            # Проверка доли слов выбрасывала его как «нет доказательства», и
+            # десять вопросов замера CONBAT падали с 10/10 до 7/10 (замер
+            # 09.12.2026, после включения порога по умолчанию). Имя файла -
+            # такая же ссылка на ответ, как совпадение слов, и она названа.
+            by_name = "имя символа" in (hit.why or "")
+            text = self._chunk_text(rev_id, hit.chunk_id) or hit.snippet or ""
+            if by_name:
+                ok, reason = True, "имя символа: доказательство в имени файла"
+            else:
+                ok, reason = evidence.judge(
+                    question or query, text, hit.path, hit.cosine,
+                    share=float(share), floor=float(floor or 0.0))
+            if ok:
+                hit.why += f"; доказательство: {reason}"
+                kept.append(hit)
+                key = reason.split(":")[0].split(" ")[0]
+                reasons[key] = reasons.get(key, 0) + 1
+        self.last_evidence = {"share": round(float(share), 2),
+                              "floor": round(float(floor or 0.0), 2),
+                              "before": len(hits), "kept": len(kept),
+                              "dropped": len(hits) - len(kept),
+                              "by": dict(sorted(reasons.items()))}
+        return kept
 
         k = 60.0
         fused: dict[str, float] = {}
