@@ -480,6 +480,69 @@ def measure_accumulation(cfg: ProjectConfig, rev_id: str) -> tuple[int, int]:
     return entries, age_min
 
 
+def pending_changes(cfg: ProjectConfig, rev_id: str) -> list[tuple[str, str]]:
+    """Правки, накопленные после ревизии: пары (путь, вид правки).
+
+    Читается тот же журнал расхождений, что и `measure_accumulation`, но с
+    путями: без них нельзя ответить, ЧЕГО коснулись правки — кода или текста.
+    Ошибка чтения пробрасывается: вызывающий обязан отличать «правок нет» от
+    «неизвестно», иначе пропущенный полный пересбор выглядел бы решением.
+    """
+    from .revisions import ControlStore
+
+    control = ControlStore(cfg)
+    try:
+        rows = control.conn.execute(
+            "SELECT path, kind FROM drift_entry WHERE index_rev = ?", (rev_id,)
+        ).fetchall()
+    finally:
+        control.close()
+    return [(str(row["path"] or ""), str(row["kind"] or "")) for row in rows]
+
+
+def count_code_changes(entries: list[tuple[str, str]]) -> int:
+    """Сколько накопленных правок может изменить ГРАФ, а не только текст.
+
+    Зачем отдельный счёт. Порог полного пересбора считается по числу правок, а
+    полный пересбор нужен ради межпроцедурных связей (CPG). Связи строятся из
+    кода: правка двадцати Markdown-файлов не может ни добавить, ни убрать ни
+    одного ребра. Замер 09.12.2026: сессия работы с документацией правила 21
+    файл (документы, журналы, хэши источников) и получала полный пересбор с
+    Joern — 13–20 минут на корпусе RAGRAF ради нуля изменений в графе.
+
+    Неизвестный вид правки (`schema_change`, `slice_boundary`, `restored`)
+    считается значимым: он приходит не из файла, и решать за него, что граф не
+    изменился, нельзя.
+    """
+    from .config import is_parse_lang
+
+    file_kinds = ("add", "modify", "delete", "rename")
+    code = 0
+    for path, kind in entries:
+        if kind not in file_kinds:
+            code += 1
+            continue
+        if path and is_parse_lang(path):
+            code += 1
+    return code
+
+
+def _code_changes(cfg: ProjectConfig, rev_id: str) -> int | None:
+    """Число правок кода после ревизии; None — если журнал недоступен.
+
+    Пустой журнал тоже даёт None: список расхождений без записей не доказывает,
+    что код не менялся (сторож мог ещё не записать расхождения), а пропуск
+    полного пересбора на догадке — это выдача прошлого графа за текущий.
+    """
+    try:
+        entries = pending_changes(cfg, rev_id)
+    except Exception:
+        return None
+    if not entries:
+        return None
+    return count_code_changes(entries)
+
+
 def _age_minutes(created_at: str) -> int:
     """Сколько минут прошло с момента индексации.
 
@@ -543,12 +606,37 @@ def choose_mode(
     if not changed and changes == 0:
         return "none", info
 
+    # СКОЛЬКО ИЗ ПРАВОК МОГУТ ИЗМЕНИТЬ ГРАФ. Порог считается по общему числу
+    # правок, а полный пересбор нужен ради CPG — то есть ради рёбер вызовов.
+    # Правка документации рёбер не добавляет и не убирает, поэтому полный
+    # пересбор на ней — время впустую. Неизвестное число (журнал не читается)
+    # остаётся None, и тогда работает прежнее правило: сомнение — в пользу
+    # полного пересбора.
+    code_changes = _code_changes(cfg, rev_id)
+    if code_changes is not None:
+        info["code_changes"] = code_changes
+
     if changes >= full_at:
-        info["reason"] = f"накоплено правок {changes} (порог полного пересбора {full_at})"
+        reason = f"накоплено правок {changes} (порог полного пересбора {full_at})"
+        if code_changes == 0:
+            # Полный пересбор не дал бы ничего: рёбра строятся из кода.
+            info["reason"] = (
+                f"{reason}, но кода среди правок нет — граф вызовов меняться "
+                f"не может, режим быстрый"
+            )
+            info["full_skipped"] = "no_code_changes"
+            return "fast", info
+        info["reason"] = reason
         return "full", info
     if age_min >= interval:
         info["interval_minutes"] = True
         reason = f"индекс старше {age_min} мин (предел {interval})"
+        if code_changes == 0:
+            info["reason"] = (
+                f"{reason}; правок кода с тех пор не было — режим быстрый"
+            )
+            info["full_skipped"] = "no_code_changes"
+            return "fast", info
         # ПЕРЕСБОР ПО ИНТЕРВАЛУ НЕ ДОЛЖЕН БЛОКИРОВАТЬ ОТВЕТ.
         #
         # Замер 06.11.2026 (жалоба HARNESS «MCP недоступен всю сессию»):

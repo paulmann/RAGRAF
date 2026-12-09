@@ -141,6 +141,21 @@ check(bool(broken.error), "причина названа", broken.error)
 check(broken.expand("политика", {"policy"}, None)[0] == [],
       "пустой глоссарий ничего не добавляет")
 
+print("=" * 78)
+print("7. ВЕКТОРНЫЙ ЗАПРОС ПЕРЕВОДИТСЯ СЛОВАРЁМ")
+print("=" * 78)
+
+from ragraf.facade import _vector_text  # noqa: E402
+
+check(_vector_text("политика разряда", ["policy", "discharge"])
+      == "политика разряда policy discharge",
+      "слова глоссария добавляются к тексту запроса для модели",
+      _vector_text("политика разряда", ["policy"]))
+check(_vector_text("политика разряда", []) == "политика разряда",
+      "без слов текст запроса не меняется")
+check(_vector_text("q", ["", "policy"]) == "q policy",
+      "пустые слова не попадают в текст", _vector_text("q", ["", "policy"]))
+
 print()
 print(f"ИТОГ: пройдено {PASS}, провалено {FAIL}")
 raise SystemExit(0 if FAIL == 0 else 1)

@@ -77,7 +77,8 @@ def main() -> int:
             continue
         ext = GenericExtractor(profile)
         res = ext.extract(name, src)
-        got = {str(e.dst)[5:] for e in res.edges if e.kind in ("extends", "implements")}
+        got = {str(e.dst)[5:].split("cs:t:")[-1] for e in res.edges
+               if e.kind in ("extends", "implements")}
         classes = {s.name for s in res.symbols if s.kind in ("class", "interface")}
         check(got == want, f"{lang}: извлечены базы {sorted(want)}", f"получено {sorted(got)}")
         check("Child" in classes, f"{lang}: класс объявлен", str(sorted(classes)))

@@ -27,6 +27,40 @@ _WORD = re.compile(r"[\w\u0400-\u04FF]+", re.UNICODE)
 _CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
 
 
+def path_class_penalty(path: str) -> tuple[float, str]:
+    """Множитель по ВИДУ ФАЙЛА и возвращает его причину (для `why`).
+
+    Замер 09.12.2026 на десяти вопросах CONBAT: в 100 слотах топ-10 было
+    48 файлов кода и 52 не-кода — 27 Markdown, 15 артефактов `_work`,
+    4 эталонных `.txt`, 2 `.json`, 1 `.html`; В ЧЕТЫРНАДЦАТИ слотах не-код
+    стоял ВЫШЕ правильного ответа. Роль документа (`doc_role`) это ловит
+    только для документов проекта; артефакт прогона роли не имеет вовсе.
+
+    Почему КОД в `_work` НЕ штрафуется: там лежат распакованные исходники
+    старых версий, и на вопрос «чем 1.62 отличается от 1.93» ответ именно
+    там (Q05 замера). Штраф идёт по ВИДУ файла внутри каталога прогона, а не
+    по каталогу.
+
+    Возвращает (множитель, причина): причина нужна, чтобы ответ объяснял
+    перестановку, а не делал её тихо.
+    """
+    low = str(path or "").replace("\\", "/").lower()
+    name = low.rsplit("/", 1)[-1]
+    suffix = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+    artifact = ("_work/" in low or low.startswith("_work/")
+                or "/.work/" in low or low.startswith(".work/")
+                or ".zwork/" in low)
+    if suffix == ".log":
+        return 0.35, "журнал прогона"
+    if artifact:
+        if suffix in (".md", ".json", ".txt", ".log", ".xml"):
+            return 0.45, "артефакт прогона, не исходник"
+        return 1.0, ""
+    if suffix in (".json", ".txt"):
+        return 0.7, "данные, а не исходник"
+    return 1.0, ""
+
+
 def tokenize_for_fts(text: str) -> str:
     """Текст в поток токенов для FTS5.
 
@@ -594,9 +628,59 @@ class LexVecStore:
             k = min(k * 4, self.VECTOR_NEIGHBOUR_CAP)
         return out
 
+    def hits_for_nodes(
+        self, rev_id: str, weights: dict[str, float]
+    ) -> list[SearchHit]:
+        """Чанки названных узлов — вход КАНАЛА ИМЁН в слияние (09.12.2026).
+
+        Зачем отдельный метод. Канал имён не ищет текст: он получает узлы,
+        чьё ИМЯ совпало со словом запроса (имена лежат в графе, а не в
+        лексике). Здесь узлы превращаются в те же SearchHit, что дают
+        лексика и вектор, — чтобы слияние осталось ОДНИМ И ТЕМ ЖЕ RRF, а не
+        обрело второй способ считать порядок.
+
+        Вес приходит извне (`weights`: node_id → вес) и кладётся в поле
+        `score`: он зависит от того, насколько слово редкое в корпусе, а
+        решает об этом тот, у кого есть граф (то есть фасад).
+        """
+        if not weights:
+            return []
+        node_ids = list(weights)
+        placeholders = ",".join("?" for _ in node_ids)
+        try:
+            rows = self.conn.execute(
+                f"""SELECT chunk_id, path, node_id, start_line, end_line,
+                           source_kind, doc_role
+                    FROM chunk_map
+                    WHERE rev_id = ? AND node_id IN ({placeholders})
+                    ORDER BY CASE WHEN source_kind = 'symbol' THEN 0 ELSE 1 END,
+                             start_line""",
+                (rev_id, *node_ids),
+            ).fetchall()
+        except sqlite3.Error:
+            return []
+        out: list[SearchHit] = []
+        for r in rows:
+            node_id = str(r["node_id"] or "")
+            out.append(
+                SearchHit(
+                    chunk_id=str(r["chunk_id"]),
+                    path=str(r["path"]),
+                    node_id=node_id,
+                    start_line=r["start_line"],
+                    end_line=r["end_line"],
+                    source_kind=str(r["source_kind"] or "symbol"),
+                    score=float(weights.get(node_id, 1.0)),
+                    why="имя символа совпало со словом запроса",
+                    doc_role=str(r["doc_role"] or ""),
+                )
+            )
+        return out
+
     def search_hybrid(
         self, rev_id: str, query: str, query_vector: list[float] | None, limit: int = 20,
         *, extra_query: str = "", extra_weight: float = 0.8,
+        name_hits: list[SearchHit] | None = None, name_offset: int = 2,
     ) -> list[SearchHit]:
         """Взвешенное RRF-слияние лексики и вектора.
 
@@ -644,8 +728,9 @@ class LexVecStore:
                     vec = []
 
         if not vec:
-            # Вектора нет — слияние всё равно возможно: лексика + термины.
-            if not extra:
+            # Вектора нет — слияние всё равно возможно: лексика + термины
+            # + имена (канал имён от вектора не зависит вовсе).
+            if not extra and not name_hits:
                 return lex[:limit]
             vec = []
 
@@ -706,18 +791,36 @@ class LexVecStore:
             fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + extra_weight / (k + rank + 1)
             why.setdefault(hit.chunk_id, []).append("термины")
             payload.setdefault(hit.chunk_id, hit)
+        # КАНАЛ ИМЁН (09.12.2026). Замер: два из десяти вопросов промахивались
+        # только в `search`, хотя `symbol`/`entity_card` отдавали тот же файл
+        # первым. Причина — слияние шло ВНУТРИ текстовых каналов, а канал имён
+        # в него не входил. Вес берётся из поля `score`: его считает фасад по
+        # редкости слова в именах (`limit` — одно имя, `current` — двадцать).
+        for rank, hit in enumerate(name_hits or []):
+            weight = float(hit.score or 1.0)
+            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + weight / (k + rank + name_offset + 1)
+            why.setdefault(hit.chunk_id, []).append("имя символа")
+            payload.setdefault(hit.chunk_id, hit)
 
         out: list[SearchHit] = []
         for chunk_id, score in sorted(fused.items(), key=lambda kv: -kv[1]):
             hit = payload[chunk_id]
             if hit.source_kind == "file":
                 score *= file_penalty
+            # ВИД ФАЙЛА (09.12.2026): журнал прогона, дамп или заметка в
+            # каталоге артефактов не может быть ответом на вопрос о коде —
+            # но и не исчезает, а идёт ниже с названной причиной.
+            class_mult, class_reason = path_class_penalty(str(hit.path))
+            if class_mult < 1.0:
+                score *= class_mult
             prior = role_prior.get(str(getattr(hit, "doc_role", "") or ""), 1.0)
             if prior < 1.0:
                 score *= prior
                 prior_used[str(hit.doc_role)] = prior_used.get(str(hit.doc_role), 0) + 1
             hit.score = round(score * 1000, 4)
             hit.why = "совпало по: " + ", ".join(sorted(set(why[chunk_id])))
+            if class_reason:
+                hit.why += f"; {class_reason}: множитель {class_mult}"
             if prior < 1.0:
                 hit.why += f"; роль «{hit.doc_role}»: множитель {prior}"
             out.append(hit)

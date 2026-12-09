@@ -10,7 +10,12 @@
   5. устаревший индекс (превышен временной предел) даёт полный режим
      даже при малом числе правок;
   6. быстрый режим индексации работает и не портит контрольную сумму;
-  7. пороги читаются из конфигурации, а не зашиты в код.
+  7. пороги читаются из конфигурации, а не зашиты в код;
+  8. правки только документов не гонят полный пересбор: граф вызовов
+     меняться не может (замер 09.12.2026 — сессия документации правила
+     21 файл и получала Joern на 13–20 минут ради нуля рёбер);
+  9. если журнал расхождений не читается, число правок кода неизвестно
+     и работает прежнее правило: полный пересбор, а не догадка.
 
 Проверка работает на ВРЕМЕННОМ корпусе: она правит файлы и запускает
 индексацию, а делать это на рабочем проекте нельзя.
@@ -148,6 +153,11 @@ def main() -> int:
         # ---------------- 5. Выбор режима по накоплению ----------------
         print("\n=== 5. Выбор режима при разном накоплении ===")
         original_measure = watch.measure_accumulation
+        original_pending = watch.pending_changes
+        # Правки кода: журнал отдаёт файлы .php, то есть пути, которые
+        # разбираются деревом. Число берётся из подменённого measure.
+        watch.pending_changes = lambda c, r: [(f"src/f{i}.php", "modify")
+                                              for i in range(50)]
         for changes, expected in ((1, "fast"), (2, "fast"), (3, "fast"),
                                   (6, "fast"), (7, "full"), (15, "full")):
             watch.measure_accumulation = lambda c, r, _f=changes, _a=1: (_f, _a)
@@ -158,8 +168,66 @@ def main() -> int:
             check(mode == expected, f"правок {changes} → режим {expected}",
                   f"получен {mode}")
 
+        # ---------------- 5a. Только документы — быстрый режим ----------------
+        # Замер 09.12.2026: сессия документации правила 21 файл (документы,
+        # журналы, хэши источников) и получала полный пересбор с Joern —
+        # 13–20 минут ради нуля изменений в графе вызовов. Порог полного
+        # пересбора существует ради CPG, а CPG строится из кода.
+        print("\n=== 5a. Правки только документов: полный пересбор не нужен ===")
+        watch.pending_changes = lambda c, r: [(f"docs/i{i}.md", "modify")
+                                              for i in range(30)]
+        watch.measure_accumulation = lambda c, r: (30, 1)
+        try:
+            mode, info5 = watch.choose_mode(cfg, rev, changed=True)
+        finally:
+            watch.measure_accumulation = original_measure
+        check(mode == "fast", "30 правок Markdown дают быстрый режим",
+              f"режим={mode}")
+        check(info5.get("code_changes") == 0, "правок кода насчитано 0",
+              str(info5.get("code_changes")))
+        check(info5.get("full_skipped") == "no_code_changes",
+              "причина пропуска полного пересбора названа",
+              str(info5.get("full_skipped")))
+        check("граф вызовов" in str(info5.get("reason")),
+              "причина объясняет, зачем быстрый режим",
+              str(info5.get("reason")))
+
+        # ------- 5b. Один файл кода в правках возвращает полный режим -------
+        print("\n=== 5b. Один файл кода возвращает полный режим ===")
+        watch.pending_changes = lambda c, r: [("docs/a.md", "modify"),
+                                              ("docs/b.md", "modify"),
+                                              ("src/a.php", "modify")]
+        watch.measure_accumulation = lambda c, r: (9, 1)
+        try:
+            mode, info5b = watch.choose_mode(cfg, rev, changed=True)
+        finally:
+            watch.measure_accumulation = original_measure
+        check(mode == "full", "правка кода при 9 правках даёт полный режим",
+              f"режим={mode}")
+        check(info5b.get("code_changes") == 1, "правок кода насчитано 1",
+              str(info5b.get("code_changes")))
+
+        # ------- 5c. Журнал не читается — прежнее правило -------
+        print("\n=== 5c. Неизвестное число правок: сомнение в пользу полного ===")
+
+        def _broken(c, r):
+            raise RuntimeError("журнал недоступен")
+
+        watch.pending_changes = _broken
+        watch.measure_accumulation = lambda c, r: (30, 1)
+        try:
+            mode, info5c = watch.choose_mode(cfg, rev, changed=True)
+        finally:
+            watch.measure_accumulation = original_measure
+            watch.pending_changes = original_pending
+        check(mode == "full", "неизвестность даёт полный режим, а не догадку",
+              f"режим={mode}")
+        check("code_changes" not in info5c, "неизвестное число не выдаётся за 0",
+              str(info5c.get("code_changes")))
+
         # ---------------- 6. Устаревший индекс — полный режим ----------------
         print("\n=== 6. Устаревший индекс: полный режим даже без накопления ===")
+        watch.pending_changes = original_pending
         watch.measure_accumulation = lambda c, r: (1, cfg.index.reindex_interval_minutes + 5)
         try:
             mode, info = watch.choose_mode(cfg, rev, changed=True)
@@ -167,6 +235,20 @@ def main() -> int:
             watch.measure_accumulation = original_measure
         check(mode == "full", "превышение интервала даёт полный режим", f"режим={mode}")
         check(info.get("interval_minutes") is True, "признак достижения интервала выставлен")
+
+        # ------- 6a. Интервал истёк, но код не менялся -------
+        print("\n=== 6a. Интервал истёк, код не менялся — быстрый режим ===")
+        watch.pending_changes = lambda c, r: [("docs/x.md", "modify")]
+        watch.measure_accumulation = lambda c, r: (1, cfg.index.reindex_interval_minutes + 5)
+        try:
+            mode, info6a = watch.choose_mode(cfg, rev, changed=True)
+        finally:
+            watch.measure_accumulation = original_measure
+            watch.pending_changes = original_pending
+        check(mode == "fast", "истёкший интервал без правок кода не гонит CPG",
+              f"режим={mode}")
+        check(info6a.get("full_skipped") == "no_code_changes",
+              "причина пропуска названа и здесь", str(info6a.get("full_skipped")))
 
         # ---------------- 7. Быстрый режим не портит сумму ----------------
         print("\n=== 7. Быстрый режим не портит контрольную сумму ===")

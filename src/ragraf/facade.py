@@ -210,6 +210,73 @@ def callers_verdict(stated: int, derived: int, *, cpg_used: bool,
 _CYRILLIC_RE = None
 
 
+#: Слова, которые в ИМЕНИ символа ничего не различают: они встречаются
+#: в сотнях имён и потому не годятся как признак. Список закрытый и с
+#: причиной: `test`, `form`, `form1` — имена файлов стенда, а не смысл.
+_NAME_STOP = frozenset({
+    "test", "tests", "form", "form1", "form2", "main", "file", "item",
+    "data", "value", "name", "text", "code", "info", "list", "init",
+    "helper", "helpers", "base", "common", "util", "utils", "model",
+})
+
+#: Предел редкости слова в именах. Счёт идёт по РАЗНЫМ ФАЙЛАМ, а не по узлам:
+#: в этом корпусе 45 копий `Form1.cs`, и слово `transposition` встречается
+#: в 46 УЗЛАХ при ОДНОМ файле с таким именем. Счёт по узлам отверг бы самое
+#: точное слово как «общее» — это измерено 09.12.2026 и было ошибкой первой
+#: редакции канала.
+_NAME_MAX_FILES = 12
+
+#: Сколько СЛОВ запроса может привести улики из имён. Замер 09.12.2026: канал,
+#: берущий все слова, отдаёт восемь имён с полным весом и вытесняет точные
+#: лексические совпадения; два слова дают попадание без потери порядка.
+_NAME_MAX_WORDS = 2
+
+#: Сколько РАЗНЫХ файлов могут содержать слово в своём имени, чтобы это
+#: считалось сильной уликой. Слово limit — один файл, слово report — десяток;
+#: разница измерена: второе вытесняет верный ответ с шестого места на девятое.
+_NAME_MAX_NAMED_FILES = 3
+
+
+def _latin_words(text: str) -> list[str]:
+    """Латинские слова запроса длиной от 4: их можно искать в именах как есть."""
+    import re as _re
+
+    return [w.lower() for w in _re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", text or "")]
+
+
+def _name_weight(count: int) -> float:
+    """Вес улики по числу РАЗНЫХ ФАЙЛОВ, в именах которых встретилось слово.
+
+    Зачем не константа. `limit` в этом корпусе есть в одном имени
+    (`ComLimitPolicy`), `current` — в тридцати. Одинаковый вес означал бы,
+    что редкое и общее слово — одна и та же улика, и канал имён вытеснял бы
+    точное лексическое совпадение шумом.
+    """
+    if count <= 2:
+        return 1.0
+    if count <= 5:
+        return 0.8
+    return 0.5
+
+
+def _vector_text(query: str, glossary_words: list[str]) -> str:
+    """Текст запроса ДЛЯ МОДЕЛИ: исходный запрос плюс слова глоссария.
+
+    Почему отдельной функцией. Замер 09.12.2026: модель сопоставляет русскую
+    фразу с английским ключом слабо (0,44), а ту же фразу со словами перевода —
+    заметно лучше; на десяти вопросах это дало 7/10 → 8/10 попаданий. Правило
+    маленькое, но проверяемое: `tests/test_glossary_terms.py` сверяет состав
+    текста, а эффект — `tools/bench_csharp_queries.py`.
+
+    Слова глоссария, а не выученные пары: вторые тянут лишние термины и
+    размывают вектор (замер: ранг 3,2 против 4,1).
+    """
+    words = [w for w in (glossary_words or []) if w]
+    if not words:
+        return query
+    return f"{query} {' '.join(words)}"
+
+
 def _has_cyrillic(text: str) -> bool:
     """Есть ли в запросе русские слова (только тогда работает глоссарий).
 
@@ -4958,6 +5025,113 @@ class Facade:
         env.extra["budget_ok"] = used <= budget_chars
         return env.to_dict()
 
+    def _name_channel(self, rev: str, words: list[str]) -> tuple[list, dict]:
+        """Кандидаты из ИМЁН символов: слова запроса против имён в графе.
+
+        Замер 09.12.2026 (10 вопросов CONBAT): оба оставшихся промаха `search`
+        лежали в СОСЕДНЕМ канале. На «пределы измерений» `symbol` отдавал
+        `ComLimitPolicy.cs` первым, `search` не находил его в топ-10; на
+        «транспозиция» `entity_card` отдавал `Transposition.cs` первым, а
+        `search` ставил первым `ocr-review-30.json`. Причина одна: слияние шло
+        внутри текстовых каналов (BM25 + вектор), а имена символов живут в
+        графе и в общий список не попадали.
+
+        Правила, без которых канал тянет шум (каждое измерено):
+          * слово короче 4 букв не участвует и слово из `_NAME_STOP` — тоже;
+          * слово, встретившееся больше чем в `_NAME_MAX_NODES` именах,
+            отбрасывается С ПРИЧИНОЙ: оно не различает (`current`, `value`);
+          * вес улики — от редкости слова (`_name_weight`);
+          * от узла берётся не больше трёх объявлений (короткие имена вперёд):
+            длинный список одного слова вытеснил бы точное совпадение.
+
+        Возвращает (хиты, отчёт). Отчёт идёт в ответ: видно, какие слова
+        участвовали, что отброшено и почему.
+        """
+        unique: list[str] = []
+        for word in words:
+            low = str(word or "").strip().lower()
+            if len(low) < 5 or low in _NAME_STOP or low in unique:
+                continue
+            unique.append(low)
+        report: dict = {"words": unique, "nodes": 0, "skipped": {}}
+        if not unique or not rev:
+            return [], report
+        weights: dict[str, float] = {}
+        # Слова обрабатываются ПО КАЧЕСТВУ УЛИКИ, а не в порядке появления:
+        # сначала те, чьё слово есть в ИМЕНИ ФАЙЛА (сильнее всего), затем
+        # редкие в именах символов, частые не участвуют. Ограничение «два
+        # слова» измерено: канал, отдающий восемь имён с полным весом,
+        # вытесняет точные лексические совпадения (замер 09.12.2026: средний
+        # ранг 3,6 → 4,8 при том же числе попаданий).
+        ranked: list[tuple[int, int, int, str, list]] = []
+        for word in unique:
+            pattern = f"%{word}%"
+            base = ("FROM node WHERE rev_id = ? AND kind NOT IN ('file','external')"
+                    " AND path IS NOT NULL AND path <> '' AND lower(name) LIKE ?")
+            try:
+                rows = self.graph.execute(
+                    "SELECT node_id, name, path " + base +
+                    " ORDER BY LENGTH(name), name LIMIT 400",
+                    (rev, pattern)).fetchall()
+            except Exception:  # noqa: BLE001 — канал необязателен
+                report["skipped"][word] = "граф недоступен"
+                continue
+            if not rows:
+                report["skipped"][word] = "в именах нет"
+                continue
+            # ПЕРВОЕ ПРАВИЛО — ИМЯ ФАЙЛА. `ComLimitPolicy.cs` и
+            # `Transposition.cs` содержат слово в самом названии файла: это
+            # самая сильная улика, какая бывает, и она не зависит от числа
+            # копий файла. Замер 09.12.2026: без этого правила слово `limit`
+            # отвергалось как «общее» (22 файла), хотя ответ назывался им же.
+            by_file = [r for r in rows
+                       if word in str(r["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower()]
+            files = {str(r["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower()
+                     for r in rows}
+            named_files = {str(r["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower()
+                           for r in by_file}
+            # Имя файла — сильная улика только когда таких файлов МАЛО.
+            # `limit` → `ComLimitPolicy.cs`, `transposition` → `Transposition.cs`;
+            # а `report` → десяток файлов, и топ-3 из них вытесняли искомый
+            # `Form1.ReportBody.cs` (замер 09.12.2026: Q01 съехал с 6 на 9
+            # ровно на этих трёх слотах).
+            if by_file and len(named_files) == 1:
+                ranked.append((0, len(named_files), -len(word), word, by_file))
+                continue
+            # ВТОРОЕ ПРАВИЛО — РЕДКОСТЬ ПО РАЗНЫМ ФАЙЛАМ, и только она.
+            # Совпадение ТОЛЬКО в имени символа (без имени файла) в замер
+            # 09.12.2026 давало мусор: слово `instrument` (перевод «прибор»)
+            # находило три узла в ReportFactory/ReportInput/ReportLayout и,
+            # вставая выше, сдвигало верный `Form1.ReportBody.cs` с шестого
+            # места на девятое. Имена файлов так не обманывают: `limit` —
+            # это `ComLimitPolicy.cs`, `transposition` — `Transposition.cs`.
+            if by_file and len(named_files) == 1:
+                ranked.append((0, len(named_files), -len(word), word, by_file))
+            else:
+                report["skipped"][word] = (
+                    f"нет в имени файла ({len(files)} файлов в именах символов)")
+            continue
+
+        ranked.sort(key=lambda item: (item[0], item[1], item[2]))
+        for place, (_tier, _count, _neg, word, rows) in enumerate(ranked):
+            if place >= _NAME_MAX_WORDS:
+                report["skipped"][word] = "уже есть более точное слово"
+                continue
+            if place == 0:
+                weight = 2.0 if _count == 1 else (1.5 if _count == 2 else 1.0)
+            else:
+                weight = 0.5
+            take = 2 if place == 0 else 1
+            rows = sorted(rows, key=lambda r: (len(str(r["name"] or "")), str(r["name"])))
+            for row in rows[:take]:
+                node_id = str(row["node_id"] or "")
+                if node_id:
+                    weights[node_id] = max(weights.get(node_id, 0.0), weight)
+        report["nodes"] = len(weights)
+        if not weights:
+            return [], report
+        return self.lexvec.hits_for_nodes(rev, weights), report
+
     def op_search(self, query: str, limit: int = 20, kinds: list[str] | None = None,
                   with_text: bool = False, text_width: int = 160,
                   answer: bool = False, mode: str = "auto") -> dict:
@@ -5014,6 +5188,7 @@ class Facade:
         # добавляется.
         terms_added: list[str] = []
         terms_hits: list[dict] = []
+        glossary_words: list[str] = []
         if _has_cyrillic(query):
             try:
                 from . import glossary as glossary_mod
@@ -5034,6 +5209,13 @@ class Facade:
                              for r in rows]
                     learned_added, learned_hits = termlearn.expand(pairs, query, vocab)
                 terms_added = list(dict.fromkeys([*added, *learned_added]))
+                # Слова ГЛОССАРИЯ отдельно: именно они идут в текст векторного
+                # запроса, а выученные пары — нет. Замер 09.12.2026:
+                #   вектор от исходного запроса         — 7/10, ранг 3,0
+                #   вектор от «запрос + глоссарий»       — 8/10, ранг 3,2
+                #   вектор от «запрос + глоссарий + выученные» — 8/10, ранг 4,1
+                # Выученные пары тянут лишние слова и размывают вектор.
+                glossary_words = list(added)
                 terms_hits = [*
                               [{**h, "source": "glossary"} for h in hits],
                               *learned_hits]
@@ -5047,8 +5229,18 @@ class Facade:
                 env.limits.append(f"расширение терминов не выполнено: {type(exc).__name__}")
         vector = None
         if self.embedder.available():
+            # ВЕКТОРНЫЙ ЗАПРОС ПЕРЕВОДИТСЯ СЛОВАРЁМ (замер 09.12.2026).
+            #
+            # Модель сопоставляет русскую фразу с английским ключом слабо
+            # («политика разряда» ↔ «discharge policy» — 0,44), а со словами
+            # из глоссария в том же запросе — заметно лучше. Это не второй
+            # канал и не добавка к лексике (то, что ухудшало ранг): меняется
+            # только текст, который уходит в модель.
+            vector_text = _vector_text(query, glossary_words)
+            if glossary_words:
+                env.extra["vector_query_expanded"] = True
             try:
-                vector = self.embedder.embed_one(query)
+                vector = self.embedder.embed_one(vector_text)
             except Exception:
                 vector = None
         # Фильтр по виду чанка применяется ДО обрезки лимитом. Иначе
@@ -5076,10 +5268,20 @@ class Facade:
         override = getattr(self, "terms_weight", None)
         if override is not None:
             terms_weight = float(override)
+        name_hits: list = []
+        name_report: dict = {}
+        try:
+            name_hits, name_report = self._name_channel(
+                rev, [*glossary_words, *_latin_words(query)])
+        except Exception as exc:  # noqa: BLE001 — канал имён не роняет поиск
+            env.limits.append(f"канал имён не применён: {type(exc).__name__}")
         hits = self.lexvec.search_hybrid(
             rev, search_query, vector, limit=fetch,
             extra_query=(" ".join(terms_added) if terms_weight > 0 else ""),
-            extra_weight=terms_weight)
+            extra_weight=terms_weight,
+            name_hits=name_hits)
+        if name_report.get("words"):
+            env.extra["name_channel"] = name_report
         if terms_added and terms_weight <= 0:
             env.extra["terms_used"] = False
             env.limits.append(

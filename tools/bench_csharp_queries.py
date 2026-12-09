@@ -35,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from ragraf.config import is_parse_lang  # noqa: E402
 from ragraf.config import load as load_config  # noqa: E402
 from ragraf.facade import Facade  # noqa: E402
 
@@ -171,6 +172,30 @@ def _match(hits: list[dict], expect: list[str], top: int) -> dict:
     }
 
 
+def _hit_stats(hits: list[dict], expect: list[str], top: int) -> dict:
+    """Попадание и соседство: recall@k и сколько не-кода стоит выше ответа.
+
+    Зачем отдельно от `best_rank`. Замер 09.12.2026: перевод векторного запроса
+    дал +1 попадание в топ-10 и +1 первое место, но ухудшил recall@5 (Q05
+    съехал с 5 на 7). В двух прежних числах («попаданий в топ-10» и средний
+    ранг по попавшим») это не видно: первое не отличает «нашли на девятом» от
+    «не нашли», второе скрывает промахи. Поэтому считаются оба сразу.
+
+    `noncode_above` считает слоты выше правильного ответа, занятые не кодом:
+    именно они делают из найденного факта дорогой (агент читает сверху).
+    """
+    match = _match(hits, expect, top)
+    best = match["best_rank"]
+    above = 0
+    if best:
+        for hit in hits[: best - 1]:
+            if not is_parse_lang(hit["path"]):
+                above += 1
+    match["noncode_above"] = above
+    match["noncode_in_top"] = sum(1 for h in hits[:top] if not is_parse_lang(h["path"]))
+    return match
+
+
 def run(cfg_path: str, top: int = 10) -> dict:
     cfg = load_config(cfg_path)
     facade = Facade(cfg, watch=False)
@@ -188,7 +213,7 @@ def run(cfg_path: str, top: int = 10) -> dict:
             "hits": len(hits),
             "tokens": _tokens(json.dumps(res, ensure_ascii=False)),
             "found": res.get("found"),
-            **_match(hits, q["expect"], top),
+            **_hit_stats(hits, q["expect"], top),
             "top": [f"{h['path']}:{h['line']}" for h in hits[:top]],
             "limits": res.get("limits") or [],
         }
@@ -240,6 +265,10 @@ def run(cfg_path: str, top: int = 10) -> dict:
         rows.append(row)
 
     hits = sum(1 for r in rows if r["hit"])
+    search_ranks = [r["search"]["best_rank"] for r in rows]
+    matched = [k for k in search_ranks if k > 0]
+    recall_at = {str(k): sum(1 for r in search_ranks if 0 < r <= k)
+                 for k in (1, 3, 5, 10)}
     cap = getattr(facade, "capability", None)
     if callable(cap):
         try:
@@ -254,6 +283,12 @@ def run(cfg_path: str, top: int = 10) -> dict:
         "hits": hits,
         "hit_rate": round(hits / max(1, len(rows)), 3),
         "search_only_hits": sum(1 for r in rows if r["search"]["matched"]),
+        # recall@k и соседство (замер 09.12.2026): одна цифра «в топ-10»
+        # скрывала и промахи, и регрессию порядка.
+        "recall_at": recall_at,
+        "mean_rank": round(sum(matched) / len(matched), 2) if matched else 0.0,
+        "noncode_above": sum(r["search"].get("noncode_above", 0) for r in rows),
+        "noncode_in_top": sum(r["search"].get("noncode_in_top", 0) for r in rows),
         "symbol_only_hits": sum(1 for r in rows if r["symbol"]["matched"]),
         "entity_card_hits": sum(1 for r in rows
                                 if (r.get("entity_card") or {}).get("matched")),
@@ -280,6 +315,11 @@ def main() -> int:
           f"попаданий {data['hits']}/{data['questions']} "
           f"(search {data['search_only_hits']}, symbol {data['symbol_only_hits']}, "
           f"card {data['entity_card_hits']}) за {data['elapsed_ms']} мс")
+    rec = data["recall_at"]
+    print(f"  search recall: @1 {rec['1']} · @3 {rec['3']} · @5 {rec['5']} · "
+          f"@10 {rec['10']} · средний ранг {data['mean_rank']} · "
+          f"не-код в топ-{data['top']} {data['noncode_in_top']}, "
+          f"выше ответа {data['noncode_above']}")
     for row in data["rows"]:
         mark = "+" if row["hit"] else "-"
         print(f"  {mark} {row['id']} {row['ask']}: "
