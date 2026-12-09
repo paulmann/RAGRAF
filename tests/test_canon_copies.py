@@ -87,6 +87,46 @@ def main() -> int:
         check(exact["c/One.php"].kind == "near", "имя и строки совпали — копия near",
               exact["c/One.php"].kind)
 
+        print("\n=== 3a. Копия в корне не становится каноном ===")
+        # Замер 09.12.2026 на корпусе C#: рядом с деревом проекта лежала
+        # побайтово равная копия `Sources/Transposition.cs`, её путь короче —
+        # и прежнее правило объявляло её каноном, а рабочий файл копией.
+        # Из-за этого десятый вопрос замера промахивался.
+        rooted = [(f"Source.15/F{i}.cs", f"s{i}", 8) for i in range(6)]
+        rooted.append(("Source.15/Widget.cs", "same", 8))
+        rooted.append(("Sources/Widget.cs", "same", 8))
+        rooted_notes = canon_mod.build(rooted, [])
+        check("Source.15/Widget.cs" not in rooted_notes,
+              "канон — файл в дереве проекта, а не в корне", str(list(rooted_notes)))
+        check(rooted_notes.get("Sources/Widget.cs") is not None,
+              "копия из корня помечена", str(list(rooted_notes)))
+
+        print("\n=== 3b. Артефакт прогона каноном не бывает ===")
+        artifact = canon_mod.build([
+            ("Sources/Widget.cs", "same", 8),
+            ("_work/build/Widget.cs", "same", 8),
+        ], [])
+        check("Sources/Widget.cs" not in artifact,
+              "при двух путях канон — не артефакт", str(list(artifact)))
+        check(artifact.get("_work/build/Widget.cs") is not None,
+              "артефакт помечен копией", str(list(artifact)))
+
+        print("\n=== 3c. Вид файла: код в артефакте не штрафуется ===")
+        from ragraf import pathclass as pathclass_mod
+
+        check(pathclass_mod.penalty("_work/build/Form1.cs")[0] == 1.0,
+              "код в каталоге прогона — без штрафа (Q05 замера)")
+        check(pathclass_mod.penalty("_work/AGENTS-V2.md")[0] < 1.0,
+              "заметка в каталоге прогона — со штрафом")
+        check(pathclass_mod.penalty("docs/r21-verify.log")[0] < 0.5,
+              "журнал прогона — сильный штраф")
+        check(pathclass_mod.penalty("src/app/Widget.cs")[0] == 1.0,
+              "исходник в дереве — без штрафа")
+        check(pathclass_mod.is_artifact("_work/decompiled/x/Form1.cs"),
+              "вложенный каталог артефакта распознан")
+        check(pathclass_mod.is_artifact("src/_work/Form1.cs"),
+              "каталог артефакта распознан на любой глубине")
+
         print("\n=== 4. Корпус: выдача поиска помечает копию ===")
         files_map = {
             "src/app/Widget.cs": BODY,

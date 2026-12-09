@@ -135,18 +135,26 @@ class Glossary:
                 if low not in added:
                     added.append(low)
                     picked.append(low)
+            # ТОЧНЫЕ ИДЕНТИФИКАТОРЫ — отдельно от слов. В шапке файла они так
+            # и описаны: «ids: готовые идентификаторы (точные имена, не слова)».
+            # Раньше они падали в тот же список `add`, а он фильтруется словарём
+            # СЛОВ имён — и `VER_label` отбрасывался как «слова нет»: замер A/B
+            # 30.11.2026 («версия прошивки» → документация вместо VER_label)
+            # оставался в силе, хотя запись в словаре есть. Теперь имя идёт в
+            # канал имён как точное совпадение, а не как слово в FTS.
+            ids: list[str] = []
             for ident in entry.ids:
-                if vocab is not None and ident.lower() not in vocab:
-                    continue
-                if ident not in added:
-                    added.append(ident)
-                    picked.append(ident)
-            if picked:
-                hits.append({
+                if ident not in ids:
+                    ids.append(ident)
+            if picked or ids:
+                hit = {
                     "match": sorted(stems.intersection(entry.stems)),
                     "add": picked,
                     "lang": entry.lang or "core",
-                })
+                }
+                if ids:
+                    hit["ids"] = ids
+                hits.append(hit)
         return added, hits
 
 

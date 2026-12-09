@@ -28,37 +28,15 @@ _CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
 
 
 def path_class_penalty(path: str) -> tuple[float, str]:
-    """Множитель по ВИДУ ФАЙЛА и возвращает его причину (для `why`).
+    """Множитель по виду файла и причина (делегирует в `pathclass`).
 
-    Замер 09.12.2026 на десяти вопросах CONBAT: в 100 слотах топ-10 было
-    48 файлов кода и 52 не-кода — 27 Markdown, 15 артефактов `_work`,
-    4 эталонных `.txt`, 2 `.json`, 1 `.html`; В ЧЕТЫРНАДЦАТИ слотах не-код
-    стоял ВЫШЕ правильного ответа. Роль документа (`doc_role`) это ловит
-    только для документов проекта; артефакт прогона роли не имеет вовсе.
-
-    Почему КОД в `_work` НЕ штрафуется: там лежат распакованные исходники
-    старых версий, и на вопрос «чем 1.62 отличается от 1.93» ответ именно
-    там (Q05 замера). Штраф идёт по ВИДУ файла внутри каталога прогона, а не
-    по каталогу.
-
-    Возвращает (множитель, причина): причина нужна, чтобы ответ объяснял
-    перестановку, а не делал её тихо.
+    Правило живёт в одном месте: его же использует выбор канона
+    (`canon.canon_order`), и две копии разошлись бы молча. Замер — в
+    `src/ragraf/pathclass.py`.
     """
-    low = str(path or "").replace("\\", "/").lower()
-    name = low.rsplit("/", 1)[-1]
-    suffix = "." + name.rsplit(".", 1)[-1] if "." in name else ""
-    artifact = ("_work/" in low or low.startswith("_work/")
-                or "/.work/" in low or low.startswith(".work/")
-                or ".zwork/" in low)
-    if suffix == ".log":
-        return 0.35, "журнал прогона"
-    if artifact:
-        if suffix in (".md", ".json", ".txt", ".log", ".xml"):
-            return 0.45, "артефакт прогона, не исходник"
-        return 1.0, ""
-    if suffix in (".json", ".txt"):
-        return 0.7, "данные, а не исходник"
-    return 1.0, ""
+    from . import pathclass
+
+    return pathclass.penalty(path)
 
 
 def tokenize_for_fts(text: str) -> str:

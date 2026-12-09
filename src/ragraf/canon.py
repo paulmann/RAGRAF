@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from . import util
+from . import pathclass
 
 #: Штраф к оценке для копии. Канон обязан оказаться выше копии, но копия не
 #: исчезает из выдачи: у копии бывает то, чего нет в каноне (её правили), и
@@ -65,19 +66,36 @@ def base_name(path: str) -> str:
     return posixpath.basename(util.to_posix(path))
 
 
-def canon_order(path: str, patterns: Iterable[str]) -> tuple:
-    """Ключ сортировки для выбора канона: конфиг → длина пути → путь.
+def canon_order(path: str, patterns: Iterable[str],
+                dir_weight: dict[str, int] | None = None) -> tuple:
+    """Ключ сортировки для выбора канона.
 
-    Третий элемент обязателен: без него выбор зависел бы от порядка обхода
-    каталога, а это уже было причиной дрожащей контрольной суммы корпуса.
+    Порядок признаков и почему каждый здесь (замер 09.12.2026):
+
+    1. явный шаблон `canon:` из конфига — что в проекте канон, знает его
+       конфиг, и это сильнее любых догадок;
+    2. НЕ артефакт прогона: в корне корпуса рядом с деревом проекта лежит
+       копия `Sources/Transposition.cs`, её путь короче, и прежнее правило
+       объявляло её каноном при побайтово равном `Source.15/…` — из-за этого
+       десятый вопрос замера промахивался;
+    3. больше файлов у родителя: у `Source.15/` их 113, у `Sources/` — 11;
+       канон — тот, вокруг которого лежит работа, а не тот, кто выше лежит;
+    4. короче путь; 5. лексикографически — ничья не может решаться порядком
+       обхода каталога, иначе сумма корпуса снова станет дрожать.
     """
     matched = util.matches_any(path, list(patterns)) if patterns else None
-    return (0 if matched else 1, len(path), path)
+    posix = util.to_posix(path)
+    parent = posix.rsplit("/", 1)[0] if "/" in posix else ""
+    weight = (dir_weight or {}).get(parent, 0)
+    return (0 if matched else 1,
+            1 if pathclass.is_artifact(posix) else 0,
+            -int(weight), len(posix), posix)
 
 
-def choose(members: Iterable[str], patterns: Iterable[str]) -> str:
+def choose(members: Iterable[str], patterns: Iterable[str],
+           dir_weight: dict[str, int] | None = None) -> str:
     """Канон группы: первый по `canon_order`."""
-    items = sorted(members, key=lambda p: canon_order(p, patterns))
+    items = sorted(members, key=lambda p: canon_order(p, patterns, dir_weight))
     return items[0]
 
 
@@ -90,7 +108,13 @@ def build(files: list[tuple[str, str, int]], patterns: Iterable[str]) -> dict[st
     pats = list(patterns)
     by_sha: dict[str, list[str]] = {}
     by_name: dict[tuple[str, int], list[str]] = {}
+    #: Сколько файлов лежит в каждом родительском каталоге. Считается по тому
+    #: же списку, что даёт признаки копий, и потому детерминирован.
+    dir_weight: dict[str, int] = {}
     for path, sha, lines in files:
+        posix = util.to_posix(path)
+        parent = posix.rsplit("/", 1)[0] if "/" in posix else ""
+        dir_weight[parent] = dir_weight.get(parent, 0) + 1
         if sha:
             by_sha.setdefault(sha, []).append(path)
         by_name.setdefault((base_name(path), int(lines or 0)), []).append(path)
@@ -101,7 +125,7 @@ def build(files: list[tuple[str, str, int]], patterns: Iterable[str]) -> dict[st
     for _sha, members in sorted(by_sha.items()):
         if len(members) < 2:
             continue
-        canon = choose(members, pats)
+        canon = choose(members, pats, dir_weight)
         for path in sorted(members):
             if path != canon:
                 out[path] = CopyNote(path, canon, "identical", PENALTY_IDENTICAL)
@@ -111,7 +135,7 @@ def build(files: list[tuple[str, str, int]], patterns: Iterable[str]) -> dict[st
         rest = [p for p in members if p not in out]
         if len(rest) < 2:
             continue
-        canon = choose(rest, pats)
+        canon = choose(rest, pats, dir_weight)
         for path in sorted(rest):
             if path != canon:
                 out[path] = CopyNote(path, canon, "near", PENALTY_NEAR)

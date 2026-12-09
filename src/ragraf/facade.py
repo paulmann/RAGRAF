@@ -25,6 +25,7 @@ from typing import Any
 
 from . import analysis, db_marks, edition as edition_mod, evidence as evidence_mod
 from . import formats as formats_mod
+from . import pathclass as pathclass_mod
 from . import store, util
 from . import __version__
 from .config import ProjectConfig
@@ -5025,7 +5026,8 @@ class Facade:
         env.extra["budget_ok"] = used <= budget_chars
         return env.to_dict()
 
-    def _name_channel(self, rev: str, words: list[str]) -> tuple[list, dict]:
+    def _name_channel(self, rev: str, words: list[str],
+                      ids: list[str] | None = None) -> tuple[list, dict]:
         """Кандидаты из ИМЁН символов: слова запроса против имён в графе.
 
         Замер 09.12.2026 (10 вопросов CONBAT): оба оставшихся промаха `search`
@@ -5054,76 +5056,130 @@ class Facade:
                 continue
             unique.append(low)
         report: dict = {"words": unique, "nodes": 0, "skipped": {}}
+        exact_ids: list[str] = [str(i) for i in (ids or []) if str(i).strip()]
+        if exact_ids:
+            report["ids"] = exact_ids
         if not unique or not rev:
             return [], report
+        notes: dict = {}
+        try:
+            notes = self.canon_notes()
+        except Exception:  # noqa: BLE001 — без карты копий канал работает по сырым путям
+            notes = {}
+
+        def canon_of(path: str) -> str:
+            note = notes.get(path)
+            return note.canon if note is not None else path
+
         weights: dict[str, float] = {}
-        # Слова обрабатываются ПО КАЧЕСТВУ УЛИКИ, а не в порядке появления:
-        # сначала те, чьё слово есть в ИМЕНИ ФАЙЛА (сильнее всего), затем
-        # редкие в именах символов, частые не участвуют. Ограничение «два
-        # слова» измерено: канал, отдающий восемь имён с полным весом,
-        # вытесняет точные лексические совпадения (замер 09.12.2026: средний
-        # ранг 3,6 → 4,8 при том же числе попаданий).
-        ranked: list[tuple[int, int, int, str, list]] = []
+        # Слова идут ПО КАЧЕСТВУ УЛИКИ, а не в порядке появления. Ограничение
+        # «два слова» измерено: канал, отдающий восемь имён с полным весом,
+        # вытесняет точные лексические совпадения (средний ранг 3,6 → 4,8 при
+        # том же числе попаданий).
+        # Сортировка по КАЧЕСТВУ УЛИКИ — по редкости слова в корпусе (df), а
+        # не по длине и не по числу совпавших имён файлов. Замер 09.12.2026:
+        # `table` («таблица») и `transposition` давали по одному-двум именам, и
+        # выбор между ними решался случайно; редкость различает их прямо —
+        # слово, которое встречается в десяти файлах, слабее слова из трёх.
+        ranked: list[tuple[int, int, int, str, str]] = []
         for word in unique:
             pattern = f"%{word}%"
             base = ("FROM node WHERE rev_id = ? AND kind NOT IN ('file','external')"
                     " AND path IS NOT NULL AND path <> '' AND lower(name) LIKE ?")
             try:
                 rows = self.graph.execute(
-                    "SELECT node_id, name, path " + base +
-                    " ORDER BY LENGTH(name), name LIMIT 400",
-                    (rev, pattern)).fetchall()
+                    "SELECT path " + base + " LIMIT 400", (rev, pattern)).fetchall()
             except Exception:  # noqa: BLE001 — канал необязателен
                 report["skipped"][word] = "граф недоступен"
                 continue
             if not rows:
                 report["skipped"][word] = "в именах нет"
                 continue
-            # ПЕРВОЕ ПРАВИЛО — ИМЯ ФАЙЛА. `ComLimitPolicy.cs` и
-            # `Transposition.cs` содержат слово в самом названии файла: это
-            # самая сильная улика, какая бывает, и она не зависит от числа
-            # копий файла. Замер 09.12.2026: без этого правила слово `limit`
-            # отвергалось как «общее» (22 файла), хотя ответ назывался им же.
-            by_file = [r for r in rows
-                       if word in str(r["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower()]
-            files = {str(r["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower()
-                     for r in rows}
-            named_files = {str(r["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower()
-                           for r in by_file}
-            # Имя файла — сильная улика только когда таких файлов МАЛО.
-            # `limit` → `ComLimitPolicy.cs`, `transposition` → `Transposition.cs`;
-            # а `report` → десяток файлов, и топ-3 из них вытесняли искомый
-            # `Form1.ReportBody.cs` (замер 09.12.2026: Q01 съехал с 6 на 9
-            # ровно на этих трёх слотах).
-            if by_file and len(named_files) == 1:
-                ranked.append((0, len(named_files), -len(word), word, by_file))
+            # КОПИИ СВОРАЧИВАЮТСЯ К КАНОНУ, АРТЕФАКТЫ ПРОГОНА ВЫБРАСЫВАЮТСЯ.
+            # Замер 09.12.2026: слово `transposition` встречалось в четырёх
+            # именах файлов, и правило «единственный файл» его отвергало, хотя
+            # ответ назывался им же. После свёртки копий и отбрасывания
+            # артефактов остаются ДВА канонических файла: `Transposition.cs` и
+            # `TranspositionTests.cs`, и выбор между ними решает совпадение
+            # основы имени со словом.
+            by_canon: dict[str, str] = {}
+            for row in rows:
+                posix = str(row["path"]).replace("\\", "/")
+                target = canon_of(posix)
+                if pathclass_mod.is_artifact(target):
+                    continue
+                by_canon.setdefault(target, posix)
+            if not by_canon:
+                report["skipped"][word] = "только копии и артефакты прогона"
                 continue
-            # ВТОРОЕ ПРАВИЛО — РЕДКОСТЬ ПО РАЗНЫМ ФАЙЛАМ, и только она.
-            # Совпадение ТОЛЬКО в имени символа (без имени файла) в замер
-            # 09.12.2026 давало мусор: слово `instrument` (перевод «прибор»)
-            # находило три узла в ReportFactory/ReportInput/ReportLayout и,
-            # вставая выше, сдвигало верный `Form1.ReportBody.cs` с шестого
-            # места на девятое. Имена файлов так не обманывают: `limit` —
-            # это `ComLimitPolicy.cs`, `transposition` — `Transposition.cs`.
-            if by_file and len(named_files) == 1:
-                ranked.append((0, len(named_files), -len(word), word, by_file))
-            else:
+            named = [p for p in by_canon if word in p.rsplit("/", 1)[-1].lower()]
+            if not named:
                 report["skipped"][word] = (
-                    f"нет в имени файла ({len(files)} файлов в именах символов)")
-            continue
+                    f"нет в имени файла ({len(by_canon)} канонических файлов в "
+                    f"именах символов)")
+                continue
+            chosen = ""
+            if len(named) == 1:
+                chosen = named[0]
+            else:
+                exact = [p for p in named
+                         if p.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower() == word]
+                if len(exact) == 1:
+                    chosen = exact[0]
+            if not chosen:
+                report["skipped"][word] = (
+                    f"имя файла не единственное: {len(named)} канонических файлов")
+                continue
+            # Ключ: редкость (df) вверх, затем длина слова вниз, затем имя.
+            ranked.append((0, len(by_canon), -len(word), word, chosen))
+
+        # ТОЧНЫЕ ИДЕНТИФИКАТОРЫ СИЛЬНЕЕ ИМЁН ФАЙЛОВ. Словарь говорит прямо:
+        # «версия прошивки» — это `VER_label`. Такое совпадение не требует
+        # угадывания по имени файла и не зависит от редкости слова (замер A/B
+        # 30.11.2026: запрос уходил в документацию).
+        for ident in exact_ids:
+            try:
+                nodes = self.graph.execute(
+                    "SELECT node_id, name, path FROM node WHERE rev_id = ? AND name = ?"
+                    " AND kind NOT IN ('file','external')"
+                    " ORDER BY CASE WHEN path IS NULL OR path = '' THEN 1 ELSE 0 END,"
+                    " LENGTH(path), path LIMIT 12",
+                    (rev, ident)).fetchall()
+                # Канон раньше копии и артефакта: имя `VER_label` есть и в
+                # живом дереве, и в распакованных сборках — брать надо живое.
+                nodes = sorted(nodes, key=lambda r: (
+                    1 if pathclass_mod.is_artifact(str(r["path"] or "")) else 0,
+                    1 if str(r["path"] or "") in notes else 0,
+                    len(str(r["path"] or "")), str(r["path"] or "")))[:2]
+            except Exception:  # noqa: BLE001 — канал необязателен
+                report["skipped"][ident] = "граф недоступен"
+                continue
+            if not nodes:
+                report["skipped"][ident] = "такого имени в графе нет"
+                continue
+            report["ids_found"] = report.get("ids_found", []) + [ident]
+            for row in nodes:
+                node_id = str(row["node_id"] or "")
+                if node_id:
+                    weights[node_id] = max(weights.get(node_id, 0.0), 2.0)
 
         ranked.sort(key=lambda item: (item[0], item[1], item[2]))
-        for place, (_tier, _count, _neg, word, rows) in enumerate(ranked):
+        for place, (_tier, _df, _neg, word, chosen) in enumerate(ranked):
             if place >= _NAME_MAX_WORDS:
                 report["skipped"][word] = "уже есть более точное слово"
                 continue
-            if place == 0:
-                weight = 2.0 if _count == 1 else (1.5 if _count == 2 else 1.0)
-            else:
-                weight = 0.5
+            weight = 2.0 if place == 0 else 0.5
             take = 2 if place == 0 else 1
-            rows = sorted(rows, key=lambda r: (len(str(r["name"] or "")), str(r["name"])))
-            for row in rows[:take]:
+            try:
+                nodes = self.graph.execute(
+                    "SELECT node_id, name FROM node WHERE rev_id = ? AND path = ?"
+                    " AND kind NOT IN ('file','external')"
+                    " ORDER BY LENGTH(name), name LIMIT ?",
+                    (rev, chosen, take)).fetchall()
+            except Exception:  # noqa: BLE001
+                report["skipped"][word] = "граф недоступен"
+                continue
+            for row in nodes:
                 node_id = str(row["node_id"] or "")
                 if node_id:
                     weights[node_id] = max(weights.get(node_id, 0.0), weight)
@@ -5270,9 +5326,16 @@ class Facade:
             terms_weight = float(override)
         name_hits: list = []
         name_report: dict = {}
+        # Точные идентификаторы из словаря («версия прошивки» → VER_label)
+        # идут в канал имён отдельным входом: это имя, а не слово.
+        id_hints: list[str] = []
+        for term in terms_hits:
+            for ident in (term.get("ids") or []):
+                if ident not in id_hints:
+                    id_hints.append(str(ident))
         try:
             name_hits, name_report = self._name_channel(
-                rev, [*glossary_words, *_latin_words(query)])
+                rev, [*glossary_words, *_latin_words(query)], id_hints)
         except Exception as exc:  # noqa: BLE001 — канал имён не роняет поиск
             env.limits.append(f"канал имён не применён: {type(exc).__name__}")
         hits = self.lexvec.search_hybrid(

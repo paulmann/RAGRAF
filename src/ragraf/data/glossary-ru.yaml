@@ -154,7 +154,7 @@ terms:
   - {ru: ["устройство", "прибор"], en: ["device", "instrument"]}
   - {ru: ["драйвер"], en: ["driver"]}
   - {ru: ["порт устройства", "com-порт"], en: ["serial", "com", "port"]}
-  - {ru: ["прошивка"], en: ["firmware", "fw"]}
+  - {ru: ["прошивка"], en: ["firmware", "fw"], ids: ["VER_label"]}
   - {ru: ["команда"], en: ["command", "cmd"]}
   - {ru: ["кадр", "пакет"], en: ["frame", "packet", "package"]}
   - {ru: ["байт"], en: ["byte", "bytes"]}
