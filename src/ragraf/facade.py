@@ -5020,6 +5020,12 @@ class Facade:
             env.extra["suggest"] = ["repo_map", "symbol", "live_read"]
         env.extra["vector_used"] = bool(vector)
         env.extra["vector_available"] = self.lexvec.vec_ok
+        # Поправка по роли документа — часть ответа, а не тайна ранжирования.
+        # Замер 09.12.2026: без неё на вопрос «где в коде» выдача целиком
+        # состояла из планов и отчётов (4 из 10 попаданий), с ней — 7 из 10.
+        priors = getattr(self.lexvec, "last_role_prior", None)
+        if priors:
+            env.extra["doc_role_prior"] = priors
         # W4(a): когда семантика выключена, это НАЗЫВАЕТСЯ. Тишина здесь
         # означала, что агент считает выдачу смысловой, хотя она только
         # лексическая: замер 30.11.2026 — `vectors_indexed=0` при живой
@@ -11250,3 +11256,233 @@ class Facade:
         self.graph.close()
         self.lexvec.close()
         self.control.close()
+
+    #: Виды связей, которые показывает карточка сущности.
+    _CARD_KINDS = ("calls", "calls_heuristic", "instantiates", "extends",
+                   "implements", "overrides", "references")
+
+    def op_entity_card(self, name: str, limit: int = 20) -> dict:
+        """Карточка сущности: кто она, кто над ней, кто под ней, кто её использует.
+
+        ЗАЧЕМ. Ответ на вопрос «что это и с чем связано» сейчас собирается
+        ШЕСТЬЮ вызовами (`symbol`, `callers`, `callees`, `references`,
+        `impact`, чтение файла), и каждый возвращает свою половину картины:
+        `symbol` не говорит, кто вызывает, `callers` — какое это поле, а
+        `references` смешивает вызовы с обращениями к данным. Замер
+        30.11.2026 (`_ab/COMPARE.md`): агент платил за это 4 641 токен и всё
+        равно шёл читать файл.
+
+        ЧТО ВОЗВРАЩАЕТСЯ
+          * `identity` — вид, имя, полное имя, файл:строка, модификаторы,
+            возвращаемый тип, параметры, описание, сводка потока управления;
+          * `above` — тип-владелец, базы и интерфейсы, переопределяемые члены;
+          * `below` — члены типа (для типа), наследники, переопределения;
+          * `uses` — исходящие вызовы, создание объектов, обращения к полям с
+            видом доступа (`read`/`write`), использованные типы;
+          * `used_by` — входящие вызовы и обращения;
+          * `counts` — числа по каждой части и доля доказанных связей.
+
+        ЧЕСТНОСТЬ. Каждая связь несёт `provenance` и `confidence`; если связь
+        получена по имени, а не по типу, это сказано в `note`. Карточка НЕ
+        склеивает доказанное с выведенным: у них разные поля.
+
+        НЕОДНОЗНАЧНОСТЬ. Если имя определено в нескольких файлах, ответ
+        называет их списком `candidates` и работает по первому (канон выше
+        копии). Молчаливый выбор одного из десяти — дефект: замер 14.10.2026
+        на `cross_check` дал «связей 0» именно так.
+        """
+        env = self.make_env("entity_card")
+        rev = self.current_rev()
+        if not rev:
+            return self._no_index(env)
+        raw = (name or "").strip()
+        if not raw:
+            env.found = False
+            env.error = "не задано имя сущности"
+            return env.to_dict()
+
+        rows = self._symbol_rows(rev, raw, None, max(int(limit), 10))
+        # `Пространство.Тип.Член` и `Тип.Член`: fqn в графе имеет вид
+        # `путь:Имя`, поэтому полное имя ищется по свойствам узла.
+        if not rows and "." in raw:
+            member = raw.rsplit(".", 1)[-1]
+            cand = self._symbol_rows(rev, member, None, max(int(limit), 10))
+            owner_hint = raw.rsplit(".", 1)[0].rsplit(".", 1)[-1]
+            narrowed = []
+            for row in cand:
+                props = row.get("props")
+                try:
+                    props = util.loads(props) if isinstance(props, str) else (props or {})
+                except Exception:  # noqa: BLE001 — битые свойства не повод падать
+                    props = {}
+                qname = str(props.get("qname") or "")
+                if qname.endswith(f".{member}") and owner_hint in qname:
+                    narrowed.append(row)
+            rows = narrowed or cand
+        if not rows:
+            env.found = False
+            env.result = {"name": raw, "candidates": []}
+            env.extra["suggest"] = ["symbol", "search"]
+            return env.to_dict()
+
+        seen: set[tuple[str, int]] = set()
+        candidates = []
+        for row in rows:
+            key = (str(row.get("path") or ""), int(row.get("start_line") or 0))
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append({
+                "kind": row.get("kind"), "name": row.get("name"),
+                "path": row.get("path"), "start_line": row.get("start_line"),
+            })
+        target = rows[0]
+        node_id = str(target.get("node_id"))
+        props = target.get("props")
+        try:
+            props = util.loads(props) if isinstance(props, str) else (props or {})
+        except Exception:  # noqa: BLE001
+            props = {}
+
+        identity = {
+            "kind": target.get("kind"),
+            "name": target.get("name"),
+            "qname": props.get("qname") or target.get("fqn"),
+            "path": target.get("path"),
+            "start_line": target.get("start_line"),
+            "end_line": target.get("end_line"),
+            "signature": target.get("signature"),
+            "modifiers": props.get("modifiers") or [],
+            "ret": props.get("ret"),
+            "params": props.get("params") or [],
+            "doc": props.get("doc"),
+            "cf": props.get("cf"),
+            "throws": props.get("throws") or [],
+        }
+
+        def _edge_rows(direction: str, kinds: tuple[str, ...]) -> list:
+            marks = ",".join("?" for _ in kinds)
+            if direction == "out":
+                sql = ("SELECT e.kind AS kind, e.provenance AS provenance,"
+                       " e.confidence AS confidence, e.evidence_path AS evidence_path,"
+                       " e.evidence_line AS evidence_line, e.props AS props,"
+                       " n.kind AS nkind, n.name AS nname, n.fqn AS nfqn,"
+                       " n.path AS npath, n.start_line AS nline"
+                       " FROM edge e LEFT JOIN node n"
+                       " ON n.rev_id = e.rev_id AND n.node_id = e.dst"
+                       " WHERE e.rev_id = ? AND e.src = ?"
+                       f" AND e.kind IN ({marks})")
+            else:
+                sql = ("SELECT e.kind AS kind, e.provenance AS provenance,"
+                       " e.confidence AS confidence, e.evidence_path AS evidence_path,"
+                       " e.evidence_line AS evidence_line, e.props AS props,"
+                       " n.kind AS nkind, n.name AS nname, n.fqn AS nfqn,"
+                       " n.path AS npath, n.start_line AS nline"
+                       " FROM edge e LEFT JOIN node n"
+                       " ON n.rev_id = e.rev_id AND n.node_id = e.src"
+                       " WHERE e.rev_id = ? AND e.dst = ?"
+                       f" AND e.kind IN ({marks})")
+            return self.graph.execute(sql, (rev, node_id, *kinds)).fetchall()
+
+        def _brief(row: dict) -> dict:
+            try:
+                ep = util.loads(row["props"]) if row["props"] else {}
+            except Exception:  # noqa: BLE001
+                ep = {}
+            item = {
+                "kind": row["kind"], "name": row["nname"],
+                "node_kind": row["nkind"], "path": row["npath"],
+                "line": row["nline"],
+                "provenance": row["provenance"],
+                "confidence": round(float(row["confidence"] or 0), 2),
+                "at": (f"{row['evidence_path']}:{row['evidence_line']}"
+                       if row["evidence_path"] else ""),
+            }
+            for field in ("access", "via", "callee", "slot", "type"):
+                if ep.get(field):
+                    item[field] = ep[field]
+            return item
+
+        out_rows = [_brief(r) for r in _edge_rows("out", self._CARD_KINDS)]
+        in_rows = [_brief(r) for r in _edge_rows("in", self._CARD_KINDS)]
+
+        above = {
+            "owner": props.get("owner"),
+            "bases": [r for r in out_rows if r["kind"] in ("extends", "implements")],
+            "overrides": [r for r in out_rows if r["kind"] == "overrides"],
+        }
+        below = {
+            "members": [r for r in out_rows
+                        if r["kind"] == "contains"],
+            "derived": [r for r in in_rows if r["kind"] in ("extends", "implements")],
+            "overridden_by": [r for r in in_rows if r["kind"] == "overrides"],
+        }
+        # Содержимое типа берётся отдельным запросом: `contains` не входит в
+        # список видов карточки (он про структуру, а не про связи), но без
+        # него на вопрос «кто под ней» ответа нет.
+        if str(target.get("kind")) in ("class", "interface", "struct", "enum"):
+            members = self.graph.execute(
+                "SELECT n.kind AS nkind, n.name AS nname, n.path AS npath,"
+                " n.start_line AS nline FROM edge e JOIN node n"
+                " ON n.rev_id = e.rev_id AND n.node_id = e.dst"
+                " WHERE e.rev_id = ? AND e.src = ? AND e.kind = 'contains'"
+                " ORDER BY n.start_line LIMIT ?",
+                (rev, node_id, int(limit)),
+            ).fetchall()
+            below["members"] = [
+                {"kind": "contains", "name": r["nname"], "node_kind": r["nkind"],
+                 "path": r["npath"], "line": r["nline"]}
+                for r in members
+            ]
+        uses = {
+            "calls": [r for r in out_rows if r["kind"] in ("calls", "calls_heuristic")],
+            "instantiates": [r for r in out_rows if r["kind"] == "instantiates"],
+            "fields": [r for r in out_rows
+                       if r["kind"] == "references" and r.get("access")],
+            "types": [r for r in out_rows
+                      if r["kind"] == "references" and r.get("via") == "type"],
+        }
+        used_by = {
+            "callers": [r for r in in_rows if r["kind"] in ("calls", "calls_heuristic")],
+            "instantiated_by": [r for r in in_rows if r["kind"] == "instantiates"],
+            "fields": [r for r in in_rows
+                       if r["kind"] == "references" and r.get("access")],
+            "references": [r for r in in_rows
+                           if r["kind"] == "references" and not r.get("access")],
+        }
+        all_edges = out_rows + in_rows
+        stated = sum(1 for r in all_edges if r.get("provenance") == "stated")
+        derived = len(all_edges) - stated
+        result = {
+            "name": raw,
+            "identity": identity,
+            "above": above,
+            "below": below,
+            "uses": uses,
+            "used_by": used_by,
+            "counts": {
+                "out": len(out_rows), "in": len(in_rows),
+                "calls": len(uses["calls"]), "callers": len(used_by["callers"]),
+                "members": len(below["members"]),
+                "fields_read": sum(1 for r in uses["fields"]
+                                   if r.get("access") == "read"),
+                "fields_written": sum(1 for r in uses["fields"]
+                                      if r.get("access") == "write"),
+                "stated": stated, "derived": derived,
+            },
+            "candidates": candidates if len(candidates) > 1 else [],
+        }
+        notes: list[str] = []
+        if len(candidates) > 1:
+            notes.append(
+                f"имя «{raw}» определено в {len(candidates)} местах — карточка "
+                f"построена по первому ({target.get('path')}:{target.get('start_line')}); "
+                f"уточните полным именем или путём")
+        if derived and not stated:
+            notes.append("все связи — вывод по имени, не доказательство (CPG нет)")
+        result["note"] = notes
+        env.result = result
+        env.found = True
+        env.extra["counts"] = result["counts"]
+        self.attach_stale(env, [str(identity.get("path") or "")])
+        return env.to_dict()

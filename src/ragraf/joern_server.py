@@ -46,7 +46,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import util
+from . import proc_lifecycle, util
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -150,11 +150,20 @@ class JoernServer:
     # `java.io.tmpdir`, и кириллица в пути даёт `Can't find dependent libraries`.
     tmp_dir: pathlib.Path | None = None
     java_home: pathlib.Path | None = None
-    heap: str = "8g"
+    #: `heap=""` — взять из свободной памяти (`proc_lifecycle.default_heap_gb`).
+    #:
+    #: Прежнее значение по умолчанию было ``8g``. На машине с 61,6 ГБ ОЗУ это
+    #: заявка ПОЧТИ НА ВОСЬМУЮ ЧАСТЬ памяти на КАЖДУЮ JVM; при 38 сиротах
+    #: (замер 09.12.2026) заявка в разы превысила объём машины и довела её
+    #: до исчерпания commit charge, падения WMI и разрушения её репозитория.
+    heap: str = ""
     preferred_port: int = 9500
     status: ServerStatus = field(default_factory=ServerStatus)
     _proc: subprocess.Popen | None = None
     _port: int = 0
+    _run_tmp: pathlib.Path | None = None
+    _pid_file: pathlib.Path | None = None
+    _gate: "proc_lifecycle.JvmGate | None" = None
 
     def _env(self) -> dict[str, str]:
         """Окружение для запуска: JAVA_HOME обязателен для скрипта Joern."""
@@ -165,14 +174,21 @@ class JoernServer:
         # Тот же личный временный каталог, что у построения CPG (см.
         # `cpg.joern_tmp`): zstd-jni распаковывает нативную библиотеку при
         # старте КАЖДОЙ JVM, и общий `%TEMP%` уже отказывал в записи.
-        tmpdir = self.tmp_dir or (self.workdir / "tmp")
+        tmpdir = self._run_tmp or self.tmp_dir or (self.workdir / "tmp")
         tmpdir.mkdir(parents=True, exist_ok=True)
         # Короткое имя 8.3: тот же временный каталог, но в форме, которую JVM
         # прочитает. Без этого кириллица в пути даёт
         # `WARNING: java.io.tmpdir directory does not exist` — JVM уходит во
         # временный каталог системы, а тот на этой машине уже отказывал в записи
         # (zstd-jni). См. `util.ascii_path`.
-        flag = f"-Djava.io.tmpdir={util.ascii_path(tmpdir)}"
+        ascii_tmp = util.ascii_path(tmpdir)
+        # Три флага, а не один: JNA и zstd-jni распаковывают нативные
+        # библиотеки в СВОИ подкаталоги с ФИКСИРОВАННЫМ именем (`jna-108507`).
+        # Общий каталог на все JVM — причина `WinError 5 Access is denied`:
+        # одна JVM теребит DLL, которую держит другая, и зависает.
+        flag = (f"-Djava.io.tmpdir={ascii_tmp} "
+                f"-Djna.tmpdir={ascii_tmp} "
+                f"-Dzstd.native.tmpdir={ascii_tmp}")
         existing = env.get("JAVA_TOOL_OPTIONS", "").strip()
         env["JAVA_TOOL_OPTIONS"] = f"{existing} {flag}".strip()
         return env
@@ -186,6 +202,25 @@ class JoernServer:
 
         port = _pick_port(self.preferred_port)
         self._port = port
+        # Сторож на старте (5.3 диагностики): добить брошенные JVM этого корпуса
+        # и снять брошенный pid-файл. Без этого новый прогон поднимает ЕЩЁ одну
+        # JVM рядом с теми, что уже висят.
+        self._reap_orphans()
+        # Ограничение одновременных JVM (5.5): файловая блокировка на машину.
+        gate_path = (self.workdir / "tmp" / "jvm-limit.lock")
+        self._gate = proc_lifecycle.JvmGate(gate_path, limit=1,
+                                            timeout=float(STARTUP_TIMEOUT_SEC))
+        if not self._gate.acquire():
+            self._gate = None
+            raise JoernServerUnavailable(
+                "не дождались свободного слота JVM (jvm-limit.lock): "
+                "другая индексация уже держит сервер")
+        # Уникальный временный каталог на КАЖДЫЙ запуск (5.4): `jna-…` разных
+        # JVM больше не пересекаются, и `prune` не борется с живой JVM.
+        base_tmp = self.tmp_dir or (self.workdir / "tmp")
+        self._run_tmp = base_tmp / f"run-{os.getpid()}-{int(time.time())}"
+        self._run_tmp.mkdir(parents=True, exist_ok=True)
+        heap = self.heap or f"{proc_lifecycle.default_heap_gb()}g"
         # Форма запуска общая с `cpg.py` (`util.cmd_command`): сервер — тот же
         # `.bat`, и разбор командной строки у него тот же. Замерено 24.10.2026:
         # `&` без пробела разрывал команду, `%` раскрывался в значение
@@ -193,23 +228,36 @@ class JoernServer:
         try:
             command = util.cmd_command([
                 str(self.joern_script),
-                f"-J-Xmx{self.heap}",
+                f"-J-Xmx{heap}",
                 "--server",
                 "--server-host", "127.0.0.1",
                 "--server-port", str(port),
             ])
         except util.CmdArgumentError as exc:
+            self._release_gate()
             raise JoernServerUnavailable(str(exc)) from exc
         started = time.perf_counter()
         try:
-            self._proc = subprocess.Popen(
+            # `popen_in_job`, а не `Popen`: на Windows процесс попадает в задание
+            # с KILL_ON_JOB_CLOSE, и JVM умирает вместе с нами при любом
+            # сценарии — исключении, таймауте, `kill -9`, OOM (5.1 диагностики).
+            self._proc = proc_lifecycle.popen_in_job(
                 command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 env=self._env(), cwd=str(self.workdir),
             )
         except Exception as exc:
+            self._release_gate()
             raise JoernServerUnavailable(
                 f"не удалось запустить сервер: {type(exc).__name__}: {exc}"
             ) from exc
+        # Маркер владельца: следующий прогон по нему отличит «наш живой
+        # сервер» от «брошенный сирота».
+        try:
+            self._pid_file = self.workdir / "tmp" / "server.pid"
+            self._pid_file.parent.mkdir(parents=True, exist_ok=True)
+            self._pid_file.write_text(f"{int(self._proc.pid or 0)}\n", encoding="ascii")
+        except Exception:  # noqa: BLE001 — маркер необязателен
+            self._pid_file = None
 
         # Ожидание готовности: сервер обязан ответить на HTTP-запрос.
         deadline = time.time() + STARTUP_TIMEOUT_SEC
@@ -284,98 +332,110 @@ class JoernServer:
         return str(result.get("stdout") or "")
 
     def stop(self) -> None:
-        """Остановить сервер ВМЕСТЕ с дочерним JVM.
+        """Остановить сервер ВМЕСТЕ с деревом процессов и ПРОВЕРИТЬ результат.
 
         Почему нельзя просто terminate: сервер запускается через cmd.exe,
         и завершение cmd НЕ убивает дочернюю JVM. Замерено: после остановки
         оставался java-процесс на 375 МБ, который продолжал держать порт.
         Это утечка: несколько индексаций — несколько висящих JVM.
 
-        Поэтому дерево процессов убивается целиком: `taskkill /T` завершает и
-        обёртку cmd.exe, и JVM одной командой, а список потомков по системе —
-        запасной путь, если дерево уже распалось.
+        С 09.12.2026 уборка не полагается на WMI (`Get-CimInstance`): на этой
+        машине он сломан самой утечкой, и именно из-за этого сироты копились.
+        Дерево берётся из Toolhelp32 (`proc_lifecycle.kill_tree`), а результат
+        ПРОВЕРЯЕТСЯ: пережившие процессы попадают в `status.reason`, а не теряются.
         """
         proc = self._proc
+        self._release_gate()
         if proc is None:
+            self._clear_pid_file()
             return
         pid = int(proc.pid or 0)
-        # taskkill /T ДО ожидания: он работает, пока cmd.exe жив и держит связь
-        # с JVM. Замер 16.10.2026: три JVM-сироты держали порты 9500–9502.
-        if pid:
-            try:
-                subprocess.run(
-                    ["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True, text=True, timeout=60,
-                )
-            except Exception:
-                pass
+        # Уборка идёт ДВУМЯ путями, потому что каждого по отдельности мало:
+        #   * `kill_tree` — по дереву, пока `cmd.exe`-обёртка ещё жива;
+        #   * `TerminateJobObject` — по ЧЛЕНСТВУ в задании, когда дерево уже
+        #     распалось (замер 09.12.2026: две JVM пережили именно так).
+        report = proc_lifecycle.kill_tree(pid)
+        job = getattr(proc, "_ragraf_job", None)
+        if job is not None:
+            job.terminate()
+            job.close()
         try:
             if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-        except Exception:
+                proc.wait(timeout=10)
+        except Exception:  # noqa: BLE001 — ожидание не обязано удаться
             pass
-
-        # Убиваются потомки: именно они держат порт и память.
-        self._kill_descendants(pid)
         self._proc = None
         self.status.running = False
-        self.status.reason = "сервер остановлен"
+        if report.get("survivors"):
+            self.status.reason = (
+                "сервер остановлен, но выжили процессы: "
+                + ", ".join(str(p) for p in report["survivors"])
+                + (f" (причина: {report['error']})" if report.get("error") else ""))
+        elif report.get("error"):
+            self.status.reason = f"сервер остановлен; уборка дерева: {report['error']}"
+        else:
+            self.status.reason = (
+                f"сервер остановлен ({report.get('method')}), "
+                f"процессов убрано: {report.get('killed', 0)}")
+        self._clear_pid_file()
+
+    def _clear_pid_file(self) -> None:
+        if self._pid_file is not None:
+            try:
+                self._pid_file.unlink(missing_ok=True)
+            except Exception:  # noqa: BLE001
+                pass
+            self._pid_file = None
+
+    def _release_gate(self) -> None:
+        if self._gate is not None:
+            self._gate.release()
+            self._gate = None
+
+    def _reap_orphans(self) -> None:
+        """Добить брошенные JVM ЭТОГО корпуса и снять брошенный pid-файл.
+
+        Признак «наш» — путь процесса внутри `workdir` (там же лежит `.tools/jdk`
+        этого проекта) ИЛИ pid из брошенного `server.pid`, который уже мёртв.
+        Чужие JVM не трогаются: правило «убивать всё, что похоже на java»
+        на общей машине недопустимо.
+
+        Отчёт попадает в `status.reused_across_runs`, чтобы число убранного было
+        видно в ответе, а не только в логе.
+        """
+        removed = 0
+        try:
+            marker = str(self.workdir)
+            for pid, path in proc_lifecycle.process_paths(marker):
+                if not path:
+                    continue
+                report = proc_lifecycle.kill_tree(pid)
+                removed += 1 if not report.get("survivors") else 0
+        except Exception:  # noqa: BLE001 — уборка не имеет права ронять запуск
+            pass
+        self.status.reused_across_runs = removed
 
     def _kill_descendants(self, parent_pid: int) -> None:
-        """Завершить дочерние процессы запущенного сервера.
+        """Завершить дочерние процессы — через Toolhelp32, без WMI и PowerShell.
 
-        Используется WMIC через PowerShell: он показывает дерево процессов
-        без дополнительных библиотек. Если команда недоступна, попытка просто
-        не выполняется — это лучше, чем упасть при остановке.
+        Прежняя редакция перечисляла дерево через `powershell.exe` +
+        `Get-CimInstance Win32_Process` и при пустом ответе МОЛЧА выходила.
+        На этой машине WMI разрушен (`OBJECTS.DATA` — 0 байт), поэтому «пустой
+        ответ» стал штатным, и уборка не работала ровно тогда, когда была нужна.
+        Теперь отказ уборки попадает в `status.reason`.
         """
         if not parent_pid:
             return
-        try:
-            listing = subprocess.run(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                 "Get-CimInstance Win32_Process | "
-                 "Select-Object ProcessId,ParentProcessId,CommandLine | "
-                 "ConvertTo-Json -Compress"],
-                capture_output=True, text=True, timeout=60,
-            )
-            text = (listing.stdout or "").strip()
-            if not text:
-                return
-            data = json.loads(text)
-            if isinstance(data, dict):
-                data = [data]
-        except Exception:
-            return
-
-        # Ищутся потомки рекурсивно: server -> cmd -> java.
-        children: dict[int, list[int]] = {}
-        for item in data:
-            try:
-                child = int(item.get("ProcessId") or 0)
-                parent = int(item.get("ParentProcessId") or 0)
-            except (TypeError, ValueError):
-                continue
-            children.setdefault(parent, []).append(child)
-
-        def collect(pid: int, out: list[int]) -> None:
-            for child in children.get(pid, []):
-                out.append(child)
-                collect(child, out)
-
-        targets: list[int] = []
-        collect(parent_pid, targets)
-        for pid in targets:
-            try:
-                proc = subprocess.run(
-                    ["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True, text=True, timeout=30,
-                )
-            except Exception:
-                continue
+        survivors: list[int] = []
+        # `kill_tree`, а не `taskkill` построчно: на этой машине `taskkill`
+        # отвечает `ERROR: Out of memory`, а `TerminateProcess` работает.
+        report = proc_lifecycle.kill_tree(parent_pid)
+        survivors = list(report.get("survivors") or [])
+        if survivors:
+            self.status.reason += (
+                f"; не удалось убить потомков pid={parent_pid}: "
+                + ", ".join(str(p) for p in survivors)
+                + (f" ({report['error']})" if report.get("error") else ""))
 
     def __enter__(self) -> "JoernServer":
         self.start()

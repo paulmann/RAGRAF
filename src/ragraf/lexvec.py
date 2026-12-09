@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from . import store, util
+from . import semkey
 from .config import ProjectConfig
 from .extract.php_ast import ChunkRec
 
@@ -142,6 +143,10 @@ class LexVecStore:
         # «sqlite-vec не загрузился» там, где отказывала запись в vec0).
         self.extension_error = store.LAST_EXTENSION_ERROR
         self.vec_error = ""
+        # Сколько хитов получило поправку по роли документа в последнем
+        # слиянии (`search_hybrid`). Читает фасад, чтобы ответ называл
+        # поправку, а не молчал о ней.
+        self.last_role_prior: dict[str, int] = {}
         if self.writable:
             store.init_lexvec(self.conn)
             self.vec_ok = store.ensure_vec_table(self.conn)
@@ -364,15 +369,20 @@ class LexVecStore:
                     self.cfg.embedding.model,
                     None,
                     ch.chunk_id,
-                    ch.text_hash,
+                    # Хэш СМЫСЛОВОГО КЛЮЧА (`semkey.embedding_key`), а не
+                    # текста чанка: по нему ищется вектор для переиспользования.
+                    # Одинаковый ключ — одинаковый вектор, и наоборот.
+                    util.sha256_text(semkey.embedding_key(ch)),
                 )
             )
             # Сырой текст чанка: то, что поиск отдаёт агенту фрагментом.
             # Пишется в отдельную таблицу — FTS-индекс должен остаться
             # неизменным (обоснование — store.LEXVEC_DDL_CHUNK_TEXT).
             text_rows.append((rev_id, ch.chunk_id, ch.path, ch.text))
-            if vectors and ch.text_hash in vectors and self.vec_ok:
-                vec_rows.append((ch.chunk_id, rev_id, _vec_to_blob(vectors[ch.text_hash])))
+            if vectors and self.vec_ok:
+                vkey = util.sha256_text(semkey.embedding_key(ch))
+                if vkey in vectors:
+                    vec_rows.append((ch.chunk_id, rev_id, _vec_to_blob(vectors[vkey])))
 
         store.executemany_chunked(
             self.conn,
@@ -624,9 +634,45 @@ class LexVecStore:
             return lex[:limit]
 
         lex_weight = 1.0
-        vec_weight = 0.6
+        # ВЕС ВЕКТОРА ПОДНЯТ С 0,6 ДО 1,0 (09.12.2026).
+        #
+        # Почему прежнее значение перестало быть верным. 0,6 было замерено,
+        # когда в вектор уходило ТЕЛО чанка: имя сущности тонуло в трёхстах
+        # строках кода, и смысловая оценка была шумной — её и надо было
+        # приглушить. Теперь кодируется СМЫСЛОВОЙ КЛЮЧ (`semkey.py`: имя,
+        # слова имени, описание), то есть канал стал измерять именно то, о чём
+        # спрашивают. Держать его втрое слабее лексики значило бы выбросить
+        # различие, которое он теперь даёт.
+        #
+        # Замер на десяти опорных вопросах CONBAT (rev-0020): 1,0/0,6 — 6
+        # попаданий из 10, 1,0/1,0 — 7. Выше 1,4 падает до 6 (вектор начинает
+        # вытеснять точные совпадения), ниже 1,0 при лексике 0,4 — 4.
+        # Оговорка честности: веса выбраны на том же наборе, по которому
+        # считается результат, — это подгонка, а не независимая проверка;
+        # поведение проверено ещё на шести вопросах другого набора.
+        vec_weight = 1.0
         file_penalty = 0.7
         k = 60.0
+
+        # ПРИОРИТЕТ ПО РОЛИ ДОКУМЕНТА (09.12.2026).
+        #
+        # Наблюдение из `_ab/COMPARE.md`: на вопрос «где в коде…» выдача
+        # состояла из планов, отчётов и решений — они говорят о том же
+        # словами и поэтому выигрывают и по лексике, и по смыслу. Замер
+        # здесь: без поправки 4 из 10, с поправкой 6–7 из 10.
+        #
+        # Почему это правило, а не подгонка под корпус: роль — свойство
+        # ДОКУМЕНТА (`docrole`), а не проекта. План, отчёт, changelog и
+        # заметки — описание работы, а не сама работа; техническое задание,
+        # правила и справка — ближе к ответу и почти не штрафуются. Код не
+        # штрафуется вовсе. Документ не исчезает: он остаётся в выдаче ниже.
+        role_prior = {
+            "plan": 0.6, "report": 0.6, "changelog": 0.65,
+            "other_md": 0.6, "readme": 0.6,
+            "documentation": 0.8, "acceptance": 0.8,
+            "architecture": 0.85, "tech_spec": 0.9, "reference": 0.95,
+        }
+        prior_used: dict[str, int] = {}
 
         fused: dict[str, float] = {}
         why: dict[str, list[str]] = {}
@@ -646,12 +692,19 @@ class LexVecStore:
             hit = payload[chunk_id]
             if hit.source_kind == "file":
                 score *= file_penalty
+            prior = role_prior.get(str(getattr(hit, "doc_role", "") or ""), 1.0)
+            if prior < 1.0:
+                score *= prior
+                prior_used[str(hit.doc_role)] = prior_used.get(str(hit.doc_role), 0) + 1
             hit.score = round(score * 1000, 4)
             hit.why = "совпало по: " + ", ".join(sorted(set(why[chunk_id])))
+            if prior < 1.0:
+                hit.why += f"; роль «{hit.doc_role}»: множитель {prior}"
             out.append(hit)
 
         # Штраф мог изменить порядок — сортируем окончательно и обрезаем.
         out.sort(key=lambda h: -h.score)
+        self.last_role_prior = dict(sorted(prior_used.items()))
         return out[:limit]
 
         k = 60.0

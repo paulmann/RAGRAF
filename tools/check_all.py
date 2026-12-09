@@ -560,6 +560,22 @@ def run_one(name: str, timeout: int) -> dict:
     match = re.search(r"пройдено[:\s]+(\d+)[^\n]*?провалено[:\s]+(\d+)", out)
     passed = int(match.group(1)) if match else 0
     failed = int(match.group(2)) if match else 0
+    if match is None:
+        # Вторая законная форма итога: «проверок: 30, успешно: 30, провалов: 0».
+        # Её печатают наборы ранних этапов (bench-harness, communities,
+        # ci_health_sha). Раньше такая строка считалась «набор молчит»: тест
+        # ПРОШЁЛ, а в сводке стояло «0 пройдено, 0 провалено». Форм две, обе
+        # названы в контракте раннера.
+        alt = re.search(r"проверок[:\s]+(\d+)[^\n]*?успешно[:\s]+(\d+)"
+                        r"[^\n]*?провалов[:\s]+(\d+)", out)
+        if alt:
+            total = int(alt.group(1))
+            good = int(alt.group(2))
+            bad = int(alt.group(3))
+            passed, failed = good, bad
+            if total != good + bad:
+                # Счёт не сходится — это находка набора, а не наша арифметика.
+                failed = max(failed, total - good)
     # Контракт набора с раннером: код 0 И РАЗБИРАЕМЫЙ ИТОГ. Набор, который вышел
     # с кодом 0, но не назвал ни одной проверки, ничего не проверил для сводки:
     # раньше он печатался как «ok  0 пройдено, 0 провалено», и это читалось как

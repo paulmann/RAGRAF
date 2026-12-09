@@ -162,8 +162,6 @@ PAIRS = (
     dict(doc="AGENTS.md", anchor="у сервера есть MCP-ресурсы", path="src/ragraf/mcp_server.py",
          marker='CORPUS_MAP_URI = "ragraf://corpus/{name}/map"'),
     dict(doc="AGENTS.md", anchor="Внешний процесс есть только у слоя CPG", path="src/ragraf/cpg.py",
-         marker="def find_java"),
-    dict(doc="AGENTS.md", anchor="Внешний процесс есть только у слоя CPG", path="src/ragraf/cpg.py",
          marker="capability=degraded"),
     dict(doc="AGENTS.md", anchor="попадает (`src/ragraf/edition.py", path="src/ragraf/edition.py",
          marker="features_available.append"),
@@ -268,8 +266,9 @@ PAIRS = (
     dict(doc="docs/AGENTS-context.md", anchor="отсутствие внешнего слоя даёт", path="src/ragraf/cpg.py",
          marker="capability=degraded"),
     # Ловушки AGENTS-TRAPS.md: объект назван в самом утверждении.
-    dict(doc="AGENTS-TRAPS.md", anchor="запускает `powershell.exe`", path="src/ragraf/joern_server.py",
-         marker='"powershell.exe"'),
+    # 09.12.2026: пара про `powershell.exe` удалена — код уборки переведён на
+    # Toolhelp32, и такого утверждения в документе больше нет (проверка честно
+    # сообщала «stale_pair»).
     dict(doc="AGENTS-TRAPS.md", anchor="отсутствующий пакет и уходит на CPU", path="src/ragraf/compute.py",
          marker="GpuUnavailable"),
     dict(doc="AGENTS-TRAPS.md", anchor="_ensure_fresh` — `src/ragraf/facade.py", path="src/ragraf/facade.py",
@@ -385,6 +384,11 @@ ILLUSTRATIVE = (
     # добавления новых флагов номер сдвинулся, а утверждение осталось историческим.
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:3041",
          reason="историческая запись о конфликте argparse: адрес на момент прогона"),
+    # 09.12.2026: ловушка про `powershell.exe` стала историей — код уборки
+    # переведён на Toolhelp32. Ссылка показывает, ГДЕ теперь живёт механизм, а не
+    # утверждает конкретную строку утверждения.
+    dict(doc="AGENTS-TRAPS.md", ref="src/ragraf/proc_lifecycle.py:266",
+         reason="указатель на новый механизм уборки (Toolhelp32) в записи об истории дефекта"),
 )
 
 
@@ -451,7 +455,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:269", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:1392", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:988-989", key="F"),
-    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2446", key="F"),
+    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2504", key="F"),
     # docs/03_implementation/HARNESS_INTEGRATION.md
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:1200-1201", key="F"),
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:140-147", key="F"),
@@ -467,7 +471,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/03_implementation/RELEASE-SOURCES.md", ref="community/CONTRIBUTING.md:73", key="C"),
     dict(doc="docs/03_implementation/RELEASE-SOURCES.md", ref="tools/check_licensing.py:106", key="F"),
     # docs/skills/ragraf-core/SKILL.md
-    dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/cli.py:2446", key="F"),
+    dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/cli.py:2504", key="F"),
     dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/cli.py:444-447", key="F"),
     dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/ensure.py:540-545", key="F"),
     dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/util.py:162-175", key="F"),
@@ -1481,7 +1485,7 @@ PAIRS = PAIRS + (
 # --- Блок 26: selftest и числа проверок ---
 PAIRS = PAIRS + (
     dict(doc="docs/AGENTS-context.md",
-         anchor="(`src/ragraf/cli.py:2446`), поэтому «зелёный selftest»",
+         anchor="(`src/ragraf/cli.py:2504`), поэтому «зелёный selftest»",
          path="src/ragraf/cli.py", marker="def cmd_selftest"),
 )
 

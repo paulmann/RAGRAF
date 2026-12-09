@@ -13,7 +13,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import textdec, util
+from . import proc_lifecycle, textdec, util
+from . import semkey
 from .config import DOCUMENT_LANG, ProjectConfig
 from .corpus import CorpusScan
 from .embeddings import Embedder, EmbeddingUnavailable, truncate_for_embedding
@@ -410,6 +411,16 @@ class Indexer:
         # Исключение бюджета здесь ловится ТЕМ ЖЕ обработчиком, что на стадии ast:
         # иначе оно всплывало из run() трейсбеком вместо честного `partial`.
         try:
+            # C#-семантика идёт ПЕРВОЙ: у неё есть полное имя цели, и
+            # найденное здесь не должно попасть в резолвер имён (он взял бы
+            # первое из шести кандидатов и понизил достоверность до 0,4).
+            t_cs = time.perf_counter()
+            cs_resolved, cs_ambiguous = self._resolve_csharp_members(
+                rev_id, check_budget=check_budget)
+            self._stage(rev_id, "csharp_sem", round(time.perf_counter() - t_cs, 3),
+                        cs_resolved)
+            if check_budget is not None:
+                check_budget("csharp_sem", cs_resolved)
             resolved_cnt, ambiguous_cnt = self._resolve_external_names(
                 rev_id, check_budget=check_budget)
             if check_budget is not None:
@@ -465,6 +476,15 @@ class Indexer:
             self.report.notes.append(
                 f"не разрешено из-за неоднозначности имени метода: {ambiguous_cnt} рёбер "
                 f"(оставлены как внешние ссылки, а не как выдуманные связи)"
+            )
+        # Утечка JVM должна быть ВИДНА в отчёте, а не только в диспетчере задач
+        # (п. 5.6 диагностики 09.12.2026: 38 сирот копились незаметно).
+        if proc_lifecycle.IS_WINDOWS:
+            alive = proc_lifecycle.count_processes(str(cfg.root))
+            self.report.notes.append(
+                f"живых JVM после прогона: {alive}" +
+                (" — ЭТО УТЕЧКА: процесс пережил запустившего его; см. "
+                 "proc_lifecycle и журнал System" if alive else "")
             )
 
         # --- стадия 4б: внешние контракты (схема БД из миграций) ---
@@ -1344,6 +1364,203 @@ class Indexer:
             )
             return 0
 
+    def _resolve_csharp_members(self, rev_id: str, check_budget=None) -> tuple[int, int]:
+        """Привязать цели C#-семантики по ПОЛНОМУ имени (`Пространство.Тип.Член`).
+
+        Зачем отдельный проход. Общий резолвер (`_resolve_external_names`)
+        ищет цель по короткому имени и отбрасывает всё, у чего больше шести
+        кандидатов: на CONBAT замер 30.11.2026 дал `stated=0` и 20 связей по
+        0,4. Извлекатель C# (`extract/csharp_sem.py`) знает получателя и тип,
+        поэтому оставляет адрес `@ext:cs:m:Тип.Член` — здесь он и находится
+        однозначно, без гадания по имени.
+
+        Почему это факт, а не вывод. Совпадение полного имени в C# означает
+        ровно одно объявление в проекте (пространство имён + тип + член).
+        Два объявления — это либо копии файлов, либо частичные классы, и
+        тогда цель НЕ выбирается: ребро остаётся заглушкой, как и раньше.
+
+        Наследование переименовывается в зависимости от цели: `extends` к
+        интерфейсу становится `implements`. На уровне файла эти два случая
+        неразличимы (в `base_list` синтаксис один), и угадывать по букве `I`
+        в начале имени нельзя — есть классы `IO` и интерфейсы `Reader`.
+
+        Возвращает `(привязано, неоднозначно)`.
+        """
+        CS = "@ext:cs:"
+        rows = self.graph.conn.execute(
+            "SELECT edge_uid, src, dst, kind, evidence_path, evidence_line, props, confidence"
+            " FROM edge WHERE rev_id = ? AND dst LIKE ?",
+            (rev_id, f"{CS}%"),
+        ).fetchall()
+        if not rows:
+            return 0, 0
+
+        # Карта полных имён и коротких имён типов — ОДИН проход по узлам
+        # ревизии. Строим только то, что нужно: у корпуса без C# рёбер
+        # проход не выполняется вовсе (ранний выход выше).
+        by_qname: dict[str, list[tuple[str, str, str]]] = {}
+        type_by_short: dict[str, list[tuple[str, str, str]]] = {}
+        # Хвост полного имени → узлы: считается ОДИН раз. Без этой карты
+        # поиск типа по короткому имени перебирал все qname на каждое ребро:
+        # замер на CONBAT — 2 691 ребро × 11 540 полных имён, стадия не
+        # уложилась в бюджет 120 с (было 1,3 с без слоя).
+        tail_index: dict[str, list[tuple[str, str, str]]] = {}
+        # (имя типа, имя члена) → узлы: нужно для вызова `Тип.Член` из чужого
+        # файла, где не известно ни пространство имён, ни путь объявления.
+        member_index: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+        type_kinds = {"class", "interface", "struct", "enum"}
+        # Путь → признак копии. Нужен для разрешения неоднозначности: на
+        # корпусах с копиями одно и то же полное имя есть в трёх файлах, и
+        # выбрать нельзя — но если среди них ровно один канон, выбор есть.
+        copy_of: dict[str, str] = {}
+        try:
+            from . import canon as canon_mod
+
+            notes = canon_mod.from_graph(self.graph.conn, rev_id,
+                                         getattr(self.cfg, "canon", []) or [])
+            copy_of = {path: note.canon for path, note in notes.items()}
+        except Exception:  # noqa: BLE001 — карта копий необязательна
+            copy_of = {}
+        for node_id, kind, name, props, path in self.graph.conn.execute(
+                "SELECT node_id, kind, name, props, path FROM node WHERE rev_id = ?"
+                " AND kind NOT IN ('file','external')", (rev_id,)):
+            try:
+                p = util.loads(props) if props else {}
+            except Exception:  # noqa: BLE001 — битые свойства не повод падать
+                p = {}
+            qname = str(p.get("qname") or "")
+            rel_path = str(path or "")
+            if qname:
+                by_qname.setdefault(qname, []).append((str(node_id), str(kind), rel_path))
+                parts = qname.split(".")
+                tail = parts[-1]
+                tail_index.setdefault(tail, []).append((str(node_id), str(kind), rel_path))
+                if len(parts) >= 2:
+                    member_index.setdefault((parts[-2], parts[-1]), []).append(
+                        (str(node_id), str(kind), rel_path))
+            if str(kind) in type_kinds and name:
+                type_by_short.setdefault(str(name), []).append(
+                    (str(node_id), str(kind), rel_path))
+
+        def _decide(cands: list[tuple[str, str, str]],
+                    kinds: tuple[str, ...] = (),
+                    prefer_path: str = "") -> tuple[str, str] | None:
+            """Выбрать одного кандидата по трём правилам, в этом порядке.
+
+            1. Объявление в ТОМ ЖЕ файле, что и ребро. Это не догадка: в
+               одном файле тип с таким именем один (C# запрещает иначе), и
+               ссылка `s:COM.AKTIB_PORT` из `Source.15/COM.cs` указывает
+               именно на поле этого файла. Замер: без этого правила на
+               корпусе CONBAT не разрешилось 30 081 ребро из 30 081 — в
+               корпусе лежат пять версий одного `COM.cs`, и все они равноправны.
+            2. Ровно один кандидат вообще.
+            3. Ровно один НЕ-копия (карта `canon`): копии стенда не должны
+               мешать выбрать канон для межфайловой ссылки.
+            Если ни одно не дало одного — цель НЕ выбирается: частичные
+            классы и одноимённые типы в разных пространствах равноправны.
+            """
+            if kinds:
+                cands = [c for c in cands if c[1] in kinds] or cands
+            if prefer_path:
+                same = [c for c in cands if c[2] == prefer_path]
+                if len({c[0] for c in same}) == 1:
+                    return same[0][:2]
+            uniq = {c[0] for c in cands}
+            if len(uniq) == 1:
+                return cands[0][:2]
+            canon = [c for c in cands if c[2] and c[2] not in copy_of]
+            uniq_canon = {c[0] for c in canon}
+            if len(uniq_canon) == 1:
+                return canon[0][:2]
+            return None
+
+        def _pick(qname: str, kinds: tuple[str, ...] = (),
+                  prefer_path: str = "") -> tuple[str, str] | None:
+            return _decide(list(by_qname.get(qname) or []), kinds, prefer_path)
+
+        def _pick_type(short: str, prefer_path: str = "") -> tuple[str, str] | None:
+            hit = _decide(list(type_by_short.get(short) or []), (), prefer_path)
+            if hit is not None:
+                return hit
+            # Тип мог быть объявлен с пространством имён: ищем по хвосту
+            # полного имени, но только если такой хвост один.
+            return _decide([c for c in (tail_index.get(short) or [])
+                            if c[1] in type_kinds], (), prefer_path)
+
+        resolved = 0
+        ambiguous = 0
+        new_rows: list[tuple] = []
+        replaced: list[str] = []
+        for row in rows:
+            if check_budget is not None:
+                check_budget("csharp_sem", resolved + ambiguous)
+            dst = str(row["dst"])[len(CS):]
+            kind = str(row["kind"])
+            prefer = str(row["evidence_path"] or "")
+            hit = None
+            if dst.startswith("t:"):
+                q = dst[2:]
+                hit = _pick(q, tuple(type_kinds), prefer) or _pick_type(q, prefer)
+            elif dst.startswith("m:"):
+                q = dst[2:]
+                hit = _pick(q, (), prefer)
+                if hit is None and "." in q:
+                    owner, _, member = q.rpartition(".")
+                    short = owner.rsplit(".", 1)[-1]
+                    owner_hit = (_pick(owner, (), prefer)
+                                 or _pick_type(short, prefer))
+                    if owner_hit is not None:
+                        # Владелец найден — ищем член в его полном имени.
+                        hit = _pick(f"{owner}.{member}", (), prefer)
+                        if hit is None:
+                            # Пространство имён владельца неизвестно (или
+                            # записано иначе): ищем по паре «тип, член».
+                            hit = _decide(member_index.get((short, member)) or [],
+                                          (), prefer)
+                            if hit is None:
+                                hit = _pick(f"{short}.{member}", (), prefer)
+            elif dst.startswith("s:"):
+                hit = _pick(dst[2:], (), prefer)
+            if hit is None:
+                ambiguous += 1
+                continue
+            target_id, target_kind = hit
+            out_kind = kind
+            if kind == "extends" and target_kind == "interface":
+                out_kind = "implements"
+            try:
+                base_props = util.loads(row["props"]) if row["props"] else {}
+            except Exception:  # noqa: BLE001
+                base_props = {}
+            base_props["resolved_by"] = "csharp-qname"
+            uid = util.stable_id(str(row["src"]), target_id, out_kind,
+                                 row["evidence_path"], row["evidence_line"])
+            new_rows.append((
+                rev_id, uid, str(row["src"]), target_id, out_kind, "stated",
+                row["evidence_path"], row["evidence_line"], 0.9,
+                util.dumps(["tree-sitter-csharp", "csharp-qname-resolver"]),
+                util.dumps(dict(base_props)),
+            ))
+            replaced.append(str(row["edge_uid"]))
+            resolved += 1
+            if len(new_rows) >= 4000:
+                self.graph.add_edges(new_rows)
+                new_rows = []
+
+        if new_rows:
+            self.graph.add_edges(new_rows)
+        if replaced:
+            for start in range(0, len(replaced), 500):
+                part = replaced[start:start + 500]
+                marks = ",".join("?" for _ in part)
+                self.graph.conn.execute(
+                    f"DELETE FROM edge WHERE rev_id = ? AND edge_uid IN ({marks})",
+                    (rev_id, *part),
+                )
+        if new_rows or replaced:
+            self.graph.commit()
+        return resolved, ambiguous
+
     def _resolve_external_names(self, rev_id: str, check_budget=None) -> tuple[int, int]:
         """Разрешение внешних имён (архитектура §6.2 — «динамический вызов»).
 
@@ -1451,6 +1668,15 @@ class Indexer:
                 check_budget("resolve_names", _const_seen)
             target = str(cr["dst"])[5:]
             if target.startswith(("superglobal:", "dynamic_func", "include_dynamic", "php:")):
+                continue
+            # Цели C#-семантики (`cs:t:Тип`, `cs:m:Тип.Член`, `cs:s:Тип.Поле`)
+            # разрешает ТОЛЬКО `_resolve_csharp_members`: у них есть полное
+            # имя. Здесь они не разбираются по двум причинам: поиск по
+            # `fqn LIKE '%хвост'` для 74 тыс. таких рёбер стоил больше бюджета
+            # прогона целиком (замер 09.12.2026: стадия не уложилась в 120 с,
+            # до слоя было 1,3 с), а привязка по короткому имени выдала бы
+            # случайного тёзку за факт.
+            if target.startswith("cs:"):
                 continue
             # Составное имя вида "App\Core\Config" для вызова App\Core\Config::get:
             # ищем класс И метод одновременно, иначе связь будет выдуманной.
@@ -1864,7 +2090,11 @@ class Indexer:
             # замер 31.10.2026 на этом корпусе дал 16,98 с на соединении
             # (SCAN vec_chunk на каждую строку vec_meta) против 0,17 с здесь.
             hash_to_chunk, present = self.lexvec.reuse_index(model)
-            hashes = [c.text_hash for c in chunks]
+            # Ключ переиспользования и ключ кодирования — ОДИН и тот же текст:
+            # `semkey.embedding_key`. Иначе неизменённый чанк не узнал бы свой
+            # вектор (хэш считается от другого текста) и кодировался бы заново
+            # на каждом прогоне.
+            hashes = [util.sha256_text(semkey.embedding_key(c)) for c in chunks]
             reused = len({h for h in hashes if h in hash_to_chunk})
             # Вектор ПЕРЕНОСИТСЯ, когда текст тот же, а идентификатор чанка
             # сменился (правка выше по файлу сдвинула строки): в vec0 вектор уже
@@ -1872,13 +2102,15 @@ class Indexer:
             # (замер: vec0 его поддерживает — 5 строк из 5), то есть без чтения
             # вектор-блобов в Python.
             for c in chunks:
-                source = hash_to_chunk.get(c.text_hash)
+                source = hash_to_chunk.get(util.sha256_text(semkey.embedding_key(c)))
                 if source and c.chunk_id not in present:
                     copies.setdefault(c.chunk_id, source)
-            missing = [c for c in chunks if c.text_hash not in hash_to_chunk]
+            missing = [c for c in chunks
+                       if util.sha256_text(semkey.embedding_key(c)) not in hash_to_chunk]
             uniq: dict[str, str] = {}
             for c in missing:
-                uniq.setdefault(c.text_hash, truncate_for_embedding(c.text))
+                uniq.setdefault(util.sha256_text(semkey.embedding_key(c)),
+                                truncate_for_embedding(semkey.embedding_key(c)))
             if uniq:
                 # Доступность модели проверяется только когда есть что кодировать:
                 # status() загружает ONNX (замер 0,95 с), и раньше эта плата

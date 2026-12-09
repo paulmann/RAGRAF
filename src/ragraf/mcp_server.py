@@ -209,6 +209,28 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_entity_card",
+        "description": (
+            "Карточка сущности одним ответом: кто она (вид, полное имя, файл:строка, "
+            "описание, сводка ветвлений/циклов), кто НАД ней (тип-владелец, базы, "
+            "переопределяемые члены), кто ПОД ней (члены типа, наследники, "
+            "переопределения) и кто её ИСПОЛЬЗУЕТ (вызовы, создание объектов, чтение и "
+            "запись полей — с видом доступа). Каждая связь несёт provenance и "
+            "confidence: доказанное не смешано с выведенным."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string",
+                         "description": ("имя сущности: `Класс`, `Класс.Метод`, "
+                                         "`путь:Имя` или `Пространство.Класс.Метод`")},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_entity_neighbors",
         "description": (
             "Соседи сущности по документному графу: кто связан и через какую "
@@ -2513,6 +2535,11 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "readOnlyHint": False, "destructiveHint": False,
         "idempotentHint": True, "openWorldHint": False,
     },
+    "ragraf_entity_card": {
+        "title": "Карточка сущности: кто она, кто над/под ней, кто использует и как",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
     "ragraf_entity_neighbors": {
         "title": "Соседи сущности по документному графу, с адресами цитат",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -4276,6 +4303,9 @@ class McpServer:
                 apply=bool(a.get("apply", False)),
                 clear=bool(a.get("clear", False)),
                 limit=int(a.get("limit") or 50),
+            ),
+            "ragraf_entity_card": lambda a: f().op_entity_card(
+                a.get("name", ""), limit=int(a.get("limit") or 20),
             ),
             "ragraf_entity_neighbors": lambda a: f().op_entity_neighbors(
                 a.get("entity", ""), depth=int(a.get("depth") or 1),

@@ -61,6 +61,7 @@ from .php_ast import (
     routes_from_text,
 )
 from .. import textdec, util
+from .. import semkey
 
 
 @dataclass
@@ -126,6 +127,20 @@ class LangProfile:
     # а не по тексту целиком: текст включал бы ключевые слова (`public`, `extends`)
     # и давал бы несуществующие "классы".
     inherit_nodes: tuple[str, ...] = ()
+    # Семантический слой языка включается вместо общего разрешения вызовов.
+    #
+    # Зачем флаг. Общий разбор видит вызов как имя и связывает его только
+    # внутри файла (`_resolve_pending`); всё остальное уходит в эвристику
+    # 0,4. Для C# это измеренно плохо: замер 30.11.2026 на CONBAT — 4 из 5
+    # запросов к графу без доказанного вызова. Семантический слой
+    # (`extract/csharp_sem.py`) знает получателя и тип, поэтому вызовы, вызовы
+    # конструктора, наследование и обращения к полям даёт он, а общий путь
+    # эти рёбра НЕ дублирует.
+    #
+    # Флаг, а не имя языка: список языков со слоем должен быть виден в одном
+    # месте (как TREE_LANGS и PROFILES), иначе новый язык тихо потеряет
+    # семантику при копировании профиля.
+    semantic_types: bool = False
     # Разбирать по tags-запросу грамматики вместо списков имён узлов.
     #
     # Зачем. У части языков имена узлов не совпадают с привычными до
@@ -206,6 +221,7 @@ PROFILES: dict[str, LangProfile] = {
         keyword_kinds={
             "record_declaration": ("struct", "struct", "class"),
         },
+        semantic_types=True,
     ),
     "perl": LangProfile(
         name="perl", title="Perl",
@@ -389,7 +405,18 @@ class GenericExtractor:
 
         # Отложенные вызовы привязываются после обхода: цель может быть
         # объявлена позже места вызова.
-        self._resolve_pending()
+        if self.profile.semantic_types:
+            # Семантический слой языка: вызовы, наследование и обращения к
+            # полям приходят от него, а общий путь их НЕ повторяет — иначе
+            # одно и то же ребро попало бы в граф дважды (разное `dst` —
+            # разные рёбра с одинаковым смыслом) и `callers` показал бы
+            # удвоенные связи. Причина в шапке `LangProfile.semantic_types`.
+            from . import csharp_sem
+
+            self._pending = []
+            csharp_sem.analyze(tree.root_node, data, res, file_id)
+        else:
+            self._resolve_pending()
 
         # P1-3: точки входа из скриптов. У JavaScript нет ни shebang, ни
         # `action=`, но адрес запроса лежит в `fetch('...')` и `$.get('...')`,
@@ -684,11 +711,16 @@ class GenericExtractor:
                     self._containers.append(node_id)
                     # НАСЛЕДОВАНИЕ. Базовые классы извлекаются ДО обхода тела:
                     # ребро наследования — факт об объявлении, а не о содержимом.
-                    for base_name, base_line in self._base_names(node):
-                        res.edges.append(
-                            EdgeRec(node_id, f"{EXT_PREFIX}{base_name}", "extends",
-                                    "derived", base_line, 0.6)
-                        )
+                    #
+                    # При включённом семантическом слое ребро `extends` даёт он:
+                    # у него есть полное имя цели (`Пространство.Тип`), и
+                    # индексатор привязывает его без гадания по короткому имени.
+                    if not self.profile.semantic_types:
+                        for base_name, base_line in self._base_names(node):
+                            res.edges.append(
+                                EdgeRec(node_id, f"{EXT_PREFIX}{base_name}", "extends",
+                                        "derived", base_line, 0.6)
+                            )
                     self._visit_children(node, parent=fqn, container=node_id)
                     self._containers.pop()
                 else:
@@ -1017,6 +1049,49 @@ class GenericExtractor:
                 )
 
 
+def _doc_above(lines: list[str], start_line: int, limit: int = 8) -> str:
+    """Комментарий непосредственно над объявлением, одной строкой.
+
+    Зачем. Русская формулировка не содержит идентификатора: «политика разряда»
+    не совпадает ни с одним словом `DischargePolicy`. Если над объявлением
+    есть описание (XML-doc `///` в C#, `/** */` в PHP, `#` в Python), оно и
+    есть мост между словами и именем.
+
+    Границы: берутся только строки-КОММЕНТАРИИ (маркеры `//`, `///`, `#`, `*`,
+    `/*`, `--`, `;`), и сбор прекращается на первой не-комментарии. Пустая
+    строка тоже прекращает: комментарий через пустую строку — уже не описание
+    этого объявления, и приписывать его нельзя.
+    """
+    picked: list[str] = []
+    idx = start_line - 2
+    while idx >= 0 and len(picked) < limit:
+        raw = lines[idx].strip()
+        if not raw:
+            break
+        if raw.startswith(("///", "//", "/*", "*", "--", ";", "#")):
+            picked.append(raw)
+            idx -= 1
+            continue
+        break
+    if not picked:
+        return ""
+    picked.reverse()
+    cleaned: list[str] = []
+    for raw in picked:
+        s = raw
+        for mark in ("///", "//", "/*", "*/", "*", "--", ";", "#"):
+            if s.startswith(mark):
+                s = s[len(mark):]
+        s = s.replace("<summary>", "").replace("</summary>", "")
+        s = s.replace("<remarks>", "").replace("</remarks>", "")
+        s = s.replace("<returns>", "returns ").replace("</returns>", "")
+        s = s.replace("<param name=", "param ").replace("</param>", "")
+        s = s.replace('\">', " ").strip()
+        if s:
+            cleaned.append(s)
+    return " ".join(cleaned)[:200]
+
+
 def chunks_for_language(
     res: FileExtraction,
     data: bytes,
@@ -1060,15 +1135,25 @@ def chunks_for_language(
         body = "\n".join(lines[start - 1 : end])
         if not body.strip():
             continue
+        # Описание над объявлением: сначала из свойств символа (семантика
+        # языка уже прочитала XML-doc), иначе — по строкам-комментариям.
+        doc = str((getattr(sym, "props", None) or {}).get("doc") or "").strip()
+        if not doc:
+            doc = _doc_above(lines, start)
+        head = f"{sym.kind} {sym.name} ({res.path}:{start})"
+        if doc:
+            head = f"{head} — {doc}"
+        key = semkey.symbol_key(sym.kind, sym.name, res.path, doc)
         span = end - start + 1
         if span <= max_lines:
-            payload = f"{sym.kind} {sym.name} ({res.path}:{start})\n{body}"
+            payload = f"{head}\n{body}"
             out.append(
                 ChunkRec(
                     chunk_id=util.stable_id("sym", sym.node_id, start),
                     source_kind="symbol", path=res.path, node_id=sym.node_id,
                     start_line=start, end_line=end, lang=res.lang,
                     text=payload[:8000], text_hash=util.sha256_text(payload),
+                    embed_text=key,
                 )
             )
             continue
@@ -1080,14 +1165,17 @@ def chunks_for_language(
                 break
             first = start + offset
             last = first + len(piece) - 1
-            payload = (f"{sym.kind} {sym.name} "
-                       f"({res.path}:{first}-{last})\n" + "\n".join(piece))
+            payload = (f"{head} [{first}-{last}]\n" + "\n".join(piece))
             out.append(
                 ChunkRec(
                     chunk_id=util.stable_id("symwin", sym.node_id, first),
                     source_kind="symbol", path=res.path, node_id=sym.node_id,
                     start_line=first, end_line=last, lang=res.lang,
                     text=payload[:8000], text_hash=util.sha256_text(payload),
+                    # У окна тот же ключ, что у символа: иначе векторы окон
+                    # одного метода соревновались бы друг с другом по телу,
+                    # а не по смыслу сущности.
+                    embed_text=key,
                 )
             )
 

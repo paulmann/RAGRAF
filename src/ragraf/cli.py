@@ -117,6 +117,10 @@ OPS = [
     # Community отвечают отказом с причиной, а не отсутствуют: «не положено» и
     # «не написано» — разные ответы.
     "entity_neighbors", "doc_relations",
+    # Карточка сущности (community, возможость `graph`): одним ответом вид,
+    # владелец, базы, члены, наследники, вызовы и обращения к полям. Замер
+    # 30.11.2026: тот же ответ собирался шестью вызовами.
+    "entity_card",
     # Dual-level поиск (этап 4): два уровня одним ответом. Операция объявлена
     # возможностью `search` (community) — локальный уровень бесплатен, а
     # глобальный закрыт возможностью `doc-graph` ВНУТРИ операции.
@@ -362,6 +366,57 @@ def _print_human(data: dict) -> None:
             mark = "=" if it.get("evidence_kind") == "cpg_call" else "~"
             print(f"    {mark} [{it.get('level')}] {it.get('fqn')}  {it.get('path')}:{it.get('start_line')}"
                   f"  ({it.get('edge_kind')}, {it.get('evidence_kind')})")
+    elif op == "entity_card":
+        ident = res.get("identity") or {}
+        print(f"  {ident.get('kind')} {ident.get('qname') or ident.get('name')}  "
+              f"{ident.get('path')}:{ident.get('start_line')}-{ident.get('end_line')}")
+        if ident.get("signature"):
+            print(f"  подпись: {ident.get('signature')}")
+        if ident.get("doc"):
+            print(f"  описание: {str(ident.get('doc'))[:160]}")
+        if ident.get("cf"):
+            print("  поток: " + ", ".join(f"{k}={v}" for k, v in ident["cf"].items()))
+        above = res.get("above") or {}
+        if above.get("owner"):
+            print(f"  владелец: {above['owner']}")
+        for label, key in (("база", "bases"), ("переопределяет", "overrides")):
+            for item in (above.get(key) or [])[:10]:
+                print(f"  {label}: {item.get('name')}  {item.get('at')}  "
+                      f"({item.get('provenance')} {item.get('confidence')})")
+        below = res.get("below") or {}
+        if below.get("members"):
+            print(f"  члены: {len(below['members'])}")
+            for item in below["members"][:20]:
+                print(f"    {item.get('node_kind')} {item.get('name')}  "
+                      f"{item.get('path')}:{item.get('line')}")
+        for label, key in (("наследник", "derived"),
+                           ("переопределяют", "overridden_by")):
+            for item in (below.get(key) or [])[:10]:
+                print(f"  {label}: {item.get('name')}  {item.get('at')}")
+        uses = res.get("uses") or {}
+        for label, key in (("зовёт", "calls"), ("создаёт", "instantiates"),
+                           ("поля", "fields"), ("типы", "types")):
+            items = uses.get(key) or []
+            if not items:
+                continue
+            print(f"  {label}: {len(items)}")
+            for item in items[:12]:
+                extra = item.get("access") or ""
+                print(f"    {item.get('name')}  {item.get('at')}  "
+                      f"({item.get('provenance')} {item.get('confidence')}{', ' + extra if extra else ''})")
+        used = res.get("used_by") or {}
+        for label, key in (("зовут", "callers"), ("создают", "instantiated_by"),
+                           ("обращаются", "fields"), ("ссылаются", "references")):
+            items = used.get(key) or []
+            if not items:
+                continue
+            print(f"  {label}: {len(items)}")
+            for item in items[:12]:
+                print(f"    {item.get('name')}  {item.get('at')}  "
+                      f"({item.get('provenance')} {item.get('confidence')})")
+        for c in (res.get("candidates") or [])[:8]:
+            print(f"  кандидат: {c.get('kind')} {c.get('name')}  "
+                  f"{c.get('path')}:{c.get('start_line')}")
     elif op == "impact":
         print(f"  цель {res.get('target')} режим={res.get('mode')} "
               f"затронуто: {res.get('affected_count')}")
@@ -907,6 +962,9 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
     if op == "doc_ocr":
         return fc.op_doc_ocr(getattr(args, "path", None)
                              or getattr(args, "doc", None) or "")
+    if op == "entity_card":
+        return fc.op_entity_card(getattr(args, "name", None) or args.text or "",
+                                  limit=int(args.limit or 20))
     if op == "entity_neighbors":
         return fc.op_entity_neighbors(getattr(args, "name", None) or args.text or "",
                                       depth=int(getattr(args, "depth", 1) or 1),

@@ -710,3 +710,41 @@ def next_action(operation: str, arg: str = "", *, kind: str = "no_index",
         "action_note": note,
         "possible": bool(possible),
     }
+
+#: Разделители, по которым идентификатор делится на слова.
+_IDENT_SEPS = "_-. /:"
+
+
+def split_words(name: str) -> list[str]:
+    """Разбить идентификатор на слова: `DischargePolicy` -> discharge, policy.
+
+    Зачем в `util`, а не в извлекателе C#. Функция нужна ДВУМ слоям, у которых
+    нет ничего общего, кроме этого правила: семантике языка (имя типа и члена)
+    и смысловому ключу чанка (`semkey.py`, вход модели эмбеддингов). Копия в
+    каждом из них разошлась бы молча — на этом проекте такое уже случалось с
+    правилами, продублированными «рядом по смыслу».
+
+    Правило простое и намеренно без словарей: заглавная буква после строчной
+    начинает слово, цифры остаются при предыдущем слове, разделители режут.
+    `Form1` -> form1, `GET_PORT` -> get, port, `PC_BSL` -> pc, bsl.
+    """
+    out: list[str] = []
+    buf = ""
+    prev_lower = False
+    for ch in name or "":
+        if ch in _IDENT_SEPS:
+            if buf:
+                out.append(buf)
+            buf = ""
+            prev_lower = False
+            continue
+        if ch.isupper() and prev_lower:
+            if buf:
+                out.append(buf)
+            buf = ch
+        else:
+            buf += ch
+        prev_lower = ch.islower() or ch.isdigit()
+    if buf:
+        out.append(buf)
+    return [w.lower() for w in out if w]

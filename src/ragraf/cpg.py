@@ -113,6 +113,54 @@ def _stderr_digest(text: str | None, head: int = 900, tail: int = 700) -> str | 
     return f"{text[:head]}\n…\n{text[-tail:]}"
 
 
+def _run_capture(launch, *, timeout: float, env: dict, cwd: str):
+    """Запустить Joern и на таймауте убить ДЕРЕВО, а не только обёртку.
+
+    Зачем своя обёртка вместо `subprocess.run(timeout=…)`. На Windows запуск идёт
+    через `cmd.exe` над `.bat`; при `TimeoutExpired` `subprocess.run` убивает
+    ТОЛЬКО непосредственного ребёнка — `cmd.exe`, а `java.exe` остаётся жить.
+    Замер 09.12.2026: так накопилось 38 JVM и 33 ГБ заявки на память, машина
+    ушла в исчерпание commit, а вместе с ней — служба WMI.
+
+    Здесь процесс кладётся в задание с `KILL_ON_JOB_CLOSE`
+    (`proc_lifecycle.popen_in_job`), а на таймауте дерево убивается явно и
+    результат убийства называется в тексте отказа.
+    """
+    from . import proc_lifecycle
+
+    proc = proc_lifecycle.popen_in_job(
+        launch, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        encoding="utf-8", errors="replace", env=env, cwd=cwd,
+    )
+
+    class _Done:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+        timed_out = False
+
+    done = _Done()
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        done.stdout, done.stderr = out or "", err or ""
+        done.returncode = int(proc.returncode or 0)
+    except subprocess.TimeoutExpired:
+        report = proc_lifecycle.kill_tree(int(proc.pid or 0))
+        try:
+            out, err = proc.communicate(timeout=15)
+            done.stdout, done.stderr = out or "", err or ""
+        except Exception:  # noqa: BLE001 — вывод после таймаута необязателен
+            pass
+        done.timed_out = True
+        done.returncode = -1
+        done.stderr = (done.stderr + "\n" + (
+            f"таймаут {timeout} с; уборка дерева: убито {report.get('killed')}, "
+            f"выжили {report.get('survivors')}"
+            + (f", причина: {report['error']}" if report.get("error") else "")
+        )).strip()
+    return done
+
+
 def _heap_arg(cfg: ProjectConfig) -> str | None:
     """Аргумент лимита памяти JVM в форме, которую понимает обёртка Joern.
 
@@ -341,18 +389,47 @@ def joern_tmp_ascii(cfg: ProjectConfig) -> bool:
 def prune_joern_tmp(cfg: ProjectConfig) -> int:
     """Убрать распакованные библиотеки прошлых запусков. Возвращает число файлов.
 
-    Удаляются только файлы `libzstd-jni-*` в НАШЕМ каталоге: они появляются за
-    один запуск JVM и не нужны после него. Занятый другим процессом файл не
-    удалится — это штатно и не мешает.
+    Замер 09.12.2026: удаляются только наши `libzstd-jni-*`, а не живые DLL
+    JNA: общий каталог распаковки (`jna-108507`) теребить нельзя — у живой JVM
+    файл в работе, и `unlink` даёт `WinError 5`, после чего JVM зависает.
+    Поэтому правила два:
+      * файлы `jna-*` НЕ удаляются (их держит живая JVM, а после её смерти
+        почистит следующий запуск со своим уникальным `run-…`);
+      * каталог `run-<pid>-<время>` удаляется только если его pid уже мёртв.
+    Иначе «уборка» становится причиной зависания — ровно то, что было.
     """
     removed = 0
-    for item in joern_tmp(cfg).glob("libzstd-jni-*"):
+    root = joern_tmp(cfg)
+    for item in root.glob("libzstd-jni-*"):
         try:
             item.unlink()
             removed += 1
         except OSError:
             continue
+    for run_dir in root.glob("run-*"):
+        if not run_dir.is_dir():
+            continue
+        try:
+            pid = int(run_dir.name.split("-", 2)[1])
+        except (IndexError, ValueError):
+            continue
+        if pid and _pid_alive(pid):
+            continue
+        try:
+            for sub in run_dir.rglob("*"):
+                if sub.is_file():
+                    removed += 1
+            shutil.rmtree(run_dir, ignore_errors=True)
+        except OSError:
+            continue
     return removed
+
+
+def _pid_alive(pid: int) -> bool:
+    """Жив ли процесс. Отдельной функцией, чтобы не тянуть ctypes в каждый вызов."""
+    from . import proc_lifecycle
+
+    return proc_lifecycle._alive(int(pid))
 
 
 def java_env(cfg: ProjectConfig) -> dict[str, str]:
@@ -366,7 +443,14 @@ def java_env(cfg: ProjectConfig) -> dict[str, str]:
     # `JAVA_TOOL_OPTIONS` действует на КАЖДУЮ JVM, включая те, которые поднимают
     # bat-скрипты Joern (joern-parse, joern-export): их командную строку мы не
     # контролируем, а переменную они наследуют. Прежнее значение не затирается.
-    flag = f"-Djava.io.tmpdir={util.ascii_path(joern_tmp(cfg))}"
+    #
+    # Три каталога, а не один: JNA и zstd-jni распаковывают нативные библиотеки
+    # в СВОИ подкаталоги с фиксированным именем. Общий каталог на параллельные
+    # JVM — причина `WinError 5` и зависших процессов (замер 09.12.2026).
+    ascii_tmp = util.ascii_path(joern_tmp(cfg))
+    flag = (f"-Djava.io.tmpdir={ascii_tmp} "
+            f"-Djna.tmpdir={ascii_tmp} "
+            f"-Dzstd.native.tmpdir={ascii_tmp}")
     existing = env.get("JAVA_TOOL_OPTIONS", "").strip()
     env["JAVA_TOOL_OPTIONS"] = f"{existing} {flag}".strip()
     return env
@@ -632,21 +716,8 @@ class JoernRunner:
             return CpgResult(False, None, round(time.perf_counter() - started, 3),
                              note=str(exc))
         try:
-            proc = subprocess.run(
-                launch,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                env=php_env(self.cfg),
-                cwd=str(self.workdir),
-            )
-        except subprocess.TimeoutExpired:
-            return CpgResult(
-                False, None, round(time.perf_counter() - started, 3),
-                note=f"Joern не завершился за {timeout} с",
-            )
+            proc = _run_capture(launch, timeout=timeout, env=php_env(self.cfg),
+                                cwd=str(self.workdir))
         except OSError as exc:
             return CpgResult(
                 False, None, round(time.perf_counter() - started, 3),
@@ -818,11 +889,8 @@ class JoernRunner:
             util.ascii_path(out_dir),
         ]
         try:
-            proc = subprocess.run(
-                _shell_cmd(cmd, script), capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=timeout, env=java_env(self.cfg),
-                cwd=str(self.workdir),
-            )
+            proc = _run_capture(_shell_cmd(cmd, script), timeout=timeout,
+                                env=java_env(self.cfg), cwd=str(self.workdir))
         except Exception as exc:
             return CpgExport(False, None, round(time.perf_counter() - started, 3),
                              f"{type(exc).__name__}: {exc}")
@@ -1178,16 +1246,8 @@ class JoernRunner:
             # Joern отвечает «Option --param failed when given 'cpgFile'.
             # unable to parse param input cpgFile». Дефект был в этом вызове:
             # остальные места (build, export) уже использовали _shell_cmd.
-            proc = subprocess.run(
-                _shell_cmd(cmd, script),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                env=php_env(self.cfg),
-                cwd=str(self.workdir),
-            )
+            proc = _run_capture(_shell_cmd(cmd, script), timeout=timeout,
+                                env=php_env(self.cfg), cwd=str(self.workdir))
         except Exception as exc:
             return False, f"{type(exc).__name__}: {exc}", None
 
