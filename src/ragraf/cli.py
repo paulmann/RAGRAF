@@ -202,6 +202,35 @@ def resolve_mode(op: str, mode: str | None) -> str:
     return mode
 
 
+_PROGRESS_FLAGS = {True: "идёт", False: "последний прогон"}
+
+
+def _index_status_line(res: dict) -> str:
+    """Строка прогресса переиндексации для `status` (пустая, если прогресса нет).
+
+    Вынесена отдельной функцией ради проверки: агент читает ЭТУ строку, и
+    `tests/test_index_progress.py` сверяет её форму (стадия, файлы, процент,
+    остаток), а не наличие слов в коде.
+    """
+    prog = (res or {}).get("progress") or {}
+    if not prog:
+        return ""
+    parts = [f"  {_PROGRESS_FLAGS.get(bool(prog.get('live')), 'прогон')}: {prog.get('stage')}"]
+    if prog.get("files_total"):
+        parts.append(f"{prog.get('files_done')}/{prog.get('files_total')} файлов")
+    if prog.get("percent") is not None:
+        parts.append(f"{prog.get('percent')}%")
+    elif prog.get("note"):
+        # Стадия без шага по файлам (CPG): процента нет и он не выдумывается —
+        # показывается причина.
+        parts.append(f"({prog.get('note')})")
+    if prog.get("eta_sec") is not None and prog.get("live"):
+        parts.append(f"осталось ~{int(prog.get('eta_sec'))} с")
+    if prog.get("finished"):
+        parts.append(f"завершён за {prog.get('elapsed_sec')} с")
+    return " ".join(parts)
+
+
 def _print(data, as_json: bool) -> None:
     if as_json:
         print(util.dumps(data, indent=2))
@@ -258,6 +287,12 @@ def _print_human(data: dict) -> None:
         print(f"  создана: {r.get('created_at')}  состояние: {r.get('state')}  "
               f"CPG: {'да' if r.get('joern_used') else 'нет'}")
         print(f"  файлов={r.get('file_count')} узлов={r.get('node_count')} рёбер={r.get('edge_count')}")
+        # Прогресс — строкой сразу после размеров: агент, опрашивающий status
+        # во время переиндексации, должен видеть, что процесс идёт и сколько
+        # осталось, а не только «ревизия не готова».
+        line = _index_status_line(res)
+        if line:
+            print(line)
         print(f"  вектор: {'доступен' if res.get('vector_available') else 'НЕДОСТУПЕН'} "
               f"({res.get('embedding_model')})")
         cov = res.get("coverage") or {}
@@ -1876,6 +1911,46 @@ def cmd_catalog(args: argparse.Namespace, cfg: ProjectConfig | None = None) -> i
     return 0
 
 
+def _lock_progress_line(row: dict) -> str:
+    """Строка «на каком шаге живой прогон» для `locks` (пустая, если нет данных).
+
+    Читает `progress.json` того корпуса, чей замок держится. Нет файла или он от
+    другого pid — строка пустая: цифры чужого прогона выдать за свои нельзя.
+    """
+    config = str(row.get("config") or "")
+    if not config:
+        # Замок хранит имя корпуса, а не путь конфига: путь берём из реестра.
+        # Без реестра показываем только вердикт замка — лучше молчать, чем
+        # выдать проценты чужого корпуса за свои.
+        try:
+            from . import catalog as catalog_mod
+
+            entry = catalog_mod.Catalog().entries().get(str(row.get("category") or ""))
+            config = str((entry or {}).get("config") or "")
+        except Exception:  # noqa: BLE001
+            config = ""
+    if not config:
+        return ""
+    try:
+        from .config import load as load_config
+        from . import util as _util
+
+        cfg = load_config(config)
+        data = _util.loads((cfg.index_dir / "progress.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — прогресс необязателен для показа замка
+        return ""
+    if not isinstance(data, dict) or int(data.get("pid") or 0) != int(row.get("pid") or 0):
+        return ""
+    parts = [f"    шаг: {data.get('stage')}"]
+    if data.get("files_total"):
+        parts.append(f"{data.get('files_done')}/{data.get('files_total')} файлов")
+    if data.get("percent") is not None:
+        parts.append(f"{data.get('percent')}%")
+    if data.get("eta_sec") is not None:
+        parts.append(f"осталось ~{int(data.get('eta_sec'))} с")
+    return " ".join(parts)
+
+
 def cmd_locks(args: argparse.Namespace) -> int:
     """Замки индексации и реестра: состояние, уборка брошенных.
 
@@ -1917,6 +1992,12 @@ def cmd_locks(args: argparse.Namespace) -> int:
                   f"молчит={'—' if idle is None else f'{idle:.0f} с'}")
             if row["verdict"] != "alive":
                 print(f"    {row['reason']}")
+            else:
+                # Замок жив — показываем, НА КАКОМ ШАГЕ прогон: «жив» без
+                # процента не отвечает на вопрос «идёт или зависло».
+                line = _lock_progress_line(row)
+                if line:
+                    print(line)
         for row in removed:
             mark = "принудительно" if row.get("forced") else "брошенный"
             print(f"  снят ({mark}): {row['file']} — {row['reason']}")

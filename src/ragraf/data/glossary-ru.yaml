@@ -1,0 +1,321 @@
+# Глоссарий терминов: русская формулировка → слова идентификаторов.
+#
+# ЗАЧЕМ. Идентификатор в коде записан латиницей и слитно; вопрос звучит
+# по-русски. Токенизатор FTS уже делит `DischargePolicy` на `discharge`,
+# `policy` и `dischargepolicy`, поэтому английская сторона закрыта. Открыта
+# ровно одна дыра: русское слово не превращается в английское.
+#
+# ПОЧЕМУ НЕ ОГРОМНЫЙ СЛОВАРЬ НА КАЖДЫЙ ЯЗЫК. Язык кодирует СВОИ понятия
+# (C#: `свойство` → property, `переопределение` → override; PHP: `массив` →
+# array, `подключение` → include). Но 80 % технической лексики общая, и
+# дублировать её в шести словарях значит получить шесть расходящихся копий.
+# Поэтому здесь ДВА слоя: `core` (общий) и `lang` (языковые добавки), а третий
+# слой — `termlearn.py` — учится на doc-комментариях самого корпуса.
+#
+# ГРАНИЦЫ. Слой только ДОБАВЛЯЕТ слова к запросу и никогда не заменяет
+# исходные. Слова фильтруются по словарю идентификаторов корпуса: если слова
+# `discharge` в этом проекте нет ни в одном имени, оно не добавится — иначе
+# расширение тянуло бы случайные совпадения. Ошибка чтения файла не роняет
+# поиск: причина называется в ответе.
+#
+# ФОРМАТ ЗАПИСИ. Одна запись — один термин:
+#   ru:   формы, которые могут встретиться в вопросе (стемминг применяется)
+#   en:   слова идентификаторов, которые добавляются в запрос
+#   lang: необязательный язык; без него запись действует для всех
+#   ids:  необязательные готовые идентификаторы (точные имена, не слова)
+#
+# Автор: Mikhail Deynekin
+schema: 1
+updated: "2026-12-09"
+
+terms:
+
+  # ---------- общее ядро: то, что не зависит от языка ----------
+  - {ru: ["политика", "правило"], en: ["policy"]}
+  - {ru: ["версия"], en: ["version", "ver"]}
+  - {ru: ["проверка", "проверить", "валидация"], en: ["check", "validate", "validation", "verify"]}
+  - {ru: ["ошибка", "отказ", "сбой"], en: ["error", "fail", "failure", "exception"]}
+  - {ru: ["исключение"], en: ["exception", "throw"]}
+  - {ru: ["предел", "ограничение", "лимит"], en: ["limit", "max", "min", "bound"]}
+  - {ru: ["выбор", "выбрать", "select"], en: ["select", "choose", "pick", "choice"]}
+  - {ru: ["список"], en: ["list", "array", "collection"]}
+  - {ru: ["таблица"], en: ["table", "grid"]}
+  - {ru: ["строка"], en: ["row", "line", "string"]}
+  - {ru: ["колонка", "столбец"], en: ["column", "col"]}
+  - {ru: ["поле"], en: ["field"]}
+  - {ru: ["значение"], en: ["value", "val"]}
+  - {ru: ["ключ"], en: ["key"]}
+  - {ru: ["имя", "название"], en: ["name", "title", "label"]}
+  - {ru: ["заголовок", "шапка"], en: ["header", "title", "caption"]}
+  - {ru: ["текст"], en: ["text"]}
+  - {ru: ["файл"], en: ["file"]}
+  - {ru: ["путь"], en: ["path", "dir", "folder"]}
+  - {ru: ["каталог", "папка"], en: ["dir", "folder", "directory"]}
+  - {ru: ["настройка", "настройки", "параметр", "параметры"], en: ["setting", "settings", "config", "option", "param"]}
+  - {ru: ["конфигурация", "конфиг"], en: ["config", "configuration"]}
+  - {ru: ["состояние", "статус"], en: ["state", "status"]}
+  - {ru: ["режим"], en: ["mode"]}
+  - {ru: ["тип"], en: ["type", "kind"]}
+  - {ru: ["вид"], en: ["kind", "type"]}
+  - {ru: ["размер"], en: ["size", "length", "len"]}
+  - {ru: ["длина"], en: ["length", "len", "count"]}
+  - {ru: ["количество", "число"], en: ["count", "number", "num", "total"]}
+  - {ru: ["время"], en: ["time", "timestamp"]}
+  - {ru: ["дата"], en: ["date"]}
+  - {ru: ["интервал", "период"], en: ["interval", "period", "timeout"]}
+  - {ru: ["таймаут", "ожидание"], en: ["timeout", "wait", "delay"]}
+  - {ru: ["задержка"], en: ["delay", "latency"]}
+  - {ru: ["очередь"], en: ["queue"]}
+  - {ru: ["поток"], en: ["thread", "stream", "flow"]}
+  - {ru: ["процесс"], en: ["process", "proc"]}
+  - {ru: ["задача"], en: ["task", "job"]}
+  - {ru: ["событие"], en: ["event"]}
+  - {ru: ["обработчик"], en: ["handler", "callback", "listener"]}
+  - {ru: ["сообщение"], en: ["message", "msg"]}
+  - {ru: ["ответ"], en: ["response", "reply", "answer"]}
+  - {ru: ["запрос"], en: ["request", "query"]}
+  - {ru: ["ответ сервера"], en: ["response"]}
+  - {ru: ["сервер"], en: ["server"]}
+  - {ru: ["клиент"], en: ["client"]}
+  - {ru: ["порт"], en: ["port"]}
+  - {ru: ["соединение", "подключение"], en: ["connect", "connection", "open"]}
+  - {ru: ["отключение", "закрытие"], en: ["close", "disconnect", "shutdown"]}
+  - {ru: ["передача", "отправка"], en: ["send", "write", "transmit", "tx"]}
+  - {ru: ["приём", "получение", "чтение"], en: ["read", "recv", "receive", "rx"]}
+  - {ru: ["запись"], en: ["write", "save", "record"]}
+  - {ru: ["сохранение", "сохранить"], en: ["save", "store", "persist"]}
+  - {ru: ["загрузка", "загрузить"], en: ["load", "upload", "download"]}
+  - {ru: ["выгрузка"], en: ["export", "upload"]}
+  - {ru: ["импорт"], en: ["import"]}
+  - {ru: ["экспорт"], en: ["export"]}
+  - {ru: ["копия", "копирование"], en: ["copy", "duplicate", "clone"]}
+  - {ru: ["резервная копия", "бэкап"], en: ["backup", "bak", "snapshot"]}
+  - {ru: ["восстановление", "откат"], en: ["restore", "rollback", "revert"]}
+  - {ru: ["удаление", "удалить"], en: ["delete", "remove", "drop"]}
+  - {ru: ["создание", "создать"], en: ["create", "new", "make", "build"]}
+  - {ru: ["изменение", "изменить", "правка"], en: ["update", "edit", "modify", "change"]}
+  - {ru: ["добавление", "добавить"], en: ["add", "append", "insert"]}
+  - {ru: ["поиск", "найти"], en: ["search", "find", "lookup", "query"]}
+  - {ru: ["фильтр", "фильтрация"], en: ["filter", "where"]}
+  - {ru: ["сортировка", "сортировать"], en: ["sort", "order", "orderby"]}
+  - {ru: ["группировка", "группа"], en: ["group", "groupby"]}
+  - {ru: ["сумма", "итог", "всего"], en: ["sum", "total", "amount"]}
+  - {ru: ["среднее"], en: ["average", "avg", "mean"]}
+  - {ru: ["процент", "доля"], en: ["percent", "share", "ratio", "rate"]}
+  - {ru: ["коэффициент"], en: ["factor", "coefficient", "ratio", "k"]}
+  - {ru: ["формула", "расчёт", "вычисление"], en: ["calc", "calculate", "compute", "formula"]}
+  - {ru: ["результат"], en: ["result", "res", "outcome"]}
+  - {ru: ["отчёт"], en: ["report"]}
+  - {ru: ["шаблон"], en: ["template", "pattern", "format"]}
+  - {ru: ["формат"], en: ["format", "fmt"]}
+  - {ru: ["кодировка", "код"], en: ["encoding", "codec", "code"]}
+  - {ru: ["шифрование", "зашифровать"], en: ["encrypt", "crypt", "cipher", "aes"]}
+  - {ru: ["расшифровка", "дешифровать"], en: ["decrypt", "decipher"]}
+  - {ru: ["хеш", "хэш", "контрольная сумма"], en: ["hash", "sha", "checksum", "crc"]}
+  - {ru: ["пароль"], en: ["password", "passwd", "pwd"]}
+  - {ru: ["доступ", "права"], en: ["access", "permission", "rights", "role"]}
+  - {ru: ["пользователь"], en: ["user", "account"]}
+  - {ru: ["роль"], en: ["role"]}
+  - {ru: ["сессия"], en: ["session"]}
+  - {ru: ["токен"], en: ["token"]}
+  - {ru: ["лицензия"], en: ["licence", "license"]}
+  - {ru: ["журнал", "лог", "логирование"], en: ["log", "logger", "journal"]}
+  - {ru: ["история"], en: ["history", "hist"]}
+  - {ru: ["метрика", "измерение"], en: ["metric", "measure", "measurement"]}
+  - {ru: ["статистика"], en: ["stat", "stats", "statistics"]}
+  - {ru: ["проверка состояния", "здоровье"], en: ["health", "status", "ping"]}
+  - {ru: ["тест", "тесты", "проверка тестами"], en: ["test", "spec", "assert"]}
+  - {ru: ["сборка", "собрать"], en: ["build", "compile"]}
+  - {ru: ["запуск", "старт", "начать"], en: ["start", "run", "launch", "init", "begin"]}
+  - {ru: ["остановка", "стоп", "завершение"], en: ["stop", "end", "finish", "abort", "halt"]}
+  - {ru: ["пауза"], en: ["pause", "suspend"]}
+  - {ru: ["повтор", "повторить"], en: ["retry", "repeat", "again"]}
+  - {ru: ["синхронизация"], en: ["sync", "synchronize"]}
+  - {ru: ["блокировка", "замок"], en: ["lock", "mutex", "semaphore"]}
+  - {ru: ["ожидание блокировки"], en: ["wait", "lock"]}
+  - {ru: ["память"], en: ["memory", "mem", "buffer"]}
+  - {ru: ["буфер"], en: ["buffer", "buf"]}
+  - {ru: ["массив"], en: ["array", "arr", "list"]}
+  - {ru: ["словарь", "отображение"], en: ["dictionary", "dict", "map"]}
+  - {ru: ["множество"], en: ["set", "hashset"]}
+  - {ru: ["индекс"], en: ["index", "idx"]}
+  - {ru: ["итерация", "цикл"], en: ["loop", "for", "foreach", "iterate", "while"]}
+  - {ru: ["условие", "ветвление"], en: ["if", "condition", "branch", "switch"]}
+  - {ru: ["возврат", "вернуть"], en: ["return", "result"]}
+  - {ru: ["инициализация"], en: ["init", "initialize", "setup"]}
+  - {ru: ["очистка", "сброс"], en: ["clear", "reset", "cleanup"]}
+  - {ru: ["время жизни"], en: ["lifetime", "ttl", "expire"]}
+  - {ru: ["срок действия", "истечение"], en: ["expire", "expiry", "ttl", "valid"]}
+  - {ru: ["владелец"], en: ["owner", "author"]}
+  - {ru: ["ссылка"], en: ["link", "ref", "reference", "url"]}
+  - {ru: ["адрес"], en: ["address", "addr", "url"]}
+  - {ru: ["хост"], en: ["host", "hostname"]}
+  - {ru: ["сеть"], en: ["net", "network"]}
+  - {ru: ["устройство", "прибор"], en: ["device", "instrument"]}
+  - {ru: ["драйвер"], en: ["driver"]}
+  - {ru: ["порт устройства", "com-порт"], en: ["serial", "com", "port"]}
+  - {ru: ["прошивка"], en: ["firmware", "fw"]}
+  - {ru: ["команда"], en: ["command", "cmd"]}
+  - {ru: ["кадр", "пакет"], en: ["frame", "packet", "package"]}
+  - {ru: ["байт"], en: ["byte", "bytes"]}
+  - {ru: ["бит"], en: ["bit", "bits"]}
+  - {ru: ["сумма по модулю", "контроль"], en: ["crc", "checksum"]}
+  - {ru: ["ток", "сила тока"], en: ["current", "amp", "ampere"]}
+  - {ru: ["напряжение"], en: ["voltage", "volt"]}
+  - {ru: ["ёмкость", "емкость"], en: ["capacity", "cap"]}
+  - {ru: ["сопротивление"], en: ["resistance", "resistor"]}
+  - {ru: ["мощность"], en: ["power", "watt"]}
+  - {ru: ["температура"], en: ["temperature", "temp"]}
+  - {ru: ["разряд", "разрядка"], en: ["discharge"]}
+  - {ru: ["заряд", "зарядка"], en: ["charge", "charging"]}
+  - {ru: ["батарея", "аккумулятор"], en: ["battery", "batt", "accu"]}
+  - {ru: ["ячейка", "элемент"], en: ["cell", "element", "item"]}
+  - {ru: ["канал"], en: ["channel", "chan"]}
+  - {ru: ["линия"], en: ["line", "row"]}
+  - {ru: ["серия", "линейка"], en: ["series", "line"]}
+  - {ru: ["модель"], en: ["model"]}
+  - {ru: ["поколение"], en: ["generation", "gen"]}
+  - {ru: ["диалект"], en: ["dialect"]}
+  - {ru: ["профиль"], en: ["profile"]}
+  - {ru: ["каталог приборов", "реестр приборов"], en: ["catalog", "registry"]}
+  - {ru: ["опознание", "определение прибора"], en: ["detect", "detection", "identify", "identity"]}
+  - {ru: ["достоверность"], en: ["confidence", "certainty"]}
+  - {ru: ["отказ от определения", "неоднозначность"], en: ["ambiguous", "unsupported"]}
+  - {ru: ["транспозиция"], en: ["transposition", "transpose"]}
+  - {ru: ["отчёт по испытанию"], en: ["report"]}
+  - {ru: ["испытание"], en: ["test", "trial", "run"]}
+
+  # ---------- C# ----------
+  - {lang: csharp, ru: ["свойство", "свойства"], en: ["property", "prop"]}
+  - {lang: csharp, ru: ["поле класса"], en: ["field"]}
+  - {lang: csharp, ru: ["метод"], en: ["method"]}
+  - {lang: csharp, ru: ["конструктор"], en: ["constructor", "ctor"]}
+  - {lang: csharp, ru: ["деструктор"], en: ["destructor", "finalizer"]}
+  - {lang: csharp, ru: ["переопределение", "переопределить"], en: ["override"]}
+  - {lang: csharp, ru: ["перегрузка", "перегрузить"], en: ["overload"]}
+  - {lang: csharp, ru: ["наследование", "наследник", "базовый класс"], en: ["base", "inherit", "derived", "subclass", "superclass"]}
+  - {lang: csharp, ru: ["интерфейс"], en: ["interface"]}
+  - {lang: csharp, ru: ["абстрактный"], en: ["abstract", "virtual"]}
+  - {lang: csharp, ru: ["статический"], en: ["static"]}
+  - {lang: csharp, ru: ["обобщение", "дженерик", "параметр типа"], en: ["generic", "t"]}
+  - {lang: csharp, ru: ["делегат"], en: ["delegate", "func", "action"]}
+  - {lang: csharp, ru: ["событие подписка"], en: ["event", "subscribe", "handler"]}
+  - {lang: csharp, ru: ["асинхронный", "асинхронно"], en: ["async", "await", "task"]}
+  - {lang: csharp, ru: ["потокобезопасность"], en: ["lock", "interlocked", "concurrent"]}
+  - {lang: csharp, ru: ["пространство имён"], en: ["namespace"]}
+  - {lang: csharp, ru: ["сборка проект"], en: ["assembly", "project", "csproj"]}
+  - {lang: csharp, ru: ["атрибут"], en: ["attribute", "attr"]}
+  - {lang: csharp, ru: ["перечисление"], en: ["enum", "enumeration"]}
+  - {lang: csharp, ru: ["структура"], en: ["struct", "structure"]}
+  - {lang: csharp, ru: ["запись", "рекорд"], en: ["record"]}
+  - {lang: csharp, ru: ["форма окно"], en: ["form", "window"]}
+  - {lang: csharp, ru: ["элемент управления", "контрол"], en: ["control", "widget"]}
+  - {lang: csharp, ru: ["кнопка"], en: ["button", "btn"]}
+  - {lang: csharp, ru: ["меню"], en: ["menu", "menuitem"]}
+  - {lang: csharp, ru: ["поле ввода"], en: ["textbox", "input", "edit"]}
+  - {lang: csharp, ru: ["надпись", "метка"], en: ["label"]}
+  - {lang: csharp, ru: ["таблица данных", "сетка"], en: ["grid", "datagrid", "table"]}
+  - {lang: csharp, ru: ["диалог"], en: ["dialog", "messagebox"]}
+  - {lang: csharp, ru: ["сериализация"], en: ["serialize", "serializer", "json"]}
+  - {lang: csharp, ru: ["исключение поймать"], en: ["catch", "try", "finally"]}
+  - {lang: csharp, ru: ["одноразовый", "освобождение ресурсов"], en: ["dispose", "using", "idsposable"]}
+  - {lang: csharp, ru: ["linq", "выборка из коллекции"], en: ["linq", "where", "select"]}
+  - {lang: csharp, ru: ["строка форматирования"], en: ["format", "stringbuilder", "tostring"]}
+  - {lang: csharp, ru: ["порт последовательный"], en: ["serialport", "com"]}
+  - {lang: csharp, ru: ["лицензия программа"], en: ["licence", "license", "licensed"]}
+
+  # ---------- PHP ----------
+  - {lang: php, ru: ["массив"], en: ["array", "arr"]}
+  - {lang: php, ru: ["подключение файла", "включение"], en: ["include", "require", "once"]}
+  - {lang: php, ru: ["пространство имён php"], en: ["namespace", "use"]}
+  - {lang: php, ru: ["черта", "трейт"], en: ["trait"]}
+  - {lang: php, ru: ["замыкание"], en: ["closure", "anonymous"]}
+  - {lang: php, ru: ["суперглобальный"], en: ["_get", "_post", "_server", "_session", "global"]}
+  - {lang: php, ru: ["запрос к базе"], en: ["query", "prepare", "execute", "pdo", "mysqli"]}
+  - {lang: php, ru: ["выборка из базы"], en: ["select", "fetch", "fetchall"]}
+  - {lang: php, ru: ["шаблон страницы"], en: ["template", "tpl", "view"]}
+  - {lang: php, ru: ["маршрут", "роут"], en: ["route", "router", "action"]}
+  - {lang: php, ru: ["сессия пользователя"], en: ["session"]}
+  - {lang: php, ru: ["куки", "cookie"], en: ["cookie"]}
+  - {lang: php, ru: ["заголовок http"], en: ["header"]}
+  - {lang: php, ru: ["перенаправление", "редирект"], en: ["redirect", "location"]}
+
+  # ---------- JavaScript / TypeScript ----------
+  - {lang: javascript, ru: ["стрелочная функция"], en: ["arrow", "lambda"]}
+  - {lang: javascript, ru: ["обещание", "промис"], en: ["promise", "then", "resolve"]}
+  - {lang: javascript, ru: ["модуль"], en: ["module", "export", "import"]}
+  - {lang: javascript, ru: ["компонент"], en: ["component"]}
+  - {lang: javascript, ru: ["состояние компонента"], en: ["state", "usestate", "store"]}
+  - {lang: javascript, ru: ["обработчик события dom"], en: ["addeventlistener", "onclick", "event"]}
+  - {lang: javascript, ru: ["запрос fetch"], en: ["fetch", "ajax", "xhr", "axios"]}
+  - {lang: javascript, ru: ["сериализация json"], en: ["json", "parse", "stringify"]}
+  - {lang: javascript, ru: ["асинхронная функция"], en: ["async", "await"]}
+  - {lang: javascript, ru: ["колбэк"], en: ["callback", "cb"]}
+  - {lang: javascript, ru: ["замыкание js"], en: ["closure"]}
+  - {lang: javascript, ru: ["прототип"], en: ["prototype", "proto"]}
+  - {lang: javascript, ru: ["переменная окружения"], en: ["env", "process"]}
+
+  # ---------- CSS ----------
+  - {lang: css, ru: ["отступ", "внутренний отступ"], en: ["padding"]}
+  - {lang: css, ru: ["внешний отступ"], en: ["margin"]}
+  - {lang: css, ru: ["граница", "рамка"], en: ["border", "outline"]}
+  - {lang: css, ru: ["ширина"], en: ["width", "w"]}
+  - {lang: css, ru: ["высота"], en: ["height", "h"]}
+  - {lang: css, ru: ["цвет"], en: ["color", "background"]}
+  - {lang: css, ru: ["фон"], en: ["background", "bg"]}
+  - {lang: css, ru: ["шрифт"], en: ["font", "fontfamily", "fontsize"]}
+  - {lang: css, ru: ["выравнивание"], en: ["align", "justify", "textalign"]}
+  - {lang: css, ru: ["позиция"], en: ["position", "absolute", "relative"]}
+  - {lang: css, ru: ["слой", "наложение"], en: ["zindex", "layer", "stack"]}
+  - {lang: css, ru: ["тень"], en: ["shadow", "boxshadow"]}
+  - {lang: css, ru: ["скругление"], en: ["radius", "borderradius"]}
+  - {lang: css, ru: ["переход", "анимация"], en: ["transition", "animation", "keyframes"]}
+  - {lang: css, ru: ["адаптивность", "медиазапрос"], en: ["media", "responsive", "breakpoint"]}
+  - {lang: css, ru: ["сетка раскладки"], en: ["grid", "flex", "layout"]}
+  - {lang: css, ru: ["тема оформления"], en: ["theme", "dark", "light"]}
+
+  # ---------- HTML ----------
+  - {lang: html, ru: ["ссылка html"], en: ["href", "anchor", "a"]}
+  - {lang: html, ru: ["картинка", "изображение"], en: ["img", "image", "src"]}
+  - {lang: html, ru: ["форма html"], en: ["form", "input", "submit"]}
+  - {lang: html, ru: ["таблица html"], en: ["table", "tr", "td", "th"]}
+  - {lang: html, ru: ["список html"], en: ["ul", "ol", "li"]}
+  - {lang: html, ru: ["раздел", "секция"], en: ["section", "div", "article"]}
+  - {lang: html, ru: ["навигация"], en: ["nav", "navigation", "menu"]}
+  - {lang: html, ru: ["подвал"], en: ["footer"]}
+  - {lang: html, ru: ["шапка страницы"], en: ["header"]}
+  - {lang: html, ru: ["атрибут"], en: ["attribute", "attr"]}
+
+  # ---------- Perl ----------
+  - {lang: perl, ru: ["хэш", "ассоциативный массив"], en: ["hash", "hashref"]}
+  - {lang: perl, ru: ["массив perl"], en: ["array", "aref", "list"]}
+  - {lang: perl, ru: ["подпрограмма", "сабрутина"], en: ["sub", "subroutine"]}
+  - {lang: perl, ru: ["ссылка на хэш"], en: ["hashref", "ref"]}
+  - {lang: perl, ru: ["регулярное выражение"], en: ["regex", "regexp", "match"]}
+  - {lang: perl, ru: ["пакет perl"], en: ["package", "module"]}
+  - {lang: perl, ru: ["модуль perl"], en: ["use", "require", "pm"]}
+  - {lang: perl, ru: ["дескриптор файла"], en: ["filehandle", "fh", "open"]}
+  - {lang: perl, ru: ["соединение с базой perl"], en: ["dbh", "dbi", "connect"]}
+  - {lang: perl, ru: ["параметры запроса cgi"], en: ["param", "cgi", "query"]}
+
+  # ---------- Python ----------
+  - {lang: python, ru: ["декоратор"], en: ["decorator", "wraps"]}
+  - {lang: python, ru: ["генератор"], en: ["generator", "yield"]}
+  - {lang: python, ru: ["контекстный менеджер"], en: ["contextmanager", "with", "enter"]}
+  - {lang: python, ru: ["список python", "перебор"], en: ["list", "comprehension"]}
+  - {lang: python, ru: ["словарь python"], en: ["dict", "dictionary"]}
+  - {lang: python, ru: ["модуль python"], en: ["module", "import"]}
+  - {lang: python, ru: ["исключение python"], en: ["except", "raise", "error"]}
+  - {lang: python, ru: ["аргументы командной строки"], en: ["argparse", "argv", "args"]}
+
+  # ---------- SQL / данные ----------
+  - {lang: sql, ru: ["выборка", "select запрос"], en: ["select", "from", "where"]}
+  - {lang: sql, ru: ["вставка"], en: ["insert", "into", "values"]}
+  - {lang: sql, ru: ["обновление записи"], en: ["update", "set"]}
+  - {lang: sql, ru: ["удаление записи"], en: ["delete", "from"]}
+  - {lang: sql, ru: ["объединение таблиц", "джойн"], en: ["join", "left", "inner"]}
+  - {lang: sql, ru: ["первичный ключ"], en: ["primary", "pk", "id"]}
+  - {lang: sql, ru: ["внешний ключ"], en: ["foreign", "fk", "references"]}
+  - {lang: sql, ru: ["индекс базы"], en: ["index", "idx"]}
+  - {lang: sql, ru: ["миграция"], en: ["migration", "migrate", "upgrade"]}
+  - {lang: sql, ru: ["транзакция"], en: ["transaction", "commit", "rollback"]}

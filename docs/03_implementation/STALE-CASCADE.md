@@ -16,9 +16,9 @@
 | закрытие пометок после пересчёта | `src/ragraf/provenance.py:912` |
 | три вида вызова одним входом | `src/ragraf/provenance.py:924` |
 | автоматические пометки при индексации | `src/ragraf/provenance.py:971` |
-| хук индексатора (после сборки производных фактов) | `src/ragraf/indexer.py:764` |
+| хук индексатора (после сборки производных фактов) | `src/ragraf/indexer.py:774` |
 | тот же хук в сборке документного графа | `src/ragraf/docgraph_extract.py:404` |
-| операция фасада `stale_cascade` | `src/ragraf/facade.py:7033` |
+| операция фасада `stale_cascade` | `src/ragraf/facade.py:7200` |
 | свойства | `tests/test_provenance.py:327` (раздел 5б) |
 
 ## 2. Почему отдельная таблица, а не колонка в `stale_edge`

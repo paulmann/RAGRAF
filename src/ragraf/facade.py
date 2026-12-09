@@ -207,6 +207,23 @@ def callers_verdict(stated: int, derived: int, *, cpg_used: bool,
     return {"proven": proven, "cpg": cpg, "proven_reason": reason}
 
 
+_CYRILLIC_RE = None
+
+
+def _has_cyrillic(text: str) -> bool:
+    """Есть ли в запросе русские слова (только тогда работает глоссарий).
+
+    Проверка по символам, а не по языку: запрос может быть смешанным
+    («политика Discharge»), и тогда перевод нужен именно для русской части.
+    """
+    global _CYRILLIC_RE
+    if _CYRILLIC_RE is None:
+        import re as _re
+
+        _CYRILLIC_RE = _re.compile(r"[А-Яа-яЁё]")
+    return bool(_CYRILLIC_RE.search(text or ""))
+
+
 def _snippet_head(raw: str, width: int) -> str:
     """Фрагмент чанка: служебный заголовок плюс первая строка кода, в границах width.
 
@@ -3118,6 +3135,78 @@ class Facade:
                       "entry_id": int(r["id"]), "suggest": "live_read"}
         return {k: v for k, v in out.items() if not v.get("resolved")}
 
+    def _read_progress(self) -> dict:
+        """Прогресс текущего (или последнего) прогона — из `progress.json`.
+
+        Файл пишет индексатор (`Indexer._progress`), а читает его каждый, кто
+        спрашивает состояние: `status`, `index_status`, `locks`, панель.
+        Поле `live` говорит, идёт ли прогон СЕЙЧАС: цифры без этого признака
+        можно принять за текущие, хотя они от прошлого прогона.
+        """
+        from . import proc_lifecycle
+
+        path = self.cfg.index_dir / "progress.json"
+        try:
+            data = util.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — нет файла — нет прогресса
+            return {}
+        if not isinstance(data, dict) or not data:
+            return {}
+        pid = int(data.get("pid") or 0)
+        data["live"] = bool(pid and not data.get("finished")
+                            and proc_lifecycle._alive(pid))
+        return data
+
+    def _glossary(self):
+        """Глоссарий терминов, прочитанный один раз на фасад.
+
+        Файл неизменяем во время работы, а разбор YAML на каждом запросе — это
+        десятки миллисекунд на хит, которые ничего не дают.
+        """
+        cached = getattr(self, "_glossary_cache", None)
+        if cached is not None:
+            return cached
+        from . import glossary as glossary_mod
+
+        book = glossary_mod.load()
+        self._glossary_cache = book
+        return book
+
+    def corpus_vocabulary(self, rev: str) -> tuple[set[str], set[str]]:
+        """Слова имён корпуса и языки ревизии — один раз на ревизию.
+
+        Словарь имён — ограничитель расширения (`glossary.expand(vocab=…)`):
+        без него «лицензия» → `license` тянула бы термин, которого в этом коде
+        нет. Языки нужны, чтобы не применять раздел CSS к корпусу на C#.
+
+        Цена: один проход по `node.name` без учёта заглушек. На 8 тыс. узлов —
+        единицы миллисекунд; кэш привязан к ревизии, чтобы после переиндексации
+        словарь не остался прошлым.
+        """
+        cached = getattr(self, "_vocab_cache", None)
+        if cached is not None and cached.get("rev") == rev:
+            return cached["vocab"], cached["langs"]
+        from . import glossary as glossary_mod
+
+        names: list[str] = []
+        try:
+            rows = self.graph.execute(
+                "SELECT name FROM node WHERE rev_id = ?"
+                " AND kind NOT IN ('file','external') AND name IS NOT NULL", (rev,))
+            names = [str(r["name"]) for r in rows]
+        except Exception:  # noqa: BLE001 — без словаря расширение просто не сузится
+            names = []
+        vocab = glossary_mod.corpus_vocabulary(names)
+        langs: set[str] = set()
+        try:
+            langs = {str(r["lang"]) for r in self.graph.execute(
+                "SELECT DISTINCT lang FROM file WHERE rev_id = ?", (rev,))
+                if r["lang"]}
+        except Exception:  # noqa: BLE001
+            langs = set()
+        self._vocab_cache = {"rev": rev, "vocab": vocab, "langs": langs}
+        return vocab, langs
+
     def canon_notes(self) -> dict:
         """Карта копий на текущую ревизию (W3): считается один раз на фасад.
 
@@ -3184,6 +3273,11 @@ class Facade:
         cached = self._status_snapshot_read(rev)
         if cached is not None:
             cached["freshness"] = self._freshness
+            # Прогресс живёт ВНЕ снимка: он меняется каждую секунду, а снимок —
+            # только по индексации. Читается всегда и только здесь.
+            progress = self._read_progress()
+            if progress:
+                cached.setdefault("result", {})["progress"] = progress
             return cached
         cov = self._coverage(rev)
         row = self.graph.execute(
@@ -3288,6 +3382,12 @@ class Facade:
             env.limits.append(problems[-1])
         payload = env.to_dict()
         self._status_snapshot_write(rev, payload)
+        # В снимок прогресс не попадает (он живой), а в ответ — попадает;
+        # агент, спросивший status во время переиндексации, видит стадию,
+        # файлы, процент и оценку остатка.
+        progress = self._read_progress()
+        if progress:
+            payload.setdefault("result", {})["progress"] = progress
         return payload
 
     # ---------------- снимок index_status (шаг 0.3) ----------------
@@ -4904,6 +5004,47 @@ class Facade:
                 env.limits.append(f"словарь понятий не прочитан: {concepts.error}")
         except Exception as exc:  # noqa: BLE001 — словарь не имеет права ронять поиск
             env.limits.append(f"словарь понятий недоступен: {type(exc).__name__}")
+        # ТЕРМИНЫ: глоссарий + выученные пары (отдельный канал слияния).
+        #
+        # Замер 09.12.2026: русская формулировка не содержит ни одного слова
+        # идентификатора, а вектор один вытягивает не всё. Глоссарий даёт
+        # ОБЩИЕ термины («проверка» → check/validate), выученные пары — СВОИ
+        # для корпуса («политика разряда» → discharge/policy). Оба источника
+        # фильтруются словарём имён корпуса: слово, которого в коде нет, не
+        # добавляется.
+        terms_added: list[str] = []
+        terms_hits: list[dict] = []
+        if _has_cyrillic(query):
+            try:
+                from . import glossary as glossary_mod
+                from . import termlearn
+
+                vocab, langs = self.corpus_vocabulary(rev)
+                book = self._glossary()
+                added, hits = book.expand(query, vocab, langs)
+                if book.error:
+                    env.limits.append(f"глоссарий не прочитан: {book.error}")
+                learned_added: list[str] = []
+                learned_hits: list[dict] = []
+                stems = {glossary_mod.stem_ru(w) for w in glossary_mod.ru_words(query)}
+                rows = self.lexvec.terms(rev, stems)
+                if rows:
+                    pairs = [termlearn.Pair(ru=str(r["ru"]), en=str(r["en"]),
+                                            weight=int(r["weight"]))
+                             for r in rows]
+                    learned_added, learned_hits = termlearn.expand(pairs, query, vocab)
+                terms_added = list(dict.fromkeys([*added, *learned_added]))
+                terms_hits = [*
+                              [{**h, "source": "glossary"} for h in hits],
+                              *learned_hits]
+                if terms_added:
+                    env.extra["terms_applied"] = terms_hits
+                    env.extra["terms_terms"] = terms_added
+                if getattr(self.lexvec, "term_error", ""):
+                    env.limits.append("выученные пары недоступны: "
+                                      + self.lexvec.term_error)
+            except Exception as exc:  # noqa: BLE001 — термины необязательны
+                env.limits.append(f"расширение терминов не выполнено: {type(exc).__name__}")
         vector = None
         if self.embedder.available():
             try:
@@ -4918,7 +5059,33 @@ class Facade:
         # (символ, файловое окно, документ), и без запаса `limit` съедался бы
         # копиями одного и того же файла.
         fetch = max(int(limit) * 3, 12) if not kinds else max(int(limit) * 20, 200)
-        hits = self.lexvec.search_hybrid(rev, search_query, vector, limit=fetch)
+        # ВЕС КАНАЛА ТЕРМИНОВ — ЗАМЕРЕННЫЙ ВЫБОР, А НЕ КОНСТАНТА.
+        #
+        # Замер 09.12.2026 (10 вопросов CONBAT, rev-0024):
+        #   с векторами   — вес 0,0 → 7/10, средний ранг 3,4;
+        #                    0,3 → 7/10, 4,3; 0,5 → 7/10, 4,6; 0,8 → 7/10, 4,9;
+        #   без векторов — 0,0 → 6/10, средний ранг 5,3;
+        #                    0,8 → 6/10, средний ранг 3,3.
+        #
+        # Смысл: векторный канал уже несёт перевод (смысловой ключ чанка — это
+        # `discharge policy`, а не `DischargePolicy`), и словарь рядом с ним
+        # ДУБЛИРУЕТ сигнал — дубль размывает точное совпадение. А когда вектора
+        # нет (нет модели, нет библиотеки, чужая ревизия), словарь остаётся
+        # единственным мостом — и тогда он поднимает ранг почти вдвое.
+        terms_weight = (0.8 if vector is None else 0.0)
+        override = getattr(self, "terms_weight", None)
+        if override is not None:
+            terms_weight = float(override)
+        hits = self.lexvec.search_hybrid(
+            rev, search_query, vector, limit=fetch,
+            extra_query=(" ".join(terms_added) if terms_weight > 0 else ""),
+            extra_weight=terms_weight)
+        if terms_added and terms_weight <= 0:
+            env.extra["terms_used"] = False
+            env.limits.append(
+                "термины не применены: векторный канал доступен и уже несёт перевод "
+                f"(слов было {len(terms_added)}; вес можно задать явно)"
+            )
         # Один путь — одно место в ответе: лучший (первый по порядку выдачи) хит
         # на файл. Повтор пути читается агентом как «нашлось больше», хотя
         # файл тот же; проверка — tests/test_usefulness_contract.py.

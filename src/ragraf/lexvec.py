@@ -147,6 +147,8 @@ class LexVecStore:
         # слиянии (`search_hybrid`). Читает фасад, чтобы ответ называл
         # поправку, а не молчал о ней.
         self.last_role_prior: dict[str, int] = {}
+        # Причина, по которой выученные пары не записались (называется в отчёте).
+        self.term_error = ""
         if self.writable:
             store.init_lexvec(self.conn)
             self.vec_ok = store.ensure_vec_table(self.conn)
@@ -593,7 +595,8 @@ class LexVecStore:
         return out
 
     def search_hybrid(
-        self, rev_id: str, query: str, query_vector: list[float] | None, limit: int = 20
+        self, rev_id: str, query: str, query_vector: list[float] | None, limit: int = 20,
+        *, extra_query: str = "", extra_weight: float = 0.8,
     ) -> list[SearchHit]:
         """Взвешенное RRF-слияние лексики и вектора.
 
@@ -620,6 +623,16 @@ class LexVecStore:
         настройки — иначе замер пользы теряет смысл.
         """
         lex = self.search_lexical(rev_id, query, limit=limit * 2)
+        # ТРЕТИЙ КАНАЛ: слова-термины (глоссарий + выученные пары).
+        #
+        # Зачем отдельный канал, а не дописывание слов к запросу. Дописанное
+        # слово меняет BM25 всего запроса и может утопить точное совпадение;
+        # отдельный список входит в слияние со СВОИМ весом, и в `why` видно,
+        # откуда пришёл хит. Вес ниже лексики (0,8): термин — это перевод,
+        # а не то, что написал спрашивающий.
+        extra: list[SearchHit] = []
+        if extra_query.strip():
+            extra = self.search_lexical(rev_id, extra_query, limit=limit * 2)
         vec: list[SearchHit] = []
         if query_vector:
             vec = self.search_vector(rev_id, query_vector, limit=limit * 2)
@@ -631,7 +644,10 @@ class LexVecStore:
                     vec = []
 
         if not vec:
-            return lex[:limit]
+            # Вектора нет — слияние всё равно возможно: лексика + термины.
+            if not extra:
+                return lex[:limit]
+            vec = []
 
         lex_weight = 1.0
         # ВЕС ВЕКТОРА ПОДНЯТ С 0,6 ДО 1,0 (09.12.2026).
@@ -686,6 +702,10 @@ class LexVecStore:
             fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + vec_weight / (k + rank + 1)
             why.setdefault(hit.chunk_id, []).append("вектор")
             payload.setdefault(hit.chunk_id, hit)
+        for rank, hit in enumerate(extra):
+            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + extra_weight / (k + rank + 1)
+            why.setdefault(hit.chunk_id, []).append("термины")
+            payload.setdefault(hit.chunk_id, hit)
 
         out: list[SearchHit] = []
         for chunk_id, score in sorted(fused.items(), key=lambda kv: -kv[1]):
@@ -727,6 +747,59 @@ class LexVecStore:
             hit.why = "совпало по: " + ", ".join(sorted(set(why[chunk_id])))
             out.append(hit)
         return out
+
+    # ---------------- выученные пары терминов ----------------
+
+    def add_terms(self, rev_id: str, pairs) -> int:
+        """Записать выученные пары ревизии (с заменой прежних).
+
+        Замена, а не дополнение: пары — факт о текущем коде. Оставленная от
+        прошлой ревизии пара добавляла бы слово, которого в коде уже нет.
+        """
+        if not self.writable:
+            return 0
+        rows = [(rev_id, str(p.ru), str(p.en), int(p.weight)) for p in pairs]
+        try:
+            self.conn.execute("DELETE FROM term_map WHERE rev_id = ?", (rev_id,))
+            if rows:
+                store.executemany_chunked(
+                    self.conn,
+                    "INSERT OR REPLACE INTO term_map(rev_id, ru, `en`, weight)"
+                    " VALUES(?,?,?,?)",
+                    rows, batch=max(500, self.cfg.index.batch_size),
+                )
+            self.conn.commit()
+        except sqlite3.Error as exc:  # noqa: BLE001 — пары необязательны
+            self.term_error = f"{type(exc).__name__}: {exc}"
+            return 0
+        return len(rows)
+
+    def terms(self, rev_id: str, stems: set[str], limit: int = 200) -> list[dict]:
+        """Пары для указанных стеблей, по убыванию веса."""
+        if not stems:
+            return []
+        marks = ",".join("?" for _ in stems)
+        try:
+            rows = self.conn.execute(
+                f"SELECT ru, `en`, weight FROM term_map"
+                f" WHERE rev_id = ? AND ru IN ({marks})"
+                f" ORDER BY weight DESC LIMIT ?",
+                (rev_id, *sorted(stems), int(limit)),
+            ).fetchall()
+        except sqlite3.Error:
+            return []
+        return [{"ru": str(r["ru"]), "en": str(r["en"]),
+                 "weight": int(r["weight"] or 0)} for r in rows]
+
+    def term_count(self, rev_id: str) -> int:
+        """Сколько пар выучено на ревизии (для отчёта и проверок)."""
+        try:
+            row = self.conn.execute(
+                "SELECT COUNT(*) AS n FROM term_map WHERE rev_id = ?", (rev_id,)
+            ).fetchone()
+        except sqlite3.Error:
+            return 0
+        return int(row["n"] if row is not None else 0)
 
     def chunk_texts(self, rev_id: str, chunk_ids: list[str]) -> dict[str, str]:
         """Сырой текст чанков по идентификаторам — пакетом, одним обращением к базе.

@@ -435,7 +435,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/config.py:499-501", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/joern_server.py:53-55", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/joern_server.py:291-341", key="D"),
-    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/indexer.py:1864-1868", key="F"),
+    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/indexer.py:3092-3095", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/config.py:846-866", key="A"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/lexvec.py:187-196", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/revisions.py:17", key="F"),
@@ -455,7 +455,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:269", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:1392", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:988-989", key="F"),
-    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2504", key="F"),
+    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2585", key="F"),
     # docs/03_implementation/HARNESS_INTEGRATION.md
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:1200-1201", key="F"),
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:140-147", key="F"),
@@ -471,7 +471,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/03_implementation/RELEASE-SOURCES.md", ref="community/CONTRIBUTING.md:73", key="C"),
     dict(doc="docs/03_implementation/RELEASE-SOURCES.md", ref="tools/check_licensing.py:106", key="F"),
     # docs/skills/ragraf-core/SKILL.md
-    dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/cli.py:2504", key="F"),
+    dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/cli.py:2585", key="F"),
     dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/cli.py:444-447", key="F"),
     dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/ensure.py:540-545", key="F"),
     dict(doc="docs/skills/ragraf-core/SKILL.md", ref="src/ragraf/util.py:162-175", key="F"),
@@ -487,7 +487,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/cpg.py:9-11", key="F"),
     dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/cpg.py:118-120", key="A"),
     dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/cpg.py:173", key="A"),
-    dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/indexer.py:1864-1868", key="F"),
+    dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/indexer.py:3092-3095", key="F"),
     dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/util.py:162-175", key="F"),
     dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/config.py:541", key="F"),
     dict(doc="docs/skills/ragraf-core/reference/repair.md", ref="src/ragraf/indexer.py:781-789", key="F"),
@@ -505,7 +505,7 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/cpg.py:9-11", key="F"),
     dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/cpg.py:118-120", key="A"),
     dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/cpg.py:173", key="A"),
-    dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/indexer.py:1864-1868", key="F"),
+    dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/indexer.py:3092-3095", key="F"),
     dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/util.py:162-175", key="F"),
     dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/config.py:541", key="F"),
     dict(doc="harness/skills/ragraf-core/reference/repair.md", ref="src/ragraf/indexer.py:781-789", key="F"),
@@ -1485,7 +1485,7 @@ PAIRS = PAIRS + (
 # --- Блок 26: selftest и числа проверок ---
 PAIRS = PAIRS + (
     dict(doc="docs/AGENTS-context.md",
-         anchor="(`src/ragraf/cli.py:2504`), поэтому «зелёный selftest»",
+         anchor="(`src/ragraf/cli.py:2585`), поэтому «зелёный selftest»",
          path="src/ragraf/cli.py", marker="def cmd_selftest"),
 )
 

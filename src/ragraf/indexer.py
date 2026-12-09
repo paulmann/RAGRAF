@@ -9,6 +9,7 @@ M1/M2: scan, ast, load, resolve, lexvec, seal. M3 добавит стадию CP
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -292,6 +293,10 @@ class Indexer:
         rev_id = self.control.next_rev_id()
         parent_rev = self.control.current_rev()
         self.report.rev_id = rev_id
+        # Прогресс привязывается к ревизии и начинается с нуля.
+        self._progress_rev = rev_id
+        self._progress_started = time.time()
+        self._progress_last = 0.0
         ctx = StageContext(cfg=cfg, rev_id=rev_id, parent_rev=parent_rev)
 
         # --- бюджет прогона (P0-2) ---
@@ -519,6 +524,11 @@ class Indexer:
                 "режим без CPG: до конца бюджета меньше 45 с, стадия Joern пропущена"
             )
         joern_disabled_by_run = not bool(cfg.index.joern_enabled)
+        # Стадия CPG — одна длинная операция без шага по файлам. Без этой
+        # отметки `progress.json` на 12 минут оставался на «ast 78 %», и агент
+        # считал прогон зависшим (замер 09.12.2026). Теперь видно самое имя
+        # стадии, а процент не выдумывается: его здесь просто нет.
+        self._progress("cpg", 0, 0, note="сборка CPG: одна операция без шага по файлам")
         cpg_info = self._build_cpg(rev_id)
         if joern_disabled_by_run and not cpg_info.get("ok"):
             # ИЗМЕРЕННЫЙ ДЕФЕКТ ФОРМУЛИРОВКИ. status() из cpg.py отдаёт
@@ -884,6 +894,9 @@ class Indexer:
         )
         self._stage(rev_id, "seal", round(time.perf_counter() - t_seal, 3),
                     int(actual_edges))
+        # Прогресс закрывается ПОСЛЕДНИМ: агент видит 100 % и finished=true.
+        total_files = len(scan.files)
+        self._progress("seal", total_files, total_files, finished=True)
         if budget_over("lexvec"):
             return self.report
 
@@ -1011,6 +1024,8 @@ class Indexer:
             processed += 1
             if check_budget is not None and processed % 32 == 0:
                 check_budget("ast", processed)
+            # Прогресс для агента, опрашивающего status: стадия, файлы, процент.
+            self._progress("ast", processed, len(scan.files))
             # Самая долгая стадия обновляет признак живости замка на ходу:
             # иначе на корпусе в тысячи файлов стадия `ast` идёт минутами и
             # замок живого прогона выглядит молчащим.
@@ -2135,13 +2150,29 @@ class Indexer:
             note = f"векторный слой недоступен: {self.lexvec.vec_unavailable_reason()}"
 
         self.lexvec.add_chunks(rev_id, chunks, vectors, present=present, copies=copies)
+        # Выученные пары терминов: описание ↔ слова имени. Считаются по тем же
+        # чанкам, что только что записаны, и живут в индексе корпуса. Сбой
+        # учёбы не отменяет поиск — причина называется в отчёте.
+        learned = 0
+        try:
+            from . import termlearn
+
+            pairs = termlearn.learn(chunks)
+            learned = self.lexvec.add_terms(rev_id, pairs)
+            if getattr(self.lexvec, "term_error", ""):
+                self.report.notes.append(
+                    "выученные пары терминов не записаны: " + self.lexvec.term_error)
+        except Exception as exc:  # noqa: BLE001 — учёба необязательна
+            self.report.notes.append(
+                f"выученные пары терминов не собраны: {type(exc).__name__}: {exc}")
         # Отказ записи мог случиться ВНУТРИ add_chunks (там сбрасывается vec_ok) —
         # заметка обязана сказать об этом в ЭТОМ же прогоне, а не в следующем:
         # ветка выше решает про vec_ok, каким он был ДО записи.
         if note is None and getattr(self.lexvec, "vec_error", ""):
             note = f"векторный слой отключён: {self.lexvec.vec_error}"
         return {"note": note, "reused": reused, "created": created,
-                "copied": int(getattr(self.lexvec, "vectors_copied", 0) or 0)}
+                "copied": int(getattr(self.lexvec, "vectors_copied", 0) or 0),
+                "terms": learned}
     def _build_cpg_via_server(self, runner, rev_id: str) -> dict | None:
         """Построить граф свойств кода через сервер Joern.
 
@@ -2964,6 +2995,61 @@ class Indexer:
             {"stage": name, "seconds": seconds, "items": items, "note": note}
         )
 
+    def _progress(self, stage: str, done: int, total: int,
+                  note: str = "", *, finished: bool = False,
+                  error: str = "") -> None:
+        """Записать прогресс прогона в `.ragraf/index/progress.json`.
+
+        ЗАЧЕМ. Переиндексация крупного корпуса идёт минутами, и агент,
+        опрашивающий `status`, видел только «рев. не готова». Ему нужно знать,
+        что процесс идёт и сколько осталось: без этого «идёт» неотличимо от
+        «зависло», и агент либо ждёт впустую, либо начинает второй прогон.
+
+        ФАЙЛ, А НЕ СЧЁТЧИК В БАЗЕ: база графа в это время залочена писателем,
+        а прогресс обязан читаться БЕЗ ожидания записи. Файл маленький и
+        заменяется атомарно (временный + replace) — читатель видит либо
+        прошлый, либо новый снимок, но не половину.
+
+        Обновляется не чаще раза в 0,5 с: на 1 700 файлах запись каждого файла —
+        это 1 700 записей диска ради цифры, которая меняется в четвёртом знаке.
+        """
+        now = time.time()
+        last = getattr(self, "_progress_last", 0.0)
+        if not finished and now - last < 0.5:
+            return
+        self._progress_last = now
+        percent = round(100.0 * done / total, 1) if total else None
+        payload = {
+            "rev_id": getattr(self, "_progress_rev", ""),
+            "stage": stage,
+            "files_done": int(done),
+            "files_total": int(total),
+            "percent": percent,
+            "note": note,
+            "finished": bool(finished),
+            "error": error,
+            "pid": os.getpid(),
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        }
+        started = getattr(self, "_progress_started", None)
+        if started is None:
+            self._progress_started = now
+            started = now
+        payload["elapsed_sec"] = round(now - started, 1)
+        if percent and 0 < percent < 100:
+            remain = (now - started) * (100.0 - percent) / percent
+            payload["eta_sec"] = round(remain, 1)
+        try:
+            path = self.cfg.index_dir / "progress.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(util.dumps(payload, indent=2) + "\n", encoding="utf-8",
+                           newline="\n")
+            os.replace(tmp, path)
+        except OSError:
+            # Прогресс — не данные: его отсутствие не отменяет прогон.
+            pass
+
     def _written_files(self, rev_id: str) -> int:
         """Сколько файлов ревизии уже записано в граф.
 
@@ -2982,6 +3068,16 @@ class Indexer:
         self.report.seconds = round(time.perf_counter() - t_start, 3)
         self.report.notes.append(note)
         self.control.log_event("index_aborted", {"rev_id": rev_id, "note": note})
+        # Прогресс ЗАКРЫВАЕТСЯ И НА ОТКАЗЕ. Иначе `progress.json` остаётся с
+        # `finished=false` и процентом посреди работы, а pid уже мёртв: агент
+        # видит «идёт 98 %» и ждёт вечно. Отказ — это тоже итог, и он называется.
+        done = int(getattr(self.report, "files_done", 0) or 0)
+        total = done
+        try:
+            total = int(self._progress_total or done) or done
+        except Exception:  # noqa: BLE001
+            total = done
+        self._progress("aborted", done, total, finished=True, error=note[:400])
 
     def close(self) -> None:
         """Закрыть хранилища И остановить сервер Joern, если он запущен.

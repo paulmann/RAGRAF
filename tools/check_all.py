@@ -44,6 +44,10 @@ PYTHON = sys.executable
 #: Ядро: проверки, которым не нужны ни другие проекты, ни запущенные сервисы.
 CORE = [
     "test_lang_routing.py", "test_generic_extract.py", "test_inheritance.py",
+    # 09.12.2026: семантика C# и жизненный цикл JVM (сироты не должны копиться),
+    # термины (глоссарий + выученные пары) и прогресс переиндексации.
+    "test_csharp_semantics.py", "test_jvm_lifecycle.py",
+    "test_glossary_terms.py", "test_index_progress.py",
     "test_cpg_call_names.py", "test_graph_algo.py", "test_capability_consistency.py",
     "test_text_from_index.py", "test_dedupe.py", "test_ensure.py",
     "test_mcp.py", "test_mcp_compat.py", "test_access_live.py", "test_mcp_http.py",

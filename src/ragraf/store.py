@@ -591,6 +591,20 @@ CREATE TABLE IF NOT EXISTS chunk_text (
   PRIMARY KEY (rev_id, chunk_id)
 );
 CREATE INDEX IF NOT EXISTS idx_chunktext_path ON chunk_text(rev_id, path);
+
+-- Выученные пары «русское слово → слово идентификатора» (`termlearn.py`).
+--
+-- Зачем отдельная таблица, а не поле в чанке: одна пара подтверждается
+-- МНОГИМИ сущностями, и её вес — это число подтверждений. Хранить её в
+-- каждом чанке значило бы дублировать и считать заново на каждом запросе.
+CREATE TABLE IF NOT EXISTS term_map (
+  rev_id  TEXT NOT NULL,
+  ru      TEXT NOT NULL,   -- стебель русского слова (glossary.stem_ru)
+  `en`    TEXT NOT NULL,   -- слово идентификатора (util.split_words)
+  weight  INTEGER NOT NULL,-- сколько сущностей подтвердили пару
+  PRIMARY KEY (rev_id, ru, `en`)
+);
+CREATE INDEX IF NOT EXISTS idx_termmap_ru ON term_map(rev_id, ru);
 """
 
 
