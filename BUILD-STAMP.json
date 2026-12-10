@@ -57,7 +57,7 @@
     "bench/tasks.yaml": "a595e9e879fa59ea4aaa605e130b59a5ecc1db759ddda62b4382b77d6cb776df",
     "bench/tasks_z.yaml": "3f4c39ded0fc14ed00eacb23123970e97c7a41e87fa6acb35e9b95474acecc35",
     "bench/usefulness/questions.yaml": "8f311d001745b81999df8435705e7b99ad502bf2e42c0a4c740d55c79ac0f830",
-    "checksums.sha256": "c4a9c817bb6281b81c9571806d6904d327a581e0b598a11fa3833f59d62cbedc",
+    "checksums.sha256": "ab4dbd512ad904c48f8116e4cf372fd26af1191076e26c72c57ee3cef565c968",
     "docs/00_plan/INSTALLER-PLAN.md": "c9e215d7437b8e5549763232e5aa92161b9a6daa20ce238b2b5daf4eda9c5c58",
     "docs/00_plan/PLAN-AGENT-INTEGRATIONS.md": "f11f37c4e05902d0838a78bb3a5751bafd128a31f728451fc4983535dcf40236",
     "docs/00_plan/PLAN-IAM-YOU-GLOBAL-MAP.md": "8964161660bdc881698a774c7a92c42670c4f6bb621441319ad8c672f134e804",
@@ -139,7 +139,7 @@
     "docs/03_implementation/RAGRAF_EFFECT_REPORT.md": "edc103fd99992fa45636fd7be8fb6b72d098d189c1d1a39e830b745db7336ba2",
     "docs/03_implementation/RELEASE-0.5.0-PUBLISH.md": "330a0646b0129564acd2960c0d70e2a116f4b7eeb92447cd18ba7a30a5184e50",
     "docs/03_implementation/RELEASE-PIPELINE.md": "a20e3dd23b90a824789186fd962f6dab94fdf07f2d1a2569394fb7e39d01ab96",
-    "docs/03_implementation/RELEASE-SOURCES.md": "85030fb923569266ce4963ac1cb84480d0ab85b2354d631b0db592810b0fe05f",
+    "docs/03_implementation/RELEASE-SOURCES.md": "bd0ce486e071d6c64e0f0e7f9c8a23cd9cbeb834011bf249d2db5d2eb9ca837e",
     "docs/03_implementation/REPORT-CSHARP-SEARCH-UPGRADE.md": "36231035fef1317878f72e477581fc928d8467c8144c57c4a5ad35ef6180ed8a",
     "docs/03_implementation/SAGAAI_RAGRAF_LOG_FIXES.md": "33b929316aca20f9fa8348d16e7c978f5b2dcb3be5feb2b78504b7dbe605ca49",
     "docs/03_implementation/SECRETS-VAULT.md": "d755ae1868dab148a801b8f57b9212aa4f7f98c6a84fb4b97f4dee01a3e1c49f",
@@ -284,7 +284,7 @@
     "plugin/.claude-plugin/icon.png": "a8504a60a8b75d106d82b39bfbde201a51794f79eb19f7f76212bf881bddb26b",
     "plugin/.claude-plugin/plugin.json": "78c978f338a89192c2078d4252f95eeca6d85d99d1e7e6cc50f7734c536aa921",
     "plugin/.mcp.json": "b76fc0b03a0425963ed325e98c63e19ee72dd5f9bbef75474f2bb1043b129381",
-    "plugin/EULA.md": "e16f280b16b74741b385a8545c49ec8baf7b717635f1b343df35e0ab5e3b838c",
+    "plugin/EULA.md": "5d94a17c60f63addb2e5863d5beb69d5f1cdab359f878009d41ec843044b0a35",
     "plugin/LICENSE": "97440d249617d6d88a4ee334a83d75eeba71698a5cbb3b8d89f6c430ef66b319",
     "plugin/NOTICE": "350a6a5ce2a45b8cd3dbe5ae615116d38abcf4dce5e84a23a85305783b179a6a",
     "plugin/README.md": "7f2600ae1c0a5c4b9b8d12ded19796fb9a0c1813aebf5a3c64b6b20a9792e4b9",
@@ -1040,9 +1040,9 @@
     "tools/verify_gpu_embedding.py": "1d86acead384ddc3e77a62b9969d840b26eeba4532f9783073a4f2718f12b11a",
     "tools/verify_update_result.py": "c485e3e45b951173ade97b1eb60dba1d3acadedeea5b5b4cea2862f394f12394"
   },
-  "digest": "810923b28d2d9fb1c0918569fb537c2c4090714e9b8ce0a3e9c30d19f33ac1b1",
+  "digest": "ee73690d2719e767332c32a90ea0f62b5dca00fd9766a7159fd6d3ffa83fb31a",
   "files": 1039,
-  "table_head": "045df8650e400a7c2de79588af0755836d96abf2",
+  "table_head": "877928f2e4ee47bcc7d2e42ce96d863a7a124557",
   "tool": "tools/release/publish_release.py",
   "version": "0.22.1"
 }
