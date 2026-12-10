@@ -1473,11 +1473,11 @@ PAIRS = PAIRS + (
          anchor="1. **Настройка не применялась вообще.**",
          path="src/ragraf/indexer.py", marker="deadline = (t_start + float(budget_seconds))"),
     dict(doc="AGENTS-TRAPS.md",
-         anchor='(`src/ragraf/indexer.py:296`). Настройка объявлена (`src/ragraf/config.py:733`), читается',
+         anchor='(`src/ragraf/indexer.py:308`). Настройка объявлена (`src/ragraf/config.py:756`), читается',
          path="src/ragraf/config.py", marker="budget_seconds` — сколько секунд"),
     dict(doc="AGENTS-TRAPS.md",
-         anchor="   (`src/ragraf/config.py:1191`) и не используется",
-         path="src/ragraf/config.py", marker="budget_seconds=max(5.0"),
+         anchor="(`src/ragraf/config.py:1206`) — но тогда не использовалась",
+         path="src/ragraf/config.py", marker="budget_seconds=_index_budget_seconds"),
 )
 
 

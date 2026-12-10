@@ -860,6 +860,32 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_answer",
+        "description": (
+            "ОТВЕТ ПО НАЙДЕННОМУ КОНТЕКСТУ С ПРОВЕРКОЙ ССЫЛОК: вопрос → поиск → "
+            "пассажи с адресами путь:строка → модель отвечает ТОЛЬКО по ним → каждая "
+            "её ссылка сверяется с выдачей. Ответ без единой ссылки отвергается "
+            "(no_citations), ссылка на адрес вне выдачи — тоже (invented_citation, "
+            "со списком придуманных). Явное «в пассажах этого нет» — законный ответ "
+            "без ссылки (no_answer_in_context). Без модели — отказ с кодом "
+            "(llm_unavailable/no_key), не пустой ответ. Возможность издания "
+            "enterprise (answer-generation)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "текст вопроса"},
+                "mode": {"type": "string", "enum": ["auto", "code", "docs"],
+                         "default": "auto"},
+                "limit": {"type": "integer", "default": 5,
+                          "description": "сколько хитов идёт в пассажи"},
+                "max_passages": {"type": "integer", "default": 8},
+            },
+            "required": ["question"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_communities",
         "description": (
             "ИЕРАРХИЯ СООБЩЕСТВ: на какие подсистемы распадается корпус и что в них. "
@@ -2685,6 +2711,11 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "title": "Расхождения между двумя прогонами качества",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
+    "ragraf_answer": {
+        "title": "Ответ модели по контексту с проверкой цитат (без ссылки — отказ)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": False,
+        "openWorldHint": True,
+    },
     "ragraf_communities": {
         "title": "Иерархия сообществ: подсистемы корпуса и отчёты (связи помечены)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -4421,6 +4452,12 @@ class McpServer:
             # Прореживание журнала прогонов (ПРОМТ-И10). Инструмент помечен
             # destructiveHint: удаление записей необратимо, и клиент обязан
             # спросить человека хотя бы за счёт этой пометки.
+            "ragraf_answer": lambda a: f().op_answer(
+                str(a.get("question") or ""),
+                mode=str(a.get("mode") or "auto"),
+                limit=int(a.get("limit") or 5),
+                max_passages=int(a.get("max_passages") or 8),
+            ),
             "ragraf_communities": lambda a: f().op_communities(
                 mode=str(a.get("mode") or "paths"),
                 level=int(a.get("level") or 0),
@@ -5305,6 +5342,11 @@ def _resolve_default_project() -> Path | None:
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
+    # Сторож зависимостей стоит первым: без него сервер поднялся бы и на каждый
+    # запрос отвечал ConfigError без причины (см. bootstrap).
+    from .bootstrap import ensure_runtime
+
+    ensure_runtime("ragraf-mcp", sys.argv[1:] if argv is None else list(argv))
     # Диагностика (лог в stderr) должна быть UTF-8 до всего остального.
     force_utf8_stdio()
 

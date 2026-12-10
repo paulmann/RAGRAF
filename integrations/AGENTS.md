@@ -54,4 +54,5 @@ disagree, `docs/02_architecture/INSTALL.md` wins and the recipe is the bug.
 | no corpus in `catalog` | the project was never indexed | `ensure <project dir>` — it registers and builds the index |
 | `stale` in an answer | index behind the code | `ensure <project dir>` (or `query ... --reindex-on-stale`) |
 | `crypto_missing` | PyNaCl missing | `pip install -e ".[secrets]"`, then restart the server |
+| `ConfigError: не установлен PyYAML …` on every corpus | the process runs on an interpreter without the dependencies | start it with `<RAGRAF>\.venv\Scripts\python.exe`, run `pip install -r requirements.txt`, or set `RAGRAF_PYTHON`; the build after 0.22.0 re-runs itself when a working interpreter is nearby (`HARNESS-INTEGRATION.md` §0) |
 | `code_stale: true` in an answer | process older than disk | restart the server, or use the CLI |

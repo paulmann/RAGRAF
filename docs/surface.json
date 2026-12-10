@@ -1,17 +1,54 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 103,
-    "tools": 110,
+    "ops": 104,
+    "tools": 111,
     "cli": 26,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 28,
+    "caps": 29,
     "caps_pro": 19,
-    "caps_enterprise": 28
+    "caps_enterprise": 29
   },
   "ops": [
+    {
+      "name": "answer",
+      "params": [
+        {
+          "name": "question",
+          "type": "str"
+        },
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "'auto'"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "5"
+        },
+        {
+          "name": "max_passages",
+          "type": "int",
+          "default": "8"
+        }
+      ],
+      "returns": [
+        "absent",
+        "answer",
+        "citations",
+        "code",
+        "invented",
+        "model",
+        "passages",
+        "prompt_chars",
+        "text",
+        "validated"
+      ],
+      "returns_from": "literal"
+    },
     {
       "name": "attest_bundle",
       "params": [
@@ -2710,6 +2747,7 @@
     }
   ],
   "tools": [
+    "ragraf_answer",
     "ragraf_attest_bundle",
     "ragraf_bench_run",
     "ragraf_broker_issue",
@@ -3142,6 +3180,14 @@
       ]
     },
     {
+      "name": "answer-generation",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "answer"
+      ]
+    },
+    {
       "name": "community-hierarchy",
       "edition": "enterprise",
       "status": "shipped",
@@ -3174,13 +3220,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "59820d4b9aaa951a6435bcea35139f09213e93439bf29ab765d9f372b521a571",
+  "digest": "8af9aa0d0c683880248be31143ac5189c436e02cc6cd7a5b616be305fcc7251e",
   "revision": {
-    "rev_id": "rev-1825",
+    "rev_id": "rev-1830",
     "files": 1121,
     "nodes": 8466,
-    "edges": 127447,
-    "sealed_at": "2026-12-10T15:23:55+03:00",
+    "edges": 127454,
+    "sealed_at": "2026-12-10T21:15:16+03:00",
     "source": "graph",
     "notes": []
   }

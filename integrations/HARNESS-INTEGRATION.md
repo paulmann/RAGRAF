@@ -33,6 +33,17 @@ installed ones on Windows).
 
 No API key, no cloud service, no outbound calls at query time.
 
+**The interpreter must be the one that has the dependencies.** The `tools/*.py` wrappers
+run the package without installing it, but they do not carry dependencies — the
+interpreter you call them with supplies them. The failure signature is a stream of
+`ConfigError`: on 2026-12-11 the settings panel, started with a full Python 3.14 that had
+no PyYAML, reported *“failed to check: ConfigError”* for 62 of 70 corpora while the same
+configs loaded fine through the CLI. From the build after 0.22.0 every entry point checks
+PyYAML first: it re-runs itself under the interpreter recorded in `.interpreter` (then
+`.venv`, then `~/.ragraf/venv`, or `RAGRAF_PYTHON`), and otherwise stops with exit code 3
+naming the exact `pip install -r requirements.txt` command. Put that same interpreter into
+the client's `command` field (§5) — `"python"` from PATH is what causes the stream.
+
 ## 1. Clone
 
 ```powershell
@@ -285,6 +296,7 @@ Attribute the work: `query task_set --name "<what you are doing>"` once per sess
 | `EditionRefusal: … no such operations in this build: X` | server process started before operation X existed | `ragraf server restart`, or restart the client |
 | `EditionRefusal: … published in edition pro` | paid feature without a valid licence | `ragraf edition` names the state and reason; never edit data files |
 | `crypto_missing` | PyNaCl absent | `pip install -e ".[secrets]"`, then restart the server |
+| every corpus answers `ConfigError: …` | the process runs on an interpreter without PyYAML | point `command` at `<venv>\Scripts\python.exe`, or `pip install -r requirements.txt`; `RAGRAF_PYTHON` names it explicitly (§0) |
 | `not_a_project` | directory has no recognisable source tree | confirm the path with the owner |
 | `ensure` succeeds but the index is thin, `files_failed` large | parser pack downloads grammars and cannot | pin `tree-sitter-language-pack>=1.20,<1.21`, `reindex` (§2) |
 | `ensure` returns `partial`, code 1 | the run hit `index.budget_seconds` | raise `budget_seconds` in the corpus config, run again (§4) |

@@ -71,6 +71,9 @@ CORE = [
     # Резолвер заглушек-узлов external (Python и др.): уникальное имя, derived,
     # ничьё имя не разрешается. Набор герметичен (sqlite в памяти).
     "test_resolve_external_nodes.py",
+    # Слой ответа (answer-generation): промпт из пассажей, проверка цитат,
+    # отказ без опоры и без модели. Набор герметичен (клиент-заглушка).
+    "test_generate.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
@@ -202,7 +205,7 @@ CORE = [
     # `ensure --no-vectors` доходит до индексатора, а команды `ragraf-mcp`
     # и `ragraf-admin` объявлены и ведут в пакет, а не в `tools/`.
     "test_install_layout.py",
-    "test_install_from_scratch.py",
+    "test_install_from_scratch.py", "test_bootstrap.py",  # запуск «не тем» python
     # Этап 18: первый запуск на корпусе без состояния не выносит OperationalError.
     # Замер 23.11.2026 (192.168.31.31): таймер вызывал check на корпусе без .ragraf,
     # и в журнал/systemd уходил текст исключения вместо причины.

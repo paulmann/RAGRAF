@@ -546,6 +546,25 @@ pattern = "tests/test_communities.py"
 state = "active"
 why = "проверка закрытого модуля: импортирует ragraf.communities, которого в Community нет"
 
+# ---------------------------------------------------------------------------
+# Слой ответа (answer-generation, 11.12.2026).
+#
+# Закрыт так же, как bench и communities: граница издания — ОТСУТСТВИЕ КОДА.
+# `op_answer` в facade.py берёт модуль через `_feature_module`, поэтому в сборке
+# без файла отвечает отказ с причиной, а не падает на импорте. Проверка
+# исключена вместе с кодом: она импортирует ragraf.generate.
+# ---------------------------------------------------------------------------
+
+[[exclude]]
+pattern = "src/ragraf/generate.py"
+state = "active"
+why = "закрытый модуль Enterprise: ответ модели по контексту с проверкой цитат (возможность answer-generation). Операция op_answer объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module: граница — отсутствие кода, а не проверка, которую можно обойти"
+
+[[exclude]]
+pattern = "tests/test_generate.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.generate, которого в Community нет"
+
 [[exclude]]
 pattern = "src/ragraf/broker.py"
 state = "active"

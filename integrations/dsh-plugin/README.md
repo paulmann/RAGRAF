@@ -124,3 +124,15 @@ Discover → Add index source**.
 
 Business Source License 1.1 — see the repository `LICENSE` and `NOTICE`. Paid tiers are
 described in `EULA.md`.
+
+## The interpreter and its dependencies
+
+`cordis.patch.yml` falls back to `python` from PATH when `RAGRAF_PYTHON` is empty.
+That fallback is the exact source of a `ConfigError` stream: the wrapper runs the
+package without installing it, so the dependencies must come from the interpreter.
+The build after 0.22.0 checks PyYAML on start: it re-runs itself under the
+interpreter in `.interpreter` (then `.venv`, then `~/.ragraf/venv`, or
+`RAGRAF_PYTHON`), and otherwise stops with exit code 3 naming the install command.
+Set `RAGRAF_PYTHON` to `<RAGRAF>\.venv\Scripts\python.exe`, or type
+`<interpreter> -c "import yaml"` to see whether an interpreter is usable.
+See `integrations/HARNESS-INTEGRATION.md` §0 and §9.

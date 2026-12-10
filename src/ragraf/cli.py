@@ -100,6 +100,9 @@ OPS = [
     # по раскладке или по связям файлов, отчёты без модели. Возможность
     # `community-hierarchy` объявлена в enterprise.
     "communities",
+    # Ответ модели по найденному контексту (идея generation-layer): цитаты
+    # сверяются с выдачей. Возможность `answer-generation` — enterprise.
+    "answer",
     # Трасса подтверждённого сбоя (X7): запись, список и повтор с вердиктом.
     # Возможность `quality-loop` (Pro): журнал сбоев — часть контура.
     "quality_trace",
@@ -489,6 +492,14 @@ def _print_human(data: dict) -> None:
             print(f"    {f['path']}  stated={f['stated']} derived={f['derived']}")
     elif op == "edge_evidence":
         _print_edges(res or {}, True, data.get("limits"))
+    elif op == "answer":
+        body = str((res or {}).get("answer") or (res or {}).get("text") or "")
+        print(body)
+        cites = (res or {}).get("citations") or []
+        if cites:
+            print("\nисточники: " + ", ".join(cites))
+        if (res or {}).get("code"):
+            print(f"\nкод: {res.get('code')}")
     elif op == "search":
         for h in res[:20]:
             stale = " [STALE]" if h.get("stale") else ""
@@ -1305,6 +1316,14 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_quality_diff(
             from_run=int(getattr(args, "from_run", 0) or 0),
             to_run=int(getattr(args, "to_run", 0) or 0),
+        )
+    if op == "answer":
+        wanted = str(getattr(args, "mode", "") or "")
+        return fc.op_answer(
+            args.text or "",
+            mode=wanted if wanted in ("auto", "code", "docs") else "auto",
+            limit=max(1, int(getattr(args, "limit", 0) or 5)),
+            max_passages=max(1, int(getattr(args, "max_passages", 0) or 8)),
         )
     if op == "communities":
         wanted = str(getattr(args, "mode", "") or "")
@@ -3055,6 +3074,8 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--mode", default=None, choices=MODE_ALL)
     pq.add_argument("--level", type=int, default=0,
                     help="уровень иерархии сообществ (0 — нижний)")
+    pq.add_argument("--max-passages", dest="max_passages", type=int, default=0,
+                    help="сколько пассажей видит модель в answer (0 — 8)")
     pq.add_argument("--min-size", dest="min_size", type=int, default=0,
                     help="минимум файлов в сообществе (0 — 1)")
     pq.add_argument("--action", default=None,
@@ -3766,6 +3787,11 @@ def _remember_interpreter() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Зависимости проверяются ДО разбора аргументов: если интерпретатор без
+    # PyYAML, любая операция ответила бы ConfigError без причины (bootstrap).
+    from .bootstrap import ensure_runtime
+
+    ensure_runtime("ragraf", sys.argv[1:] if argv is None else list(argv))
     # UTF-8 на вывод ставится ДО разбора аргументов: иначе справка и любой
     # русский текст падают с UnicodeEncodeError при не-UTF8 локали процесса.
     _force_utf8_output()

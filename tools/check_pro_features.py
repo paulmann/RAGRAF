@@ -73,6 +73,11 @@ FEATURES: dict[str, dict[str, str]] = {
         "module": "src/ragraf/communities.py",
         "test": "tests/test_communities.py",
     },
+    "answer-generation": {
+        "edition": "enterprise",
+        "module": "src/ragraf/generate.py",
+        "test": "tests/test_generate.py",
+    },
     # Обмен навыками (0.16.0). Модуль бандла закрыт: без него импорт не работает,
     # а объявление возможности без кода выглядело бы работающим.
     "skill-exchange": {

@@ -409,7 +409,7 @@ def slow_collect_async(entries: list[dict[str, Any]], *, force: bool = False) ->
                 # Одна сломанная разработка не отменяет остальные.
                 by_key[str(row.get("category") or "")] = {
                     "hash_matches": None, "config_matches": None, "files_now": None,
-                    "size": {}, "check_error": f"{type(exc).__name__}",
+                    "size": {}, "check_error": f"{type(exc).__name__}: {exc}",
                 }
             with _SLOW_LOCK:
                 _SLOW_STATE["by_key"] = dict(by_key)
@@ -601,7 +601,7 @@ def slow_collect_entry(row: dict[str, Any]) -> dict[str, Any]:
         )
         out["size"] = storage_sizes(cfg)
     except Exception as exc:
-        out["check_error"] = f"{type(exc).__name__}"
+        out["check_error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -2579,6 +2579,9 @@ def free_port(start: int, tries: int = 20) -> int:
 
 
 def main(argv: list[str]) -> int:
+    from .bootstrap import ensure_runtime
+
+    ensure_runtime("ragraf-admin", list(argv))
     console_utf8()
     global SNAPSHOT_WRITE_ALLOWED
     # Снимки пишет только панель: см. комментарий у SNAPSHOT_WRITE_ALLOWED.

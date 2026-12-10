@@ -2933,7 +2933,7 @@ class Facade:
                 if entry.config_hash:
                     out["config_matches"] = bool(peer.config_hash == entry.config_hash)
             except Exception as exc:  # noqa: BLE001
-                out["check_error"] = type(exc).__name__
+                out["check_error"] = f"{type(exc).__name__}: {exc}"
             return out
 
         # Обход корпусов независим, поэтому идёт параллельно: обход дерева —
@@ -10255,6 +10255,95 @@ class Facade:
             "quality_diff",
             {**data, "reason": data.get("reason") or "сравнение выполнено"},
         )
+        return env.to_dict()
+
+    def op_answer(self, question: str, mode: str = "auto", limit: int = 5,
+                  max_passages: int = 8) -> dict:
+        """90. Ответ модели по найденному контексту, с проверкой каждой ссылки.
+
+        Зачем. `search` отдаёт список, `answer=true` — извлекательный текст из
+        тех же хитов. Ни то, ни другое не отвечает на вопрос словами, и агент
+        платит вторым вызовом модели, теряя provenance. Здесь контекст
+        превращается в пассажи с адресами `путь:строка`, модель отвечает
+        только по ним, а каждая её ссылка сверяется с выдачей.
+
+        Faithfulness — проверка, а не обещание. Ответ без единой ссылки
+        отвергается (`no_citations`), ссылка на адрес вне выдачи — тоже
+        (`invented_citation`, со списком придуманных). Явное «в пассажах
+        этого нет» — законный ответ без ссылки (`no_answer_in_context`).
+
+        Без модели — отказ с кодом (`llm_unavailable`, `no_key`), а не
+        исключение и не «пустой ответ». Возможность издания enterprise
+        (`answer-generation`).
+        """
+        env = self.make_env("answer")
+        module, refusal = self._feature_module("answer", "generate", "answer-generation")
+        if refusal is not None:
+            return refusal
+        if not self.current_rev():
+            return self._no_index(env)
+        text_question = str(question or "").strip()
+        if not text_question:
+            env.found = False
+            env.error = "пустой вопрос: нужен текст вопроса"
+            return env.to_dict()
+        found = self.op_search(text_question, limit=max(1, int(limit or 5)),
+                               mode=mode or "auto")
+        hits = [item for item in (found.get("result") or [])
+                if isinstance(item, dict) and item.get("chunk_id")]
+        rev = self.current_rev()
+        texts = {str(hit["chunk_id"]): self.lexvec._chunk_text(rev, str(hit["chunk_id"]))
+                 for hit in hits}
+        passages = module.passages_from_hits(hits, texts)[:max(1, int(max_passages or 8))]
+        env.extra["mode"] = str(mode or "auto")
+        env.extra["passages"] = len(passages)
+        env.extra["search_found"] = bool(found.get("found"))
+        if not passages:
+            env.found = False
+            env.error = ("нет пассажей с текстом: цитировать нечего "
+                         "(текст чанка не сохранён в этой ревизии)")
+            env.extra["suggest"] = ["search без answer", "symbol или code по имени"]
+            return env.to_dict()
+        client = None
+        state: dict = {}
+        try:
+            from . import llm as llm_mod
+
+            client = llm_mod.LLMClient()
+            state = client.status()
+        except Exception as exc:  # noqa: BLE001 — без модели остаётся код причины
+            state = {"configured": False, "code": type(exc).__name__,
+                     "reason": str(exc)[:200]}
+        result = module.answer(client, text_question, passages)
+        env.result = {
+            "answer": result.get("answer") or "",
+            "text": result.get("text") or "",
+            "citations": list(result.get("citations") or []),
+            "invented": list(result.get("invented") or []),
+            "absent": bool(result.get("absent")),
+            "code": result.get("code") or "",
+            "passages": [f"{item['path']}:{item.get('start_line')}" for item in passages],
+            "model": result.get("model") or "",
+            "prompt_chars": result.get("prompt_chars"),
+            "validated": True,
+        }
+        env.extra["faithfulness"] = {"citations": len(result.get("citations") or []),
+                                     "invented": len(result.get("invented") or [])}
+        env.extra["llm"] = {"state": state.get("state"), "code": state.get("code"),
+                            "model": state.get("model")}
+        env.found = bool(result.get("ok"))
+        if not env.found:
+            env.error = f"{result.get('code')}: {result.get('reason')}".strip(": ")
+            if result.get("invented"):
+                env.limits.append("придуманные моделью адреса: " +
+                                  ", ".join(result["invented"][:5]))
+            return env.to_dict()
+        if result.get("absent"):
+            env.limits.append("модель ответила, что в пассажах ответа нет: "
+                              "это результат, а не сбой")
+        env.limits.append(
+            f"цитаты сверены с выдачей: {len(result.get('citations') or [])} подтверждено, "
+            "придуманных 0; ревизия индекса в конверте")
         return env.to_dict()
 
     def op_communities(self, mode: str = "paths", level: int = 0, limit: int = 20,

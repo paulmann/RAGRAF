@@ -1069,6 +1069,17 @@ def _canon_patterns(data: dict[str, Any], ix_raw: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _index_budget_seconds(raw: object) -> float:
+    """`index.budget_seconds`: 0 или меньше — без предела по времени.
+
+    Индексатор трактует нулевой бюджет как «дедлайна нет»; положительное
+    значение держим не ниже 5 секунд, чтобы случайная единица не обрывала
+    прогон мгновенно.
+    """
+    value = float(raw)  # type: ignore[arg-type]
+    return 0.0 if value <= 0 else max(5.0, value)
+
+
 def load(config_path: str | Path) -> ProjectConfig:
     """Загрузить и провалидировать конфигурацию корпуса."""
     path = Path(config_path).resolve()
@@ -1078,7 +1089,7 @@ def load(config_path: str | Path) -> ProjectConfig:
     try:
         import yaml
     except ImportError as exc:  # pragma: no cover
-        raise ConfigError("не установлен PyYAML (см. requirements.txt)") from exc
+        raise ConfigError(yaml_missing_text()) from exc
 
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -1192,7 +1203,7 @@ def load(config_path: str | Path) -> ProjectConfig:
         read_reindex=bool(ix_raw.get("read_reindex", False)),
         # Бюджет прогона и предел числа файлов: нужны, чтобы `ensure` отвечал
         # всегда, а не уходил в многоминутную индексацию крупного корпуса.
-        budget_seconds=max(5.0, float(ix_raw.get("budget_seconds", 120.0))),
+        budget_seconds=_index_budget_seconds(ix_raw.get("budget_seconds", 120.0)),
         max_files=max(50, int(ix_raw.get("max_files", 20000))),
         # Автоподбор порогов: по умолчанию включён — базовые числа подобраны
         # для корпуса в 124 файла и без пересчёта вредны на больших.
@@ -1254,4 +1265,20 @@ def load(config_path: str | Path) -> ProjectConfig:
         # «исключения добавляются, а не заменяют» действует и здесь).
         canon=_canon_patterns(data, ix_raw),
         raw=data,
+    )
+
+def yaml_missing_text() -> str:
+    """Текст отказа, когда у интерпретатора нет PyYAML.
+
+    Зачем в тексте имя интерпретатора: без него непонятно, КОМУ ставить
+    зависимости. Замер 11.12.2026 — панель показывала только «ConfigError», и
+    причину приходилось искать вручную. Функция стоит в КОНЦЕ модуля намеренно:
+    вставка в середину сдвинула бы адреса `config.py:строка` в документации.
+    """
+    import sys
+
+    return (
+        f"не установлен PyYAML для {sys.executable}: без него не читается ни один "
+        f"конфиг корпуса; поставьте зависимости: "
+        f'"{sys.executable}" -m pip install -r requirements.txt'
     )
