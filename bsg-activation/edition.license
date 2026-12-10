@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "kind": "ragraf-license",
+  "product": "ragraf",
+  "version": "0.5.0",
+  "edition": "enterprise",
+  "licensee": "ООО \"БСГ\"",
+  "issued_at": "2026-10-30",
+  "expires_at": "2027-10-30",
+  "install": {
+    "schema": 1,
+    "product": "ragraf",
+    "version": "0.5.0",
+    "host": "BSG-SITE",
+    "machine": "Windows/AMD64",
+    "root_digest": "b54a577990404c306160d32f14283c30c03aee2e990b1337c631ff1988e5cb0c",
+    "digest": "1e4562d7a8f487119dfa01fa74be8744f25c51a64ed4b5a9467abddecebd0e12"
+  },
+  "request_id": "926583ba742eab33bc0106f7f4986264ed8900cf765c6170df0b6a30d1287436"
+}

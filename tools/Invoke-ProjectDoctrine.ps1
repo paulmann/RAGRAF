@@ -18,7 +18,7 @@
     результат Ok=$true при нулевом осмотре считается ложным PASS и валит прогон.
 
     Ожидаемый baseline на момент передачи проекта: 0 ошибок, 0 предупреждений,
-    56 проверок — ровно столько, сколько записей в реестре `$script:CheckFunctions`;
+    57 проверок — ровно столько, сколько записей в реестре `$script:CheckFunctions`;
     это сверяет Test-DocumentedNumbers. Прежние две ошибки («запись прогона в реестр
     не покрывала путь ensure» и «документы называли 18 и 16 инструментов там, где
     в коде 23») закрыты
@@ -5000,11 +5000,110 @@ function Test-RefsAreFixedByRule {
         -Examined $examined -Details $problems.ToArray()
 }
 
+function Test-CoordinationWiring {
+    <#
+    .SYNOPSIS
+        Координация агентов: ядро и изоляция .blocked на месте, слой не обещан.
+
+    .DESCRIPTION
+        До написания операционного слоя (op_claims/CLI/MCP) возможность
+        `agent-coordination` объявлена как `declared`. Поэтому проверка требует:
+        ядро (coordination.py, класс Coordination) и исключение `.blocked` в
+        DEFAULT_EXCLUDES + манифесте, гейт правок, читающий конфликты через
+        `conflicts_for_path`, declared-статус в базовой линии — и ОТСУТСТВИЕ
+        полу-проводки: если инструмент ragraf_claims или подкоманда claims
+        существуют, а операция op_claims не сведена с ядром, страница обещала
+        бы вызов, который упадёт. Полу-проводка — дефект, а не «механизм есть».
+    #>
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $examined = 0
+
+    $configPath = Join-Path $script:ProjectRoot 'src/ragraf/config.py'
+    if (Test-Path -LiteralPath $configPath) {
+        $examined++
+        $text = Get-ProjectText $configPath
+        if (-not $text.Contains('"**/.blocked/**"')) {
+            $problems.Add('в DEFAULT_EXCLUDES нет шаблона **/.blocked/**: заявки будут двигать corpus_hash')
+        }
+    }
+
+    $coordPath = Join-Path $script:ProjectRoot 'src/ragraf/coordination.py'
+    if (Test-Path -LiteralPath $coordPath) {
+        $examined++
+        $text = Get-ProjectText $coordPath
+        if (-not $text.Contains('class Coordination')) {
+            $problems.Add('в coordination.py нет класса Coordination')
+        }
+        if (-not $text.Contains('def conflicts_for_path')) {
+            $problems.Add('в coordination.py нет conflicts_for_path — гейт не прочитает конфликты')
+        }
+    } else {
+        $problems.Add('нет src/ragraf/coordination.py')
+    }
+
+    $gatePath = Join-Path $script:ProjectRoot 'src/ragraf/gate.py'
+    if (Test-Path -LiteralPath $gatePath) {
+        $examined++
+        $text = Get-ProjectText $gatePath
+        if (-not $text.Contains('conflicts_for_path')) {
+            $problems.Add('в gate.py нет вызова conflicts_for_path — гейт не отмечает чужие заявки')
+        }
+        if (-not $text.Contains('claim_conflict')) {
+            $problems.Add('в gate.py нет ветки claim_conflict')
+        }
+    } else {
+        $problems.Add('нет src/ragraf/gate.py')
+    }
+
+    $mcpPath = Join-Path $script:ProjectRoot 'src/ragraf/mcp_server.py'
+    if (Test-Path -LiteralPath $mcpPath) {
+        $examined++
+        $text = Get-ProjectText $mcpPath
+        if ($text.Contains('"name": "ragraf_claims"') -or $text.Contains('"ragraf_claims": lambda')) {
+            $problems.Add('в mcp_server.py есть ragraf_claims при declared-слое: полу-проводка (см. .DESCRIPTION)')
+        }
+    }
+
+    $cliPath = Join-Path $script:ProjectRoot 'src/ragraf/cli.py'
+    if (Test-Path -LiteralPath $cliPath) {
+        $examined++
+        $text = Get-ProjectText $cliPath
+        if ($text -match 'add_parser\(\s*\n?\s*"claims"') {
+            $problems.Add('в cli.py есть подкоманда claims при declared-слое: полу-проводка (см. .DESCRIPTION)')
+        }
+    }
+
+    $baselinePath = Join-Path $script:ProjectRoot 'src/ragraf/edition_baseline.json'
+    if (Test-Path -LiteralPath $baselinePath) {
+        $examined++
+        $text = Get-ProjectText $baselinePath
+        if (-not $text.Contains('"name": "agent-coordination"')) {
+            $problems.Add('в edition_baseline.json нет возможности agent-coordination')
+        }
+        if (-not $text.Contains('"status": "declared"') -or -not $text.Contains('"planned"')) {
+            $problems.Add('agent-coordination объявлена не как declared: слой op_claims не написан')
+        }
+    }
+
+    $manifestPath = Join-Path $script:ProjectRoot 'tools/release/manifest.toml'
+    if (Test-Path -LiteralPath $manifestPath) {
+        $examined++
+        $text = Get-ProjectText $manifestPath
+        if (-not $text.Contains('pattern = ".blocked/**"')) {
+            $problems.Add('в manifest.toml нет исключения .blocked/**')
+        }
+    }
+
+    return New-CheckResult -Name 'agent coordination wiring' -Ok ($problems.Count -eq 0) `
+        -Examined $examined -Details $problems.ToArray()
+}
+
 $script:CheckFunctions = @(
     'Test-ProjectLayout'
     'Test-SecretHygiene'
     'Test-RegistryCoverage'
     'Test-ExcludeInvariants'
+    'Test-CoordinationWiring'
     'Test-DedupeDeterminism'
     'Test-StoragePragmas'
     'Test-RevisionRules'

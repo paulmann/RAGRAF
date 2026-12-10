@@ -12,7 +12,7 @@
 
 | № | Блок (что просили) | Возможность | Операция | Код | Проверка |
 |---|---|---|---|---|---|
-| 1 | Документный слой с интервалами действия (`valid_from` / `valid_to`, `doc_asof`, пометка заменённого) | `provenance` (Pro) | `doc_asof` | `src/ragraf/facade.py:7409` — операция; разбор интервала и запись слоя — `src/ragraf/provenance.py` | `tests/test_provenance.py` (66 свойств) |
+| 1 | Документный слой с интервалами действия (`valid_from` / `valid_to`, `doc_asof`, пометка заменённого) | `provenance` (Pro) | `doc_asof` | `src/ragraf/facade.py:7410` — операция; разбор интервала и запись слоя — `src/ragraf/provenance.py` | `tests/test_provenance.py` (66 свойств) |
 | 2 | Слой замысла: якоря `MODULE_CONTRACT` как факты и сверка «объявлено / вычислено» | `contract-drift` (Enterprise) | `contract_drift` | `src/ragraf/facade.py:1859` — операция; разбор якорей — `src/ragraf/anchors.py` | `tests/test_contracts_anchors.py` (35 свойств) |
 | 3 | Рёбра деривации и транзитивное устаревание: «что пересчитать» по цепочке выводов | `provenance` (Pro) | `dependents`, `stale_cascade` | `src/ragraf/provenance.py:924` — каскад; обратный обход и таблица пометок — тот же модуль | `tests/test_provenance.py` (66 свойств) |
 | 4 | Утверждения по трассе, а не только по ответу; подтверждённый сбой как воспроизводимая трасса | `quality-loop` (Pro) | `quality_suite`, `quality_trace` | `src/ragraf/quality_traces.py:105` — запись трассы; проверка кейсов — `src/ragraf/quality_cases.py` | `tests/test_quality_cases.py` (49), `tests/test_quality_traces.py` (42) |

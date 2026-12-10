@@ -683,6 +683,57 @@ CREATE TABLE IF NOT EXISTS event_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT
 );
+
+-- Координация агентов: заявки на работу. Журнал append-only.
+CREATE TABLE IF NOT EXISTS claim (
+  claim_id TEXT PRIMARY KEY,
+  agent TEXT NOT NULL,
+  harness TEXT,
+  agent_kind TEXT,
+  session TEXT,
+  host TEXT,
+  mode TEXT,
+  scope TEXT,
+  resources TEXT,
+  task TEXT,
+  status TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  planned_end TEXT,
+  heartbeat_at TEXT,
+  ttl_minutes INTEGER,
+  updated_at TEXT,
+  payload TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_claim_agent ON claim(agent, status);
+
+CREATE TABLE IF NOT EXISTS claim_event (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  claim_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  agent TEXT,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_claim_event_claim ON claim_event(claim_id, id);
+
+CREATE TRIGGER IF NOT EXISTS claim_event_no_update
+BEFORE UPDATE ON claim_event
+BEGIN
+  SELECT RAISE(ABORT, 'claim_event append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS claim_event_no_delete
+BEFORE DELETE ON claim_event
+BEGIN
+  SELECT RAISE(ABORT, 'claim_event append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS claim_stale (
+  claim_id TEXT NOT NULL,
+  file_hash TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL,
+  PRIMARY KEY (claim_id, file_hash)
+);
 """
 
 

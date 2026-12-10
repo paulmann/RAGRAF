@@ -398,6 +398,7 @@
       ],
       "smoke": "",
       "checklist": "checklist.md",
+      "guide_url": "https://ragraf.ru/ru/integrations/multitool/",
       "l0": "MultiTool 1.0.20261207 (установлен на рабочей машине, не на стенде)",
       "skills": {
         "native": "skill-md",
@@ -417,7 +418,7 @@
         "http_catalog": "opencode",
         "restart_required": true,
         "measured_at": "2026-12-09",
-        "note": "ключ skills — объект {paths,urls}; ID навыка = имя каталога; схема сборки рядом (config-schema.json)"
+        "note": "ключ skills — объект {paths,urls}; ID навыка = имя каталога; схема сборки рядом (config-schema.json); полный гайд с Pro/Enterprise — на сайте"
       }
     }
   ],

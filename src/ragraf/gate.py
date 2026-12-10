@@ -85,6 +85,12 @@ CODE_EXTS = {
     ".psm1", ".sh", ".bash", ".bat", ".cmd", ".css", ".html", ".htm", ".sql",
 }
 
+#: Инструменты правки: по ним гейт проверяет заявки на работу.
+EDIT_TOOLS = {
+    "write", "write_file", "edit", "edit_file", "multiedit", "multi_edit",
+    "apply_patch", "str_replace_editor", "notebook_edit",
+}
+
 #: Какие операции индекса считаются «обращением к индексу».
 INDEX_TOOLS = ("ragraf_", "mcp__ragraf__")
 
@@ -149,6 +155,9 @@ def classify_call(tool_name: str, tool_input: Any) -> dict:
 
     if is_index_tool(name):
         return {"kind": "index", "command": command, "path": path, "is_code": False}
+
+    if name.lower() in EDIT_TOOLS:
+        return {"kind": "edit", "command": command, "path": path, "is_code": True}
 
     # Раньше проверки поиска: аргумент запроса может САМ содержать `grep`/`rg`,
     # и тогда обращение к индексу выдавалось за файловый поиск.
@@ -251,9 +260,18 @@ def decide(facts: dict, *, mode: str = DEFAULT_MODE) -> GateDecision:
     fresh = facts.get("fresh")
     index_used = bool(facts.get("index_used"))
     first = bool(facts.get("first_offence", True))
+    claim_conflicts = list(facts.get("claim_conflicts") or [])
+    claim_mode = str(
+        facts.get("claim_mode")
+        or os.environ.get("RAGRAF_CLAIM_MODE")
+        or "warn"
+    ).lower()
+    if claim_mode not in MODES:
+        claim_mode = "warn"
     found = {
         "kind": kind, "corpus": corpus, "fresh": fresh,
         "index_used": index_used, "mode": mode,
+        "claim_conflicts": len(claim_conflicts), "claim_mode": claim_mode,
     }
     if mode == "off":
         return GateDecision("off", "gate_off", "гейт выключен", "", found)
@@ -261,6 +279,28 @@ def decide(facts: dict, *, mode: str = DEFAULT_MODE) -> GateDecision:
         return GateDecision(
             "allow", "index_call", "обращение к индексу разрешено",
             "RAGRAF: вызов индекса отмечен в сеансе", found,
+        )
+    if kind == "edit":
+        if claim_conflicts:
+            names = ", ".join(
+                f"{item.get('claim_id')} ({item.get('agent')})"
+                for item in claim_conflicts[:3]
+            )
+            reason = f"правка пересекается с чужой заявкой: {names}"
+            if claim_mode == "deny":
+                return GateDecision("deny", "claim_conflict", reason, "", found)
+            if claim_mode == "ask":
+                return GateDecision("ask", "claim_conflict", reason, "", found)
+            return GateDecision(
+                "allow", "claim_conflict_hint", reason,
+                "RAGRAF: сначала согласуйте область или возьмите takeover с причиной",
+                found,
+            )
+        return GateDecision(
+            "allow", "claim_ok",
+            "активной чужой заявки на эту область нет",
+            "RAGRAF: перед правкой поставьте заявку (`ragraf claims acquire`)",
+            found,
         )
     if kind == "other":
         return GateDecision("allow", "not_relevant", "гейт не касается этого вызова",
@@ -794,6 +834,38 @@ def handle_payload(payload: dict, *, mode: str | None = None,
 
     if use_mode == "off":
         return GateDecision("off", "gate_off", "гейт выключен", "", {"mode": "off"})
+
+    if call["kind"] == "edit":
+        corpus = find_corpus(cwd or str(Path.cwd()))
+        conflicts: list[dict] = []
+        if corpus and call.get("path"):
+            try:
+                from .coordination import conflicts_for_path
+
+                root = Path(str(corpus.get("root") or "")).resolve()
+                target = Path(str(call["path"]))
+                if not target.is_absolute():
+                    target = Path(cwd or Path.cwd()) / target
+                rel = target.resolve().relative_to(root).as_posix()
+                conflicts = conflicts_for_path(
+                    root, rel, agent=str(os.environ.get("RAGRAF_AGENT") or "")
+                )
+            except Exception:  # noqa: BLE001 — проверка заявки не имеет права ломать гейт
+                conflicts = []
+        facts = {
+            "kind": "edit",
+            "corpus": (corpus or {}).get("project") or (corpus or {}).get("category"),
+            "corpus_root": (corpus or {}).get("root"),
+            "claim_conflicts": conflicts,
+            "mode": use_mode,
+        }
+        decision = decide(facts, mode=use_mode)
+        session = st.session(session_id) or {}
+        st.note_decision(
+            decision, call, session_id=session_id,
+            task=str(session.get("task") or session_id or ""),
+        )
+        return decision
 
     if call["kind"] not in ("file_search", "read"):
         # Обращение к индексу отмечается как «индексом пользовались».

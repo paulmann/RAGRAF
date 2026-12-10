@@ -1,0 +1,323 @@
+{
+  "ok": false,
+  "documents": 24,
+  "refs": 172,
+  "failed": 33,
+  "pairs": 198,
+  "pairs_failed": 12,
+  "refs_paired": 136,
+  "refs_declared": 35,
+  "refs_undeclared": 0,
+  "illustrative": 1,
+  "stale_declarations": 0,
+  "by_document": {
+    "docs/00_plan/PLAN.md": {
+      "refs": 8,
+      "paired": 8,
+      "declared": 0
+    },
+    "docs/02_architecture/ARCHITECTURE.md": {
+      "refs": 1,
+      "paired": 0,
+      "declared": 0
+    },
+    "docs/03_implementation/HARNESS_INTEGRATION.md": {
+      "refs": 7,
+      "paired": 0,
+      "declared": 7
+    },
+    "docs/03_implementation/RELEASE-SOURCES.md": {
+      "refs": 5,
+      "paired": 0,
+      "declared": 5
+    },
+    "docs/03_implementation/AGENT-INTEGRATIONS.md": {
+      "refs": 10,
+      "paired": 10,
+      "declared": 0
+    },
+    "docs/03_implementation/CONTRACT-ANCHORS.md": {
+      "refs": 6,
+      "paired": 6,
+      "declared": 0
+    },
+    "docs/03_implementation/QUALITY-CASES.md": {
+      "refs": 7,
+      "paired": 7,
+      "declared": 0
+    },
+    "docs/03_implementation/PREFLIGHT.md": {
+      "refs": 5,
+      "paired": 5,
+      "declared": 0
+    },
+    "docs/03_implementation/CONTRACT-PIN.md": {
+      "refs": 10,
+      "paired": 10,
+      "declared": 0
+    },
+    "docs/03_implementation/STAGES-X1-X6.md": {
+      "refs": 56,
+      "paired": 56,
+      "declared": 0
+    },
+    "docs/skills/ragraf-core/SKILL.md": {
+      "refs": 6,
+      "paired": 0,
+      "declared": 6
+    },
+    "docs/skills/ragraf-core/reference/repair.md": {
+      "refs": 17,
+      "paired": 0,
+      "declared": 17
+    },
+    "docs/03_implementation/STALE-CASCADE.md": {
+      "refs": 13,
+      "paired": 13,
+      "declared": 0
+    },
+    "docs/03_implementation/QUALITY-TRACES.md": {
+      "refs": 12,
+      "paired": 12,
+      "declared": 0
+    },
+    "docs/03_implementation/DELIVERY-MAP.md": {
+      "refs": 9,
+      "paired": 9,
+      "declared": 0
+    }
+  },
+  "failures": [
+    {
+      "doc": "AGENTS.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "AGENTS-TRAPS.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 278,
+      "ref": "config/ragraf.yaml:250",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 729,
+      "ref": "config/ragraf.yaml:250",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/AGENTS-context.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "docs/03_implementation/RELEASE-SOURCES.md",
+      "line": 673,
+      "ref": "community/CITATION.cff:34",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/RELEASE-SOURCES.md",
+      "line": 674,
+      "ref": "community/mkdocs.yml:26",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/RELEASE-SOURCES.md",
+      "line": 675,
+      "ref": "community/CONTRIBUTING.md:73",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/AGENT-INTEGRATIONS.md",
+      "line": 115,
+      "ref": "stage-docgraph/mutations6.py:37",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 16,
+      "ref": "src/ragraf/contracts.py:7-8",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 62,
+      "ref": "src/ragraf/contracts.py:637",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 95,
+      "ref": "src/ragraf/contracts.py:69",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 110,
+      "ref": "src/ragraf/contracts.py:562",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-CASES.md",
+      "line": 95,
+      "ref": "src/ragraf/quality_loop.py:210-211",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 107,
+      "ref": "src/ragraf/contracts.py:69",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 108,
+      "ref": "src/ragraf/contracts.py:698",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 139,
+      "ref": "src/ragraf/quality_loop.py:216",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 140,
+      "ref": "src/ragraf/quality_loop.py:711",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "harness/skills/ragraf-core/SKILL.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "harness/skills/ragraf-core/reference/repair.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "harness/skills/ragraf-core/reference/operations.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "docs/03_implementation/AGENT-INTEGRATIONS.md",
+      "line": 115,
+      "ref": "stage-docgraph/mutations6.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «подсадки» ведёт в stage-docgraph/mutations6.py, но признака «MUTATIONS = [» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 14,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «При вводе `contract-drift` было записано» ведёт в src/ragraf/contracts.py, но признака «размазывается комментариями внутри кода» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 59,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Модуль якоря — это тот же модуль манифеста» ведёт в src/ragraf/contracts.py, но признака «def _merge_declared» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 95,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Список остаётся закрытым» ведёт в src/ragraf/contracts.py, но признака «DRIFT_KINDS = (» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 108,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Полный обход рёбер живого корпуса» ведёт в src/ragraf/contracts.py, но признака «def _module_edges» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-CASES.md",
+      "line": 94,
+      "ref": "src/ragraf/quality_loop.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «`digest` прогона считается по измерению БЕЗ блока» ведёт в src/ragraf/quality_loop.py, но признака «if key not in (\"digest\", \"journal\", \"cases\")» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 107,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| закрытый список видов дрейфа (11 видов) | `src/ragraf/contracts.py:69` |» ведёт в src/ragraf/contracts.py, но признака «DRIFT_KINDS = (» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 108,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| сверка манифеста, якорей и графа | `src/ragraf/contracts.py:698` |» ведёт в src/ragraf/contracts.py, но признака «def analyze(conn, rev_id: str, manifest: dict[str, Any], *,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 139,
+      "ref": "src/ragraf/quality_loop.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| блок `cases` в отчёте качества | `src/ragraf/quality_loop.py:216` |» ведёт в src/ragraf/quality_loop.py, но признака «def _cases_block(sources: Sources, rev_id: str, session: str = \"\") -> dict[str, Any]:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 140,
+      "ref": "src/ragraf/quality_loop.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| парный прогон `quality_pair` | `src/ragraf/quality_loop.py:711` |» ведёт в src/ragraf/quality_loop.py, но признака «def pair_runs(sources: Sources, *, from_run: int = 0, to_run: int = 0) -> dict[str, Any]:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 278,
+      "ref": "config/ragraf.yaml",
+      "kind": "wrong_object",
+      "detail": "утверждение ««Отсутствует Java/JVM»» ведёт в config/ragraf.yaml, но признака «joern_enabled» в указанных строках нет"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 726,
+      "ref": "config/ragraf.yaml",
+      "kind": "wrong_object",
+      "detail": "утверждение «Исправление 2026-10-29» ведёт в config/ragraf.yaml, но признака «joern_enabled» в указанных строках нет"
+    }
+  ]
+}

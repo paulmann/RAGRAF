@@ -258,7 +258,7 @@ PAIRS = (
     dict(doc="docs/AGENTS-context.md", anchor="При понижении покрытия CPG в отчёт пишется громкое предупреждение", path="src/ragraf/indexer.py",
          marker='"cpg_downgrade"'),
     dict(doc="docs/AGENTS-context.md", anchor="Прежний текст «CPG отключена в конфигурации» заменён", path="src/ragraf/indexer.py",
-         marker="CPG в этом прогоне не собиралась"),
+         marker='CPG в этом прогоне не собиралась (режим без CPG): на момент '),
     dict(doc="docs/AGENTS-context.md", anchor="Коды возврата CLI", path="src/ragraf/cli.py",
          marker="def _index_not_built"),
     dict(doc="docs/AGENTS-context.md", anchor="Коды возврата CLI", path="src/ragraf/cli.py",
@@ -455,7 +455,6 @@ DECLARED: tuple[dict, ...] = tuple(
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:269", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/admin_server.py:1392", key="F"),
     dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:988-989", key="F"),
-    dict(doc="docs/AGENTS-context.md", ref="src/ragraf/cli.py:2601", key="F"),
     # docs/03_implementation/HARNESS_INTEGRATION.md
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:1200-1201", key="F"),
     dict(doc="docs/03_implementation/HARNESS_INTEGRATION.md", ref="src/ragraf/mcp_server.py:140-147", key="F"),

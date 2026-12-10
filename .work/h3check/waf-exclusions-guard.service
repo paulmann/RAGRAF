@@ -1,0 +1,10 @@
+[Unit]
+Description=Сторож узких исключений WAF (ModSecurity): проверка и восстановление
+Documentation=file:///etc/modsecurity/site-exceptions.conf
+After=nginx.service
+Wants=nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/waf-exclusions-guard.sh
+Nice=10

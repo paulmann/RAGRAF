@@ -21,6 +21,16 @@ remove it — only not connecting the server does. CLI-first saves the cost of
 answers, not the cost of the tool list. If you want both, do not register the
 server and let the agent use the CLI.
 
+One more correction, from a live run on 09.12.2026. A report from another
+project read `catalog/use_project/ensure returned an error`, then listed about
+25 file reads. The agent had called the operations — the block simply gave it
+no failure path, so "no corpus" and "the call failed" both ended in file
+reads. It also said "offer `ensure`", and offering is what let the agent stop.
+Version 3 closes both holes: the opening is a named procedure, an error has its
+own order before files are allowed, and `ensure` is run, not proposed. The
+procedure applies to every request unless the user explicitly opts out for
+that chat.
+
 ## Where to put the block
 
 | Client | Place |
@@ -47,16 +57,42 @@ copy — the config-dir file — and leave a pointer where the duplicate used to
 ```text
 # RAGRAF: the first tool in any chat
 
+This applies to EVERY request about code, schema, project documents or files,
+until the user explicitly opts out for this chat ("without RAGRAF", "just read
+the file"). Silence is not an opt-out.
+
 Access: the CLI (default) and the MCP tools ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<corpus config>" query <operation> ...
 
-## Before your first substantive answer
-1. Corpus unknown -> `catalog`: the registry prints development names and the
-   paths of their configs. The config comes from there; do not guess a path.
-2. `ensure <project dir>` — bring the index up to the code.
-3. `freshness --force` — if the code moved, say so, do not stay silent.
-No corpus and no index for this project -> say "no corpus, facts come from
-reading files" and offer `ensure <dir>`. Slipping into file reads is a violation.
+## Mandatory procedure before the first substantive answer
+Run it in full; do not skip a step because the answer looks obvious.
+
+1. `catalog` — is there a corpus for this project? The config comes from the
+   registry; do not guess a path.
+2. `ensure <project dir>` — both when the corpus exists and when it does not:
+   it registers the project and builds the index. Do not offer it; run it.
+3. `freshness --force`, or the status `ensure` returned:
+   - `actual` -> use the index;
+   - `reindexed` / `created` -> the index was just brought up to the code;
+   - `stale` / `code_stale` -> name the reason; `code_stale` is fixed by a
+     server restart, and the facts are usable only with that caveat.
+4. Answer only after step 3, and cite `path:line`.
+
+## When RAGRAF returns an error
+An error is not permission to read files. Order:
+1. Repeat the same step through the other channel: the CLI if you were on MCP,
+   the `ragraf_*` tools if you were on the CLI.
+2. Name the error code and text; "it did not work" is not a report.
+3. `use_project` with a registry name or a directory path when one server
+   serves several projects.
+4. Corpus exists but is empty (`runs=0`, `rev_id=""`) -> `ensure <dir>`, then
+   `index`.
+5. Only when both channels are unavailable (no python, no permission, the
+   server will not start) fall back to reading files, and state the reason:
+   "RAGRAF unavailable: <exactly what>".
+Going to files after an error without naming it and retrying the step is a
+violation.
+
 `-p` goes into every call except the registry ones: `catalog` reads the
 registry, not a corpus. `--json` only when you must parse envelope fields.
 No terminal? Then the MCP path: `ragraf_context`, then `ragraf_use_project`,
@@ -86,8 +122,9 @@ and do not route around it with file reads.
 `.ragraf` is index data: never read it, never edit it.
 
 ## Report at the end of every project answer
-RAGRAF: N calls · M facts with path:line · file reads: K (reason for each) ·
-checks: ensure/freshness/... · not verified: ...
+RAGRAF: corpus <name> rev-NNNN (or the exact refusal) · N calls · M facts with
+path:line · file reads: K (reason for each) · checks: ensure/freshness/... ·
+not verified: ...
 ```
 
 ## The block (Russian)
@@ -95,16 +132,43 @@ checks: ensure/freshness/... · not verified: ...
 ```text
 # RAGRAF: первый инструмент в любом чате
 
+Правило действует для КАЖДОГО запроса о коде, схеме, документах или файлах
+проекта, пока пользователь явно не отказался от RAGRAF в этом чате («без
+RAGRAF», «просто прочитай файл»). Молчание отказом не считается.
+
 Доступ: CLI (по умолчанию) и инструменты MCP ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<конфиг корпуса>" query <операция> ...
 
-## До первого ответа по существу
-1. Корпус неизвестен → `catalog`: реестр печатает имена разработок и пути их
-   конфигов. Конфиг берётся оттуда; угадывать путь не нужно.
-2. `ensure <каталог проекта>` — привести индекс к коду.
-3. `freshness --force` — код ушёл вперёд? сказать прямо, а не молчать.
-Корпуса и индекса для проекта нет → сказать «корпуса нет, факты из чтения
-файлов» и предложить `ensure <каталог>`. Молча уйти в файлы — нарушение.
+## Обязательная процедура до первого ответа по существу
+Выполняется целиком; шаг не пропускается из-за того, что ответ кажется
+очевидным.
+
+1. `catalog` — есть ли корпус для этого проекта. Конфиг берётся из реестра;
+   путь не угадывается.
+2. `ensure <каталог проекта>` — и когда корпус есть, и когда его нет: он
+   регистрирует проект и строит индекс. Не «предложить», а выполнить.
+3. `freshness --force` либо статус, который вернул `ensure`:
+   - `actual` → работать по индексу;
+   - `reindexed` / `created` → индекс только что приведён к коду, работать;
+   - `stale` / `code_stale` → назвать причину; `code_stale` лечится
+     перезапуском сервера, факты годятся только с этой оговоркой.
+4. Ответ по существу даётся только после шага 3; факты — со ссылкой
+   `файл:строка`.
+
+## Если RAGRAF ответил ошибкой
+Ошибка инструмента — не разрешение читать файлы. Порядок:
+1. Повторить тот же шаг другим каналом: CLI, если шли через MCP; инструменты
+   `ragraf_*`, если шли через CLI.
+2. Назвать код и текст ошибки; «не получилось» отчётом не является.
+3. `use_project` с именем из `catalog` или путём каталога — когда один сервер
+   обслуживает несколько проектов.
+4. Корпус есть, но пуст (`runs=0`, `rev_id=""`) → `ensure <каталог>`, затем
+   `index`.
+5. Только если недоступны оба канала (нет python, нет прав, сервер не
+   поднимается) — читать файлы и назвать причину: «RAGRAF недоступен:
+   <что именно>».
+Уйти в файлы после ошибки, не назвав её и не повторив шаг, — нарушение.
+
 `-p` — в каждом вызове, кроме реестровых: `catalog` читает реестр, а не
 корпус. `--json` — только когда нужно разобрать поля конверта.
 Терминала нет? Тогда MCP-путь: `ragraf_context`, затем `ragraf_use_project`,
@@ -135,16 +199,21 @@ UPDATE → write_check; права → policy_trace.
 `.ragraf` — данные индекса: не читать, не править.
 
 ## Отчёт в конце каждого ответа по проекту
-RAGRAF: N обращений · M фактов со ссылкой файл:строка · чтений файлов: K
-(причина каждого) · проверки: ensure/freshness/… · не проверено: …
+RAGRAF: корпус <имя> rev-NNNN (или точный отказ) · N обращений · M фактов со
+ссылкой файл:строка · чтений файлов: K (причина каждого) · проверки:
+ensure/freshness/… · не проверено: …
 ```
 
 ## Does it actually work
 
 One check, visible in the first answer to any code question: it names the corpus
-and the index revision (`rev-NNNN`), or it says plainly that there is no corpus.
-An answer that jumps to file reads without naming either means the block is not
-in effect — not that RAGRAF had nothing to say.
+and the index revision (`rev-NNNN`), or the exact refusal plus the retry it
+performed. An answer that jumps to file reads without naming either means the
+block is not in effect — not that RAGRAF had nothing to say.
+
+A second check, for the failure path: ask the agent to work on a directory with
+no corpus. The first answer must say `created` (or the exact error), not "no
+corpus, reading files". Reading files is the last step, not the first reaction.
 
 ## What the block does not fix
 

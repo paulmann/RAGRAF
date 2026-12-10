@@ -308,10 +308,14 @@ def features_of(root: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
             "operations": sorted(str(op) for op in feature.get("operations") or []),
         })
     counts = {}
+    shipped = [item for item in items if item["status"] == "shipped"]
     for level in order:
         limit = rank[level]
-        counts[level] = sum(1 for item in items
-                            if rank.get(item["edition"], 99) <= limit)
+        counts[level] = sum(
+            1
+            for item in shipped
+            if rank.get(item["edition"], 99) <= limit
+        )
     return items, counts
 
 
@@ -368,7 +372,7 @@ def collect(root: Path) -> dict[str, Any]:
         "tree": tree,
         "text": text,
         "formats": formats,
-        "caps": len(features),
+        "caps": sum(1 for item in features if item["status"] == "shipped"),
         "caps_pro": int(by_edition.get("pro", 0)),
         "caps_enterprise": int(by_edition.get("enterprise", 0)),
     }
@@ -386,7 +390,12 @@ def collect(root: Path) -> dict[str, Any]:
         notes.append(
             f"ключи ответа не видны статически у {len(hidden)} операций ({shown}{tail}):"
             " ответ собирается из переменной, а не литералом")
-    documented = {op for feature in features for op in feature["operations"]}
+    documented = {
+        op
+        for feature in features
+        if str(feature.get("status") or "") == "shipped"
+        for op in feature["operations"]
+    }
     missing = sorted({op["name"] for op in ops} - documented)
     extra = sorted(documented - {op["name"] for op in ops})
     if missing:

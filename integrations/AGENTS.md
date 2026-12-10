@@ -34,6 +34,14 @@ disagree, `docs/02_architecture/INSTALL.md` wins and the recipe is the bug.
    Installing dependencies into a fresh virtual environment is not destructive.
 7. **Report what you could not verify.** A named gap is worth more than a
    confident sentence.
+8. **The opening procedure is mandatory, not advisory.** `catalog` -> `ensure`
+   -> `freshness` runs before the first substantive answer to any request about
+   code, schema or project documents, unless the user explicitly opts out for
+   that chat. A missing corpus is created by `ensure <project dir>`; a stale one
+   is brought up to date by the same call. Neither case is a licence to read
+   files: an error is retried through the other channel and named, and only an
+   unavailable RAGRAF (no python, no permission, server down) allows a file
+   fallback with the reason stated.
 
 ## When something refuses
 
@@ -41,6 +49,9 @@ disagree, `docs/02_architecture/INSTALL.md` wins and the recipe is the bug.
 |---|---|---|
 | `EditionRefusal: ... no such operations in this build` | the server process predates the code on disk | `ragraf server restart`, or restart the client |
 | `EditionRefusal: ... published in edition pro` | paid feature, no valid licence | `ragraf edition` for the state and reason; do not edit data files |
-| `not_a_project` | the directory does not look like a project | confirm the path with the owner |
+| `not_a_project` | the directory does not look like a project | confirm the path with the owner; do not silently read files |
+| `status: error` from `ensure` | the corpus could not be built | read `reason`, repeat through the other channel, report the code and text |
+| no corpus in `catalog` | the project was never indexed | `ensure <project dir>` — it registers and builds the index |
+| `stale` in an answer | index behind the code | `ensure <project dir>` (or `query ... --reindex-on-stale`) |
 | `crypto_missing` | PyNaCl missing | `pip install -e ".[secrets]"`, then restart the server |
 | `code_stale: true` in an answer | process older than disk | restart the server, or use the CLI |

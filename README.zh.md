@@ -106,7 +106,7 @@ RAGRAF 用索引取代这条路径。智能体通过固定操作提问，得到�
 | `broker_issue` / `broker_rotate` | 机密代理（pro 版）：按请求签发机密——带期限、保管人和原因的租约——并按计划轮换值（轮换会撤销租约） |
 | `fact_store` / `fact_recall` / `fact_replace` / `fact_forget` / `fact_history` | 事实记忆（pro 版）：以 `namespace` + `subject` + `predicate` 为键的事实，带版本，带只隐藏而不删除的有效期，遗忘的原因留在笔记日志中 |
 | `skill_catalog` / `skill_load` / `skill_reference` | 语料库的技能目录（pro 版）：有哪些技能、读取每一份要花多少，正文按页给出（`offset`、`limit`、`sha256`、`next_offset`），以及按名称取 `reference/<name>.md`——目录之外的一切以 `bad_name` 和 `path_jail` 拒绝 |
-| `skill_sources` / `skill_entry` / `skill_export` / `skill_import` / `skill_verify` / `skill_sign` | 基于 MCP 的智能体技能（SEP-2640）：`skill://` 资源附完整 `sha256` 清单（上限 512 个文件 / 16 MiB）、可移植的技能包（含智能体配置与指令）、带备份与回滚的计划式导入、完整性校验，以及 Ed25519 签名（enterprise 版） |
+| `skill_sources` / `skill_entry` / `skill_export` / `skill_import` / `skill_verify` / `skill_sign` | 基于 MCP 的智能体技能（SEP-2640）：`skill://` 资源，带完整 `sha256` 清单（上限 512 个文件 / 16 MiB）、可迁移的技能包（含智能体配置与指令）、向其他 harness 的计划导入（带备份与回滚）、完整性校验以及 Ed25519 签名（企业版） |
 
 另有两种模式不是操作，而是回答的形式：**`answer=true`** 返回带引用的成文回答，而不是结构化结果（P2-2）；`brief=true` 返回回答的简短外壳。`usage` 给出效果指标（`saved_calls`、`hit_rate`、`avg_ms`、`misses`、`stale_served`）。
 
@@ -431,11 +431,11 @@ python tools/ragraf.py ensure .
 
 ## 用数字看项目与实测基准
 
-公开发表的数字（2026-11-29 核对；索引规模取自活动修订记录）：<!-- surface:figures -->外观上的 **103 个操作**、**110 个 MCP 工具**、**26** 个 CLI 子命令、**29** 种语法树语言与 **41** 种文本接入语言（包括 `document`）、登记表中 **87** 种数据格式（61 种语言、9 类文档家族、10 类数据、4 种无解析器）<!-- /surface:figures -->；RAGRAF 自身索引—— 1 107 个文件、8 377 个节点、117 683 条边（快照由 `Test-DocumentedNumbers` 与活动修订记录比对：属于过去修订的数字会给出带其 `rev_id` 与日期的警告，而在发布时这就是拒绝——`tools/release/gate_release.py`；活动数字来自 `python tools/ragraf.py -p config/ragraf.yaml status`）。
+公开发表的数字（2026-11-23 核对；索引规模取自活动修订记录）：<!-- surface:figures -->外观上的 **103 个操作**、**110 个 MCP 工具**、**26** 个 CLI 子命令、**29** 种语法树语言与 **41** 种文本接入语言（包括 `document`）、登记表中 **87** 种数据格式（61 种语言、9 类文档家族、10 类数据、4 种无解析器）<!-- /surface:figures -->；RAGRAF 自身索引—— 1 121 个文件、8 466 个节点、127 454 条边（快照由 `Test-DocumentedNumbers` 与活动修订记录比对：属于过去修订的数字会给出带其 `rev_id` 与日期的警告，而在发布时这就是拒绝——`tools/release/gate_release.py`；活动数字来自 `python tools/ragraf.py -p config/ragraf.yaml status`）。
 
 **试验场，已去个人化**（去掉项目名、路径和域名）。本节的数字是 **2026-10-16 的快照**，不是当前状态：当时登记册里有 **28 个语料、25 个已索引**—— 10 个带 CPG 层，15 个处于 `degraded` 模式。其中 16 个的修订记录在同一天读过：**7 527 个文件、94 528 个符号、791 844 条边、86 790 个分块**。
 
-登记册的当前规模故意与快照分开：它每接入一个项目就会变，把它放进下表会把昨天的测量冒充成今天的。它单独占一行，并与 `catalog/catalog.json` 比对——**按 2026-12-09 的登记册：68 个语料、53 个已索引**。有一项检查盯着这个数字：它一旦与登记册不符，那就是一条发现，而不是一行过时的文字。
+登记册的当前规模故意与快照分开：它每接入一个项目就会变，把它放进下表会把昨天的测量冒充成今天的。它单独占一行，并与 `catalog/catalog.json` 比对——**按 2026-12-10 的登记册：69 个语料、54 个已索引**。有一项检查盯着这个数字：它一旦与登记册不符，那就是一条发现，而不是一行过时的文字。
 
 | 语料 | 类型 | 文件 | 符号 | 边 | 模式 |
 |---|---|---|---|---|---|

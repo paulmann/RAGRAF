@@ -1,0 +1,253 @@
+# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; `!!js` expressions allowed).
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-08-13.1
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-v4-pro
+    reasoningEffort: high
+- id: ui-settings-account
+  name: "@deepseek-ai/dsh-client-ui-settings-account"
+  config:
+    version: 1
+    step: done
+    purpose: development
+    process: compact
+    completion: completed
+    usage: detailed
+    developerTools: true
+- id: ui-chat
+  name: "@deepseek-ai/dsh-client-ui-chat"
+  config:
+    transcriptView: compact
+    performanceUsage: detailed
+- id: ui-settings
+  name: "@deepseek-ai/dsh-client-ui-settings"
+  config:
+    enabled: true
+- id: subagent-model-selection-settings
+  name: "@deepseek-ai/dsh-tool-subagent/model-selection-settings"
+  config:
+    enabled: true
+    allowedModels:
+      - provider: deepseek-official
+        model: deepseek-flash
+      - provider: deepseek-official
+        model: deepseek-v4-pro
+
+# Транспортные сбои DeepSeek: "DeepSeek Messages transport failed" (код TRANSPORT) —
+# это сбой соединения ДО получения ответа (не таймаут генерации, не размер контекста).
+# Повторная отправка того же запроса практически всегда проходит, поэтому поднимаем
+# число ретраев с 5 до 12 и растягиваем паузу с 10 с до 20 с (суммарно ~2,5 мин).
+# Схема: retryPolicy {mode: normal|always, maxRetries, retryableCodes, backoff}.
+- id: llm-deepseek-account
+  name: "@deepseek-ai/dsh-llm-deepseek-account"
+  config:
+    retryPolicy:
+      mode: normal
+      maxRetries: 12
+      retryableCodes:
+        - EMPTY_RESPONSE
+        - RATE_LIMIT
+        - SERVER
+        - TIMEOUT
+        - TRANSPORT
+      backoff:
+        initialDelayMs: 500
+        maxDelayMs: 20000
+        jitterRatio: 0.1
+
+# То же для официального маршрута по API-ключу: им пользуются субагенты
+# (allowedModels выше), сбои TRANSPORT у него те же.
+- id: llm-deepseek
+  name: "@deepseek-ai/dsh-llm-deepseek-api-key"
+  config:
+    retryPolicy:
+      mode: normal
+      maxRetries: 12
+      retryableCodes:
+        - EMPTY_RESPONSE
+        - RATE_LIMIT
+        - SERVER
+        - TIMEOUT
+        - TRANSPORT
+      backoff:
+        initialDelayMs: 500
+        maxDelayMs: 20000
+        jitterRatio: 0.1
+# == RAGRAF: MCP-сервер индекса кода (добавлено агентом 20261013-005809; источник: C:\AutoClaw\RAGRAF\harness\ragraf-mcp.patch.yml)
+# Подключение RAGRAF к DeepSeek Harness (dsh) как MCP-сервер.
+#
+# Устанавливается в слой патчей профиля:
+#   %USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
+# Для другого профиля — тот же блок в его cordis.patch.yml.
+#
+# Три решения, каждое по замеру, а не по вкусу:
+#
+# 1. Транспорт stdio с ОДНИМ долгоживущим сервером на все проекты. Streamable
+#    HTTP отвергнут осознанно: MCP-клиент HARNESS объявляет capabilities: {}
+#    (lib/index.js:600), поэтому корней (roots) сервер не получает вовсе, и
+#    «какой проект» пришлось бы отгадывать по рабочему каталогу процесса.
+#
+# 2. `serverName: ragraf` даёт имена инструментов `mcp__ragraf__search`,
+#    `mcp__ragraf__symbol`, … — тот же вид, что у Claude Code и Codex, и
+#    совпадает с префиксом `ragraf_` в AutoClaw и SagaAI.
+#
+# 3. Интерпретатор берётся из `.venv` проекта, а НЕ `python` из PATH.
+#    MCP SDK наследует дочернему процессу только APPDATA, HOMEDRIVE, HOMEPATH,
+#    LOCALAPPDATA, PATH, PROCESSOR_ARCHITECTURE, SYSTEMDRIVE, SYSTEMROOT, TEMP,
+#    USERNAME, USERPROFILE, PROGRAMFILES (`@modelcontextprotocol/client/dist/
+#    stdio.mjs`), а Harness дополнительно вычищает имена с PASSWORD|SECRET|
+#    TOKEN|KEY и все DSH_*. Зависимости RAGRAF на этой машине лежали в
+#    пользовательском каталоге пакетов, достижимом только через
+#    PYTHONUSERBASE, — в урезанном окружении `python` из PATH падает на
+#    «не установлен PyYAML». `.venv` проекта самодостаточен: замерено, что
+#    при полностью снятых PYTHON*-переменных он импортирует yaml, fastembed,
+#    sqlite_vec, tree_sitter, ijson, tiktoken.
+#
+# `--project` намеренно НЕ указан: сервер сам определит корпус по рабочему
+# каталогу (реестр разработок), а если каталог чужой — корпус выбирается
+# инструментом `mcp__ragraf__use_project`; список даёт `mcp__ragraf__catalog`.
+#
+# failOnStartupError: false осознанно: старт приложения не должен падать,
+# даже если RAGRAF не поднялся. Ошибка видна в логе и в списке инструментов.
+
+- insert:
+    - id: mcp-ragraf
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: ragraf
+        transport: stdio
+        command: 'C:\AutoClaw\RAGRAF\.venv\Scripts\python.exe'
+        args:
+          - 'C:\AutoClaw\RAGRAF\tools\ragraf-mcp.py'
+          - '--agent'
+          - DeepSeek Harness
+          - '--agent-kind'
+          - external
+        cwd: 'C:\AutoClaw\RAGRAF'
+        toolCallTimeoutMs: 300000
+        failOnStartupError: false
+
+# == XERJ: MCP-сервер локального поискового движка (добавлено агентом 20261014; источник: xerj-org/xerj v1.0.0-rc.95)
+# Подключение XERJ к DeepSeek Harness (dsh) как MCP-сервер. Тринадцать инструментов
+# mcp__xerj__xerj_search, ...__xerj_def, ...__xerj_code_search и другие.
+#
+# Три решения, каждое по замеру:
+#
+# 1. `xerj mcp` — это КЛИЕНТ уже запущенного узла, а не сам узел: он проксирует
+#    вызовы на http://<XERJ_URL>. Поэтому узел XERJ поднят отдельно (задача
+#    планировщика "XERJ Local Search Node", скрипт C:\AutoClaw\tools\xerj\start-node.ps1),
+#    и без живого узла инструменты отвечают ошибкой соединения. Проверено рукопожатием.
+#
+# 2. XERJ_URL задан литералом 127.0.0.1, а не `localhost`: узел привязан к 127.0.0.1,
+#    а имя localhost на этой машине может сперва разрешиться в ::1 (IPv6) — тогда
+#    первое соединение уходит в пустоту. Адрес по умолчанию у `xerj mcp` — ровно
+#    http://localhost:9200, так что переменная лишь убирает эту двусмысленность.
+#
+# 3. XERJ_AUTH НЕ задан: узел запущен с --insecure (локальная привязка, порт 9200
+#    доступен только с этой машины), ключ не требуется. Кроме того, stdio-клиент
+#    Harness вычищает из окружения имена, похожие на учётные (PASSWORD|SECRET|TOKEN|KEY),
+#    поэтому секрет здесь и не пережил бы подстановку.
+#
+# `env` — часть схемы stdio-транспорта этого клиента (lib/index.js:785).
+# failOnStartupError: false — старт приложения не должен падать, если узел ещё не поднят.
+
+- insert:
+    - id: mcp-xerj
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: xerj
+        transport: stdio
+        command: 'C:\AutoClaw\tools\xerj\xerj.exe'
+        args:
+          - mcp
+          - '--url'
+          - 'http://127.0.0.1:9200'
+        env:
+          XERJ_URL: 'http://127.0.0.1:9200'
+        cwd: 'C:\AutoClaw\tools\xerj'
+        toolCallTimeoutMs: 120000
+        failOnStartupError: false
+
+# Свод хуков AutoClaw (§3.2): ОДНА запись моста на все проекты.
+# Мост — один плагин, вторая и последующие записи не поднимаются
+# (измерено 21.10.2026: гейт RAGRAF не получал вызовов неделю).
+# Источники: C:\AutoClaw\tools\xerj\hooks.json,
+#            C:\AutoClaw\tools\bsg\hooks.json,
+#            C:\AutoClaw\RAGRAF\harness\hooks.json
+# Свод: python tools/merge_hooks.py
+# Ставит: pwsh -File tools/install_harness_gate.ps1
+- insert:
+    - id: hooks-shared
+      name: '@deepseek-ai/dsh-hooks-claude-code'
+      config:
+        configPath: C:\AutoClaw\RAGRAF\harness\all-hooks.json
+        defaultTimeoutMs: 60000
+# == REG.RU Control: MCP-сервер доменов и хостингов (добавлено агентом 20261023-0145)
+# Панель: https://14j.ru/reg.ru/ ; сервер MCP: C:\AutoClaw\AMD\REG.RU\GIT\mcp\server.php
+# Токен читается из файла: HARNESS вычищает из env имена с TOKEN|KEY|SECRET|PASSWORD,
+# поэтому REGRU_API_TOKEN здесь не используется, а передан --token-file.
+# serverName: regru => инструменты mcp__regru__regru_inventory, ..._domains, ..._dns_records.
+# Write-операции выключены (REGRU_MCP_ALLOW_WRITE=0); включать осознанно и на время.
+
+- insert:
+    - id: mcp-regru-control
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: regru
+        transport: stdio
+        command: 'C:\tools\php85\php.exe'
+        args:
+          - 'C:\AutoClaw\AMD\REG.RU\GIT\mcp\server.php'
+          - '--token-file'
+          - 'C:\AutoClaw\AMD\REG.RU\.recon\agent-token.txt'
+        env:
+          REGRU_PANEL_URL: 'https://14j.ru/reg.ru'
+          REGRU_MCP_ALLOW_WRITE: '0'
+          REGRU_MCP_LOCALE: 'ru'
+        cwd: 'C:\AutoClaw\AMD\REG.RU\GIT'
+        toolCallTimeoutMs: 120000
+        failOnStartupError: false
+
+# == Полнотекстовый поиск по истории сессий (FTS5) — включён 2026-10-23
+# Базовая поставка держит backend выключенным (openAt: never): ctx.sessionQuery
+# смонтирован, точные чтения и трассировки работают, но поиск отвечает
+# SESSION_QUERY_SEARCH_DISABLED, а поиск в боковой панели Web сравнивает только
+# заголовки и имена рабочих каталогов (dsh-base/cordis.patch.yml:141-153).
+#
+# path — файл производного индекса, переживающий перезапуск. :memory: заставлял
+# бы перечитывать всю историю сессий (на момент включения 181 файл, ~219 МБ) при
+# каждом старте процесса. Индекс производный и восстановимый, поэтому лежит в
+# cache: если его удалить, следующий поиск пересоберёт базу.
+# openAt: first-search — индекс не открывается при старте: первый поиск строит
+# его сам, а сбой базы проявляется в этом поиске, а не при запуске приложения.
+# Патч заменяет config целиком (без deep-merge), поэтому остальные поля
+# (journalMode, defaultLimit, maxLimit, snippetChars, ...) берут значения схемы.
+- id: session-query-sqlite
+  name: '@deepseek-ai/dsh-session-query-sqlite'
+  config:
+    path: !!js dshHomePath('cache/session-search.db')
+    openAt: first-search
+- id: session-log-deepseek
+  name: "@deepseek-ai/dsh-session-log-deepseek"
+  config:
+    enabled: false
+
+# == Бюджет инструкций: глобальный ~/.dsh/AGENTS.md обязан доезжать до модели
+# Замер 03.11.2026: файл вырос до 71 230 байт, а схема держала maxBytes 65 536,
+# поэтому DSH отбрасывал его ЦЕЛИКОМ — в контексте оставалась только строка
+# «Workspace instruction budget 65536 bytes: omitted ~/.dsh/AGENTS.md».
+# Вместе с файлом пропадал раздел 6 «сначала RAGRAF, потом чтение файлов»,
+# и правило RAGRAF-first не действовало ни в одном чате.
+# 131 072 покрывает глобальный файл и AGENTS.md рабочего каталога; бюджет
+# остаётся конечным, чтобы один разросшийся файл не съел контекст.
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 131072

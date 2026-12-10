@@ -430,6 +430,15 @@ class Indexer:
                 rev_id, check_budget=check_budget)
             if check_budget is not None:
                 check_budget("resolve_names", resolved_cnt)
+            # Заглушки-УЗЛЫ (Python и др.): строковый резолвер выше их не видит,
+            # и без этого прохода межфайловые вызовы оставались невидимыми.
+            t_stub = time.perf_counter()
+            stub_resolved, stub_ambiguous = self._resolve_external_nodes(
+                rev_id, check_budget=check_budget)
+            self._stage(rev_id, "resolve_stubs",
+                        round(time.perf_counter() - t_stub, 3), stub_resolved)
+            if check_budget is not None:
+                check_budget("resolve_stubs", stub_resolved)
             # Рёбра наследования разрешаются отдельно и ДО общих счётчиков не
             # подмешиваются: у них своя природа (класс, а не метод) и своя
             # достоверность. Замер: на revoap все 29 рёбер `extends` вели на
@@ -1575,6 +1584,101 @@ class Indexer:
         if new_rows or replaced:
             self.graph.commit()
         return resolved, ambiguous
+
+    def _resolve_external_nodes(self, rev_id: str, check_budget=None) -> tuple[int, int]:
+        """Разрешение вызовов в заглушки-УЗЛЫ `external` по уникальному имени.
+
+        Дефект, из которого это выросло (замер 10.12.2026, rev-1823): уже
+        существующий резолвер разбирает только СТРОКОВЫЕ заглушки
+        `@ext:method:%` (PHP-путь). Языки, где вызов без вывода типов даёт
+        УЗЕЛ `external` (Python и др.), не разрешались вовсе: 80 794 ребра
+        в заглушки, а доказанных межфайловых `calls` — 6 на 1 100 файлов.
+
+        Правило — только уникальное имя: символ с таким именем объявлен
+        РОВНО в одном файле. Ничьи имена (359 на том же замере) остаются
+        неразрешёнными: выбор одного из двух был бы догадкой.
+
+        Ребро всегда `calls_heuristic` с `evidence_kind='derived'` и
+        достоверностью 0.6 — как у строкового резолвера при единственном
+        кандидате: имя уникально, но получатель выведен по имени, а не по типу.
+        Порог `callers` по умолчанию 0.5, поэтому 0.4 связь бы скрыл.
+
+        Исходное ребро в заглушку НЕ удаляется: оно и есть доказательство
+        «цель не найдена».
+
+        Возвращает (разрешено рёбер, неоднозначных имён).
+        """
+        conn = self.graph.conn
+        candidates: dict[str, list[tuple[str, str]]] = {}
+        paths: dict[str, str] = {}
+        for node_id, name, path in conn.execute(
+                "SELECT node_id, name, path FROM node WHERE rev_id = ?"
+                " AND kind IN ('function','method','class','property')"
+                " AND path IS NOT NULL AND path != '' AND name IS NOT NULL",
+                (rev_id,)):
+            node_id, name, path = str(node_id), str(name), str(path)
+            paths[node_id] = path
+            candidates.setdefault(name, []).append((node_id, path))
+        unique: dict[str, tuple[str, str]] = {}
+        ambiguous_names = 0
+        for name, group in candidates.items():
+            ids = {node_id for node_id, _path in group}
+            if len(ids) == 1:
+                unique[name] = group[0]
+            else:
+                ambiguous_names += 1
+        if not unique:
+            return 0, ambiguous_names
+
+        rows = conn.execute(
+            "SELECT e.edge_uid, e.src, e.dst, e.evidence_path, e.evidence_line, e.props, n.name"
+            " FROM edge e JOIN node n ON n.rev_id = e.rev_id AND n.node_id = e.dst"
+            " WHERE e.rev_id = ? AND n.kind = 'external'"
+            " AND e.kind IN ('calls','calls_heuristic') ORDER BY e.src, e.dst",
+            (rev_id,)).fetchall()
+        resolved = 0
+        unresolved = 0
+        seen: set[str] = set()
+        new_rows: list[tuple] = []
+        for row in rows:
+            name = str(row[6] or "")
+            hit = unique.get(name)
+            if hit is None:
+                unresolved += 1
+                continue
+            target, target_path = hit
+            src = str(row[1])
+            if target == src or paths.get(src) == target_path:
+                # Внутрифайловый вызов уже есть как доказанный или не является
+                # межфайловой связью: второго ребра не создаём.
+                continue
+            uid = util.stable_id(src, target, "calls_heuristic",
+                                 row[3], row[4], name)
+            if uid in seen:
+                continue
+            seen.add(uid)
+            try:
+                props = util.loads(row[5]) if row[5] else {}
+            except Exception:  # noqa: BLE001 — битые свойства не повод падать
+                props = {}
+            props = dict(props) if isinstance(props, dict) else {}
+            props.update({"resolved_from": "external_node", "external_name": name})
+            new_rows.append((rev_id, uid, src, target, "calls_heuristic", "derived",
+                             row[3], row[4], 0.6,
+                             util.dumps(["tree-sitter", "external-node-resolver"]),
+                             util.dumps(props)))
+            resolved += 1
+            if check_budget is not None and resolved % 2000 == 0:
+                check_budget("resolve_stub_names", resolved)
+            if len(new_rows) >= 5000:
+                self.graph.add_edges(new_rows)
+                new_rows = []
+                self.graph.commit()
+        if new_rows:
+            self.graph.add_edges(new_rows)
+            self.graph.commit()
+        self._stub_unresolved = unresolved
+        return resolved, ambiguous_names
 
     def _resolve_external_names(self, rev_id: str, check_budget=None) -> tuple[int, int]:
         """Разрешение внешних имён (архитектура §6.2 — «динамический вызов»).

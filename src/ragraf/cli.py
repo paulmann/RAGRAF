@@ -2025,6 +2025,7 @@ def cmd_locks(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+
 def cmd_server(args: argparse.Namespace, cfg: ProjectConfig) -> int:
     """Живые MCP-серверы: статус и штатный перезапуск после правки кода.
 

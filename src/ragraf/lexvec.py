@@ -675,7 +675,7 @@ class LexVecStore:
         *, extra_query: str = "", extra_weight: float = 0.8,
         name_hits: list[SearchHit] | None = None, name_offset: int = 2,
         question: str = "", evidence_share: float = 0.0,
-        evidence_floor: float = 0.0,
+        evidence_floor: float = 0.0, evidence_terms: list[str] | None = None,
     ) -> list[SearchHit]:
         """Взвешенное RRF-слияние лексики и вектора.
 
@@ -729,7 +729,8 @@ class LexVecStore:
                 # Порог доказательства применяется и здесь: ранжирование без
                 # вектора — тот же порядок без абсолютной проверки.
                 return self._apply_evidence(lex[:limit], rev_id, question,
-                                            evidence_share, evidence_floor, query)
+                                            evidence_share, evidence_floor, query,
+                                            evidence_terms)
             vec = []
 
         lex_weight = 1.0
@@ -827,10 +828,12 @@ class LexVecStore:
         out.sort(key=lambda h: -h.score)
         self.last_role_prior = dict(sorted(prior_used.items()))
         return self._apply_evidence(out[:limit], rev_id, question,
-                                    evidence_share, evidence_floor, query)
+                                    evidence_share, evidence_floor, query,
+                                    evidence_terms)
 
     def _apply_evidence(self, hits: list[SearchHit], rev_id: str, question: str,
-                        share: float, floor: float, query: str) -> list[SearchHit]:
+                        share: float, floor: float, query: str,
+                        terms: list[str] | None = None) -> list[SearchHit]:
         """Оставить пассажи с уликой; без `share` — вернуть как есть.
 
         Слияние отвечает «что раньше в списке», порог — «есть ли в корпусе
@@ -842,6 +845,11 @@ class LexVecStore:
             return hits
         kept: list[SearchHit] = []
         reasons: dict[str, int] = {}
+        # ПЕРЕВОД ВОПРОСА — УЛИКА. Русский вопрос к англоязычному коду не
+        # содержит слов, которые есть в тексте: «прошивки» → `firmware`. Словарь
+        # этот перевод уже сделал; если хит содержит термин перевода, вопрос
+        # причастен, и порог не должен его выбрасывать (tests/test_synonyms.py).
+        wanted_terms = [str(term).lower() for term in (terms or []) if len(str(term)) >= 3]
         for hit in hits:
             # ИМЯ СИМВОЛА — САМОСТОЯТЕЛЬНАЯ УЛИКА. Хит, найденный каналом имён,
             # законно не содержит слов вопроса в тексте: `ComLimitPolicy.cs` на
@@ -851,9 +859,14 @@ class LexVecStore:
             # 09.12.2026, после включения порога по умолчанию). Имя файла -
             # такая же ссылка на ответ, как совпадение слов, и она названа.
             by_name = "имя символа" in (hit.why or "")
+            by_name = "имя символа" in (hit.why or "")
             text = self._chunk_text(rev_id, hit.chunk_id) or hit.snippet or ""
+            body = (text + " " + str(hit.path or "")).lower()
+            term_hit = next((term for term in wanted_terms if term in body), "")
             if by_name:
                 ok, reason = True, "имя символа: доказательство в имени файла"
+            elif term_hit:
+                ok, reason = True, f"термин корпуса: {term_hit}"
             else:
                 ok, reason = evidence.judge(
                     question or query, text, hit.path, hit.cosine,

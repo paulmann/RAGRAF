@@ -5358,7 +5358,8 @@ class Facade:
             extra_query=(" ".join(terms_added) if terms_weight > 0 else ""),
             extra_weight=terms_weight,
             name_hits=name_hits, question=query,
-            evidence_share=share, evidence_floor=floor)
+            evidence_share=share, evidence_floor=floor,
+            evidence_terms=list(terms_added) + list(id_hints))
         if name_report.get("words"):
             env.extra["name_channel"] = name_report
         if terms_added and terms_weight <= 0:

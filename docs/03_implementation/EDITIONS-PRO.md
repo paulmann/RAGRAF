@@ -60,11 +60,12 @@
 | `bench-harness` | enterprise | `shipped` | `src/ragraf/bench.py`: оценочный прогон — размеченный набор вопросов (`bench/eval.yaml`, закрытая схема: `definition`, `callpath`, `feature`, `passage`) против индекса текущей ревизии через операции чтения фасада; вердикты без модели: попадание файла, узла и строки определения, доля эталонных вызывателей, найденных доказанными рёбрами (связи по имени — отдельная мера), охват файлов-целей, достаточность контекста; `unknown` при отказе операции в знаменатель не входит, уехавший эталон виден как `truth=drift`; операция `bench_run`, инструмент `ragraf_bench_run`; проверка `tests/test_bench_harness.py` (30 свойств) | — |
 | `community-hierarchy` | enterprise | `shipped` | `src/ragraf/communities.py`: иерархия сообществ корпуса — режим `paths` (группа = каталог, уровень = число отрезанных сегментов пути) и режим `graph` (детерминированное распространение меток по связям файлов, отказ при числе доказанных межфайловых рёбер ниже порога); отчёт сообщества: файлы, внутренние/внешние рёбра с разделением `proven`/`derived`, сцепление, центральный файл, findings, детерминированная сводка и отчёт моделью по запросу; операция `communities`, инструмент `ragraf_communities`; проверка `tests/test_communities.py` (24 свойства) | — |
 
-Итог по изданиям: <!-- surface:caps_claim -->у **enterprise** действуют **28 возможности**<!-- /surface:caps_claim --> (шесть базовых
-Community + `quality-loop` + `shared-index` + `secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + `invariant-pin` + восемь enterprise).
-<!-- surface:pro_claim -->У **pro** действуют **19**<!-- /surface:pro_claim --> (шесть базовых + `quality-loop` + `shared-index` +
-`secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + `invariant-pin`), в `missing` — восемь enterprise. Объявленных и не написанных
-возможностей не осталось: `connectors` и `fleet` сняты из предмета уровней и названы
+| `coordination-audit` | pro | `declared` | — | claims_admin, журнал takeover, reap --mark-only |
+
+Итог по изданиям: <!-- surface:caps_claim -->у **enterprise** действуют **28 возможности**<!-- /surface:caps_claim --> (семь базовых
+Community + `quality-loop` + `shared-index` + `secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + `invariant-pin` + `skill-exchange` + восемь enterprise).
+<!-- surface:pro_claim -->У **pro** действуют **19**<!-- /surface:pro_claim --> (семь базовых + `quality-loop` + `shared-index` +
+`secret-broker` + `exclude-management` + `doc-ocr` + `doc-graph` + `provenance` + `preflight` + `memory-facts` + `skills-catalog` + `invariant-pin` + `skill-exchange`), в `missing` — восемь enterprise. Объявлены как запланированные (`declared`): `agent-coordination` (community, ядро есть, слой не написан) и `coordination-audit` (pro, не написано). `connectors` и `fleet` сняты из предмета уровней и названы
 в разделе `roadmap` базовой линии с причиной и датой решения.
 
 ## 2.1. Порог важности: в Pro до 7/10 включительно

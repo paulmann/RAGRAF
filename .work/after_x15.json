@@ -1,0 +1,631 @@
+{
+  "ok": false,
+  "documents": 24,
+  "refs": 176,
+  "failed": 77,
+  "pairs": 202,
+  "pairs_failed": 56,
+  "refs_paired": 140,
+  "refs_declared": 35,
+  "refs_undeclared": 0,
+  "illustrative": 1,
+  "stale_declarations": 0,
+  "by_document": {
+    "docs/00_plan/PLAN.md": {
+      "refs": 8,
+      "paired": 8,
+      "declared": 0
+    },
+    "docs/02_architecture/ARCHITECTURE.md": {
+      "refs": 1,
+      "paired": 0,
+      "declared": 0
+    },
+    "docs/03_implementation/HARNESS_INTEGRATION.md": {
+      "refs": 7,
+      "paired": 0,
+      "declared": 7
+    },
+    "docs/03_implementation/RELEASE-SOURCES.md": {
+      "refs": 5,
+      "paired": 0,
+      "declared": 5
+    },
+    "docs/03_implementation/AGENT-INTEGRATIONS.md": {
+      "refs": 10,
+      "paired": 10,
+      "declared": 0
+    },
+    "docs/03_implementation/CONTRACT-ANCHORS.md": {
+      "refs": 6,
+      "paired": 6,
+      "declared": 0
+    },
+    "docs/03_implementation/QUALITY-CASES.md": {
+      "refs": 7,
+      "paired": 7,
+      "declared": 0
+    },
+    "docs/03_implementation/PREFLIGHT.md": {
+      "refs": 5,
+      "paired": 5,
+      "declared": 0
+    },
+    "docs/03_implementation/CONTRACT-PIN.md": {
+      "refs": 14,
+      "paired": 14,
+      "declared": 0
+    },
+    "docs/03_implementation/STAGES-X1-X6.md": {
+      "refs": 56,
+      "paired": 56,
+      "declared": 0
+    },
+    "docs/skills/ragraf-core/SKILL.md": {
+      "refs": 6,
+      "paired": 0,
+      "declared": 6
+    },
+    "docs/skills/ragraf-core/reference/repair.md": {
+      "refs": 17,
+      "paired": 0,
+      "declared": 17
+    },
+    "docs/03_implementation/STALE-CASCADE.md": {
+      "refs": 13,
+      "paired": 13,
+      "declared": 0
+    },
+    "docs/03_implementation/QUALITY-TRACES.md": {
+      "refs": 12,
+      "paired": 12,
+      "declared": 0
+    },
+    "docs/03_implementation/DELIVERY-MAP.md": {
+      "refs": 9,
+      "paired": 9,
+      "declared": 0
+    }
+  },
+  "failures": [
+    {
+      "doc": "AGENTS.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "AGENTS-TRAPS.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 278,
+      "ref": "config/ragraf.yaml:250",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 729,
+      "ref": "config/ragraf.yaml:250",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/AGENTS-context.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "docs/03_implementation/RELEASE-SOURCES.md",
+      "line": 673,
+      "ref": "community/CITATION.cff:34",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/RELEASE-SOURCES.md",
+      "line": 674,
+      "ref": "community/mkdocs.yml:26",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/RELEASE-SOURCES.md",
+      "line": 675,
+      "ref": "community/CONTRIBUTING.md:73",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/AGENT-INTEGRATIONS.md",
+      "line": 115,
+      "ref": "stage-docgraph/mutations6.py:37",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 16,
+      "ref": "src/ragraf/contracts.py:7-8",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 62,
+      "ref": "src/ragraf/contracts.py:637",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 95,
+      "ref": "src/ragraf/contracts.py:69",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 110,
+      "ref": "src/ragraf/contracts.py:562",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-CASES.md",
+      "line": 95,
+      "ref": "src/ragraf/quality_loop.py:210-211",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 107,
+      "ref": "src/ragraf/contracts.py:69",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 108,
+      "ref": "src/ragraf/contracts.py:698",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 139,
+      "ref": "src/ragraf/quality_loop.py:216",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 140,
+      "ref": "src/ragraf/quality_loop.py:711",
+      "kind": "missing_file",
+      "detail": "файла нет по указанному пути"
+    },
+    {
+      "doc": "harness/skills/ragraf-core/SKILL.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "harness/skills/ragraf-core/reference/repair.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "harness/skills/ragraf-core/reference/operations.md",
+      "line": 0,
+      "ref": "",
+      "kind": "missing_document",
+      "detail": "документ из списка отсутствует"
+    },
+    {
+      "doc": "docs/03_implementation/AGENT-INTEGRATIONS.md",
+      "line": 115,
+      "ref": "stage-docgraph/mutations6.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «подсадки» ведёт в stage-docgraph/mutations6.py, но признака «MUTATIONS = [» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/AGENT-INTEGRATIONS.md",
+      "line": 134,
+      "ref": "src/ragraf/mcp_server.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «сторож в фасаде» ведёт в src/ragraf/mcp_server.py, но признака «watch: bool = True» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 14,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «При вводе `contract-drift` было записано» ведёт в src/ragraf/contracts.py, но признака «размазывается комментариями внутри кода» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 59,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Модуль якоря — это тот же модуль манифеста» ведёт в src/ragraf/contracts.py, но признака «def _merge_declared» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 95,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Список остаётся закрытым» ведёт в src/ragraf/contracts.py, но признака «DRIFT_KINDS = (» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-ANCHORS.md",
+      "line": 108,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Полный обход рёбер живого корпуса» ведёт в src/ragraf/contracts.py, но признака «def _module_edges» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-CASES.md",
+      "line": 94,
+      "ref": "src/ragraf/quality_loop.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «`digest` прогона считается по измерению БЕЗ блока» ведёт в src/ragraf/quality_loop.py, но признака «if key not in (\"digest\", \"journal\", \"cases\")» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 15,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «У какого кода спрашивается описание» ведёт в src/ragraf/pin.py, но признака «def _facade_path» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 108,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «И — только **первый** такой вызов» ведёт в src/ragraf/pin.py, но признака «def note_break» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 123,
+      "ref": "src/ragraf/mcp_server.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| MCP, неизвестный инструмент | `src/ragraf/mcp_server.py:3409` | клиент зовёт инструмент, которого у сервера больше нет |» ведёт в src/ragraf/mcp_server.py, но признака «def _note_pin_break» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 124,
+      "ref": "src/ragraf/mcp_server.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| MCP, ошибка аргументов | `src/ragraf/mcp_server.py:2519` | `TypeError` (лишний/недостающий аргумент) и `KeyError` — `bad_arguments` |» ведёт в src/ragraf/mcp_server.py, но признака «def pin_break_reason» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 29,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Каноническая форма» ведёт в src/ragraf/pin.py, но признака «def description» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 35,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Хеш — `sha256` от канонической записи» ведёт в src/ragraf/pin.py, но признака «def canonical» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 58,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Обе — в `control.sqlite` корпуса» ведёт в src/ragraf/pin.py, но признака «PIN_DDL» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 85,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Четыре исхода, и они же — решение ворот выпуска» ведёт в src/ragraf/pin.py, но признака «def state_payload» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 316,
+      "ref": "tools/release/gate_release.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «состояние ДО сборки» ведёт в tools/release/gate_release.py, но признака «def check_contract_pin» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 324,
+      "ref": "tools/release/gate_release.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Второй страж — после сборки» ведёт в tools/release/gate_release.py, но признака «def check_pins_artifact» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/CONTRACT-PIN.md",
+      "line": 324,
+      "ref": "tools/release/build_release.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «Второй страж — после сборки» ведёт в tools/release/build_release.py, но признака «def write_pins» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 42,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция «что было верно на дату» | `src/ragraf/facade.py:6098` |» ведёт в src/ragraf/facade.py, но признака «def op_doc_asof(self, query: str, date: str, limit: int = 20,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 43,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция «от чего зависит утверждение» | `src/ragraf/facade.py:6137` |» ведёт в src/ragraf/facade.py, но признака «def op_dependents(self, fact: str = \"\", locator: str = \"\", depth: int = 3,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 107,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| закрытый список видов дрейфа (11 видов) | `src/ragraf/contracts.py:69` |» ведёт в src/ragraf/contracts.py, но признака «DRIFT_KINDS = (» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 108,
+      "ref": "src/ragraf/contracts.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| сверка манифеста, якорей и графа | `src/ragraf/contracts.py:698` |» ведёт в src/ragraf/contracts.py, но признака «def analyze(conn, rev_id: str, manifest: dict[str, Any], *,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 139,
+      "ref": "src/ragraf/quality_loop.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| блок `cases` в отчёте качества | `src/ragraf/quality_loop.py:216` |» ведёт в src/ragraf/quality_loop.py, но признака «def _cases_block(sources: Sources, rev_id: str, session: str = \"\") -> dict[str, Any]:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 140,
+      "ref": "src/ragraf/quality_loop.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| парный прогон `quality_pair` | `src/ragraf/quality_loop.py:711` |» ведёт в src/ragraf/quality_loop.py, но признака «def pair_runs(sources: Sources, *, from_run: int = 0, to_run: int = 0) -> dict[str, Any]:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 143,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция `quality_pair` | `src/ragraf/facade.py:8889` |» ведёт в src/ragraf/facade.py, но признака «def op_quality_pair(self, from_run: int = 0, to_run: int = 0) -> dict:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 144,
+      "ref": "src/ragraf/mcp_server.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| инструмент `ragraf_quality_pair` | `src/ragraf/mcp_server.py:795` |» ведёт в src/ragraf/mcp_server.py, но признака «\"name\": \"ragraf_quality_pair\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 180,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| подсказка «в каком конфиге дело» | `src/ragraf/facade.py:7784` |» ведёт в src/ragraf/facade.py, но признака «def _config_hint(self) -> str:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 181,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| отказ «индекса нет» | `src/ragraf/facade.py:7793` |» ведёт в src/ragraf/facade.py, но признака «def _no_index(self, env: Envelope) -> dict:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 182,
+      "ref": "src/ragraf/mcp_server.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| инструмент `ragraf_preflight` | `src/ragraf/mcp_server.py:734` |» ведёт в src/ragraf/mcp_server.py, но признака «\"name\": \"ragraf_preflight\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 183,
+      "ref": "src/ragraf/cli.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| флаг выборки в командной строке | `src/ragraf/cli.py:2711` |» ведёт в src/ragraf/cli.py, но признака «pq.add_argument(\"--sample\", type=int, default=50,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 207,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| каноническая запись описания для хеша | `src/ragraf/pin.py:152` |» ведёт в src/ragraf/pin.py, но признака «def canonical(payload: Any) -> str:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 208,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| описание операции: параметры и ключи ответа | `src/ragraf/pin.py:191` |» ведёт в src/ragraf/pin.py, но признака «def description(op: dict[str, Any]) -> dict[str, Any]:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 209,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| хеши всех операций (описание берётся из `surface`) | `src/ragraf/pin.py:215` |» ведёт в src/ragraf/pin.py, но признака «def hashes(root: str | Path) -> dict[str, str]:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 210,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| подтверждение пина человеком | `src/ragraf/pin.py:416` |» ведёт в src/ragraf/pin.py, но признака «def approve(conn: sqlite3.Connection, root: str | Path, *, op: str = \"\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 211,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| наблюдение хеша на вызове и `pin_mismatch` | `src/ragraf/pin.py:482` |» ведёт в src/ragraf/pin.py, но признака «def observe(conn: sqlite3.Connection, op: str, observed: str, *,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 212,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| `pin_break` — только после расхождения, и только первый вызов | `src/ragraf/pin.py:553` |» ведёт в src/ragraf/pin.py, но признака «def note_break(conn: sqlite3.Connection, name: str, *, reason: str,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 213,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| состояние пинов, расхождения, события | `src/ragraf/pin.py:1033` |» ведёт в src/ragraf/pin.py, но признака «def status(conn: sqlite3.Connection, root: str | Path, *,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 215,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция `contract_pin_status` | `src/ragraf/facade.py:1950` |» ведёт в src/ragraf/facade.py, но признака «def op_contract_pin_status(self, limit: int = 50) -> dict:» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 216,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция `contract_pin_approve` | `src/ragraf/facade.py:2019` |» ведёт в src/ragraf/facade.py, но признака «def op_contract_pin_approve(self, op: str = \"\", everything: bool = False,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 217,
+      "ref": "src/ragraf/cli.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| разбор новых операций в командной строке | `src/ragraf/cli.py:1073` |» ведёт в src/ragraf/cli.py, но признака «if op == \"contract_pin_status\":» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X1-X6.md",
+      "line": 219,
+      "ref": "src/ragraf/mcp_server.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| инструмент `ragraf_contract_pin_approve` | `src/ragraf/mcp_server.py:687` |» ведёт в src/ragraf/mcp_server.py, но признака «\"name\": \"ragraf_contract_pin_approve\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 278,
+      "ref": "config/ragraf.yaml",
+      "kind": "wrong_object",
+      "detail": "утверждение ««Отсутствует Java/JVM»» ведёт в config/ragraf.yaml, но признака «joern_enabled» в указанных строках нет"
+    },
+    {
+      "doc": "docs/00_plan/PLAN.md",
+      "line": 726,
+      "ref": "config/ragraf.yaml",
+      "kind": "wrong_object",
+      "detail": "утверждение «Исправление 2026-10-29» ведёт в config/ragraf.yaml, но признака «joern_enabled» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STALE-CASCADE.md",
+      "line": 21,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция фасада `stale_cascade` | `src/ragraf/facade.py:6189` |» ведёт в src/ragraf/facade.py, но признака «def op_stale_cascade(self, changed: str = \"\", depth: int = 3,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-TRACES.md",
+      "line": 19,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция фасада `quality_trace` | `src/ragraf/facade.py:8634` |» ведёт в src/ragraf/facade.py, но признака «def op_quality_trace(self, action: str = \"list\", case_id: str = \"\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/DELIVERY-MAP.md",
+      "line": 15,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 1 | Документный слой с интервалами действия (`valid_from` / `valid_to`, `doc_asof`, пометка заменённого) | `provenance` (Pro) | `doc_asof` | `src/ragraf/facade.py:6098` — операция; разбор интервала и запись слоя — `src/ragraf/provenance.py` | `tests/test_provenance.py` (66 свойств) |» ведёт в src/ragraf/facade.py, но признака «def op_doc_asof(self, query: str, date: str, limit: int = 20,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/DELIVERY-MAP.md",
+      "line": 20,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 6 | Пиннинг подписи операций и корреляция «описание изменилось — вызов упал» | `contract-pin` (Enterprise) | `contract_pin_status`, `contract_pin_approve`, `contract_pin_history`, `contract_pin_sample`, `contract_diff` | `src/ragraf/pin.py:643` — состояние набора; хеши — `src/ragraf/pin.py`; сводка между выпусками; ворота выпуска — `tools/release/gate_release.py`; весь выпуск — `tools/release/release.py` | `tests/test_contract_pin.py` (173 проверки) |» ведёт в src/ragraf/pin.py, но признака «def state_payload(current: dict[str, str],» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STALE-CASCADE.md",
+      "line": 21,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция фасада `stale_cascade` | `src/ragraf/facade.py:6189` |» ведёт в src/ragraf/facade.py, но признака «def op_stale_cascade(self, changed: str = \"\", depth: int = 3,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-TRACES.md",
+      "line": 19,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция фасада `quality_trace` | `src/ragraf/facade.py:8634` |» ведёт в src/ragraf/facade.py, но признака «def op_quality_trace(self, action: str = \"list\", case_id: str = \"\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/DELIVERY-MAP.md",
+      "line": 15,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 1 | Документный слой с интервалами действия (`valid_from` / `valid_to`, `doc_asof`, пометка заменённого) | `provenance` (Pro) | `doc_asof` | `src/ragraf/facade.py:6098` — операция; разбор интервала и запись слоя — `src/ragraf/provenance.py` | `tests/test_provenance.py` (66 свойств) |» ведёт в src/ragraf/facade.py, но признака «def op_doc_asof(self, query: str, date: str, limit: int = 20,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/DELIVERY-MAP.md",
+      "line": 20,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 6 | Пиннинг подписи операций и корреляция «описание изменилось — вызов упал» | `contract-pin` (Enterprise) | `contract_pin_status`, `contract_pin_approve`, `contract_pin_history`, `contract_pin_sample`, `contract_diff` | `src/ragraf/pin.py:643` — состояние набора; хеши — `src/ragraf/pin.py`; сводка между выпусками; ворота выпуска — `tools/release/gate_release.py`; весь выпуск — `tools/release/release.py` | `tests/test_contract_pin.py` (173 проверки) |» ведёт в src/ragraf/pin.py, но признака «def state_payload(current: dict[str, str],» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STALE-CASCADE.md",
+      "line": 21,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция фасада `stale_cascade` | `src/ragraf/facade.py:6189` |» ведёт в src/ragraf/facade.py, но признака «def op_stale_cascade(self, changed: str = \"\", depth: int = 3,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/QUALITY-TRACES.md",
+      "line": 19,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| операция фасада `quality_trace` | `src/ragraf/facade.py:8634` |» ведёт в src/ragraf/facade.py, но признака «def op_quality_trace(self, action: str = \"list\", case_id: str = \"\",» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/DELIVERY-MAP.md",
+      "line": 15,
+      "ref": "src/ragraf/facade.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 1 | Документный слой с интервалами действия (`valid_from` / `valid_to`, `doc_asof`, пометка заменённого) | `provenance` (Pro) | `doc_asof` | `src/ragraf/facade.py:6098` — операция; разбор интервала и запись слоя — `src/ragraf/provenance.py` | `tests/test_provenance.py` (66 свойств) |» ведёт в src/ragraf/facade.py, но признака «def op_doc_asof(self, query: str, date: str, limit: int = 20,» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/DELIVERY-MAP.md",
+      "line": 20,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 6 | Пиннинг подписи операций и корреляция «описание изменилось — вызов упал» | `contract-pin` (Enterprise) | `contract_pin_status`, `contract_pin_approve`, `contract_pin_history`, `contract_pin_sample`, `contract_diff` | `src/ragraf/pin.py:643` — состояние набора; хеши — `src/ragraf/pin.py`; сводка между выпусками; ворота выпуска — `tools/release/gate_release.py`; весь выпуск — `tools/release/release.py` | `tests/test_contract_pin.py` (173 проверки) |» ведёт в src/ragraf/pin.py, но признака «def state_payload(current: dict[str, str],» в указанных строках нет"
+    },
+    {
+      "doc": "docs/03_implementation/STAGES-X7.md",
+      "line": 16,
+      "ref": "src/ragraf/pin.py",
+      "kind": "wrong_object",
+      "detail": "утверждение «| 6. Пиннинг | нет корреляции «описание изменилось — вызов упал» | для `unknown_name` есть (`src/ragraf/pin.py:482`), для ошибок аргументов не вызывалось |» ведёт в src/ragraf/pin.py, но признака «def observe(conn: sqlite3.Connection, op: str, observed: str, *,» в указанных строках нет"
+    }
+  ]
+}

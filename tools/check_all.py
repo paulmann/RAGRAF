@@ -68,6 +68,9 @@ CORE = [
     # Порог доказательства на пассаж (evidence-floor): улики, отказ без них,
     # косинус как запасная улика, границы настройки. Набор герметичен.
     "test_evidence_floor.py",
+    # Резолвер заглушек-узлов external (Python и др.): уникальное имя, derived,
+    # ничьё имя не разрешается. Набор герметичен (sqlite в памяти).
+    "test_resolve_external_nodes.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
@@ -83,6 +86,7 @@ CORE = [
     # (корпус в %TEMP%, векторы и CPG выключены, реестр — в песочнице): иначе
     # они мерили бы состояние чужих корпусов и мешали бы друг другу.
     "test_read_no_reindex.py", "test_excludes_service_dirs.py",
+    "test_coordination_exclude.py", "test_coordination.py", "test_gate_claims.py",
     "test_canon_copies.py", "test_callers_proven.py", "test_grep_all.py",
     # Паритет каналов: `ragraf_grep` в MCP и `--brief` в CLI — обещание
     # политики «CLI первым» проверяется, а не подразумевается.

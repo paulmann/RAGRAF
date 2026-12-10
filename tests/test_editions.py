@@ -149,12 +149,22 @@ try:
     # четыре теста держали «22 возможности» и падали при каждом осознанном
     # расширении). Свойство то же: каждая объявленная операция существует в
     # наборе возможностей и наоборот — лишних имён нет.
-    declared_ops = set(edition.operations_index(BASE))
-    check(set(BUILD_OPS) == declared_ops,
+    # Лишних имён нет: каждая объявленная операция существует в наборе
+    # возможностей и наоборот. Проверка идёт по SHIPPED-возможностям:
+    # `declared` — это обещание, и его операции могут отсутствовать в сборке
+    # (они названы в `planned`). Считать иначе значило бы запрещать объявлять
+    # будущую работу раньше кода.
+    shipped_ops = {
+        str(op)
+        for item in BASE["features"]
+        if str(item.get("status") or "") == "shipped"
+        for op in (item.get("operations") or [])
+    }
+    check(set(BUILD_OPS) == shipped_ops,
           "объявленные операции совпадают с набором возможностей",
-          f"в наборе {len(declared_ops)}, объявлено {len(BUILD_OPS)}; "
-          f"лишние: {sorted(declared_ops - set(BUILD_OPS))[:5]}; "
-          f"не объявлены: {sorted(set(BUILD_OPS) - declared_ops)[:5]}")
+          f"в наборе {len(shipped_ops)}, объявлено {len(BUILD_OPS)}; "
+          f"лишние: {sorted(shipped_ops - set(BUILD_OPS))[:5]}; "
+          f"не объявлены: {sorted(set(BUILD_OPS) - shipped_ops)[:5]}")
     ops_in_two = [op for op, names in edition.operations_index(BASE).items() if len(names) > 1]
     check(not ops_in_two, "ни одна операция не объявлена в двух возможностях", str(ops_in_two[:3]))
     dup = variant("dup-ops", lambda d: d["features"].append(
@@ -257,15 +267,17 @@ try:
     problems = edition.baseline_problems(json.loads(extra_plan.read_text(encoding="utf-8")))
     check(any("shipped с полем planned" in p for p in problems),
           "готовая возможность с planned отвергается как противоречие", str(problems[:2]))
-    # Объявленных и не написанных возможностей после этапа И18 нет: `secret-broker`
-    # написан (`src/ragraf/broker.py`, операции в сборке), `connectors` и `fleet`
-    # сняты из предмета уровней и названы в разделе `roadmap`. Пустой список
-    # назван явно, а не выведен из данных: «пропажа» возможности из статуса
-    # declared иначе прошла бы незамеченной.
-    declared_names = sorted(name for name, value in statuses.items() if value == "declared")
-    check(declared_names == [],
-          "объявленных и не написанных возможностей не осталось",
-          str(declared_names))
+    # Живые declared-возможности названы поимённо, а не выведены из данных:
+    # канарейка «объявленных не осталось» была верна, пока их не было. Смысл
+    # проверки теперь — каждая объявленная имеет planned и не выдана за готовую.
+    declared_items = [item for item in BASE["features"]
+                      if str(item.get("status") or "") == "declared"]
+    declared_names = sorted(str(item["name"]) for item in declared_items)
+    check(declared_names == ["agent-coordination", "coordination-audit"],
+          "объявленные и не написанные возможности названы поимённо", str(declared_names))
+    check(all(str(item.get("planned") or "").strip() for item in declared_items),
+          "у каждой объявленной возможности названо, что не написано",
+          str([i["name"] for i in declared_items if not i.get("planned")]))
     roadmap_names = sorted(str(item.get("name")) for item in BASE.get("roadmap") or [])
     check(roadmap_names == ["connectors", "fleet"],
           "снятые возможности названы в разделе roadmap: connectors, fleet",
@@ -281,9 +293,11 @@ try:
           "возможность сразу в features и в roadmap отвергается", str(problems[:2]))
 
     community_features = [str(item["name"]) for item in BASE["features"]
-                          if item.get("edition") == "community"]
+                          if item.get("edition") == "community"
+                          and str(item.get("status") or "") == "shipped"]
     paid_features = [str(item["name"]) for item in BASE["features"]
-                     if item.get("edition") != "community"]
+                     if item.get("edition") != "community"
+                     and str(item.get("status") or "") == "shipped"]
     check(bool(community_features) and bool(paid_features),
           "возможности разделены на базовые и платные",
           f"{community_features} / {paid_features}")
@@ -300,6 +314,8 @@ try:
     check(payload["features"] == community_features,
           "возможности Community совпадают с данными базовой линии",
           str(payload["features"]))
+    check(all(name not in payload["features"] for name in declared_names),
+          "объявленная возможность не выдана за доступную", str(payload["features"]))
     missing_names = [str(item["name"]) for item in payload["missing"]]
     check(all(name in missing_names for name in paid_features),
           "платные возможности названы в missing, а не выданы за доступные",

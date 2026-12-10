@@ -1,0 +1,77 @@
+project doctrine check
+repository: C:\AutoClaw\RAGRAF
+
+    копии навыка: осмотрено 21
+[PASS] repository layout matches the described project  (examined 67)
+[PASS] secret-shaped files stayed within the baseline  (examined 802)
+[PASS] every indexer path records the run in the registry  (examined 8)
+[PASS] exclusion and glob invariants hold  (examined 2)
+[PASS] dedupe stays deterministic and lives in the scanner  (examined 4)
+[PASS] storage connection pragmas are unchanged  (examined 1)
+[PASS] revision and ledger rules unchanged  (examined 5)
+[PASS] capability reflects the actual graph  (examined 2)
+[PASS] JVM heap comes from one source (8 GB)  (examined 3)
+[PASS] tree-sitter languages match the extraction profiles  (examined 2)
+[PASS] lexvec schema matches the search code  (examined 5)
+[PASS] MCP server survives a scrubbed client environment  (examined 1)
+[PASS] access hygiene: secrets out, usage attributed  (examined 3)
+[PASS] declared mode is confirmed by a probe  (examined 3)
+[PASS] operations outside the facade are recorded  (examined 2)
+[PASS] documented operation counts match the code  (examined 12)
+[PASS] project PowerShell code targets pwsh 7.6  (examined 4)
+    копий найдено: 17, из них объявлено состоянием: 17
+[PASS] source backup copies stayed within the baseline  (examined 28)
+    проверка слоя баз: осмотрено: 28
+свойства слоя баз выполняются
+[PASS] database layer keeps personal data out and fingerprints deterministically  (examined 28)
+[PASS] global map stays outside the corpus and holds no content  (examined 6)
+[PASS] route and documents share one extraction contract  (examined 5)
+[PASS] new layers stay local (no outbound clients); analytics deletes only after a backup  (examined 7)
+    проверка лицензии: осмотрено: 35
+свойства юридических метаданных выполняются
+[PASS] license metadata agrees across all sources  (examined 35)
+    проверка обвязки: осмотрено: 206
+[PASS] publication wrapper is present, sourced and has one installer  (examined 209)
+    проверка поставки: осмотрено: 422
+    классы tools/: файлов 352, рабочих 18, разовых 334, не объявлено 0, разовых в поставке 334
+[PASS] release tree is built from the manifest and survives the gate  (examined 430)
+    граница доверия панели: проверок 38, провалов 0, код 0
+[PASS] admin panel refuses foreign Host and Origin  (examined 38)
+    слоя изданий: проверок 114, провалов 0, код 0
+    контура качества: проверок 153, провалов 0, код 0
+[PASS] edition layer refuses gated operations and forged licences  (examined 267)
+    внешний доступ: проверок 87, провалов 0, код 0
+[PASS] external access verifies tokens and never loses siem records  (examined 87)
+    офлайн-лицензия и аттестация: проверок 78, провалов 0, код 0
+[PASS] offline licence binds to install and attestation rehashes files  (examined 78)
+    адреса документов: ссылок 182, пар 84, находок 0, код 0
+[PASS] document addresses point at their object  (examined 266)
+    видимость поставки для git: файлов 683, скрыто 0, код 0
+[PASS] delivery files are visible to git  (examined 683)
+    документы поставки: осмотрено: 39
+провалов: 0
+[PASS] delivery documents describe one closed delivery and two licence levels  (examined 39)
+    состояния переводов: перевод: community/README.ru.md
+состояние: full (версия 0.4.0)
+перевод: community/README.de.md
+состояние: full (версия 0.4.0)
+перевод: community/README.es.md
+состояние: full (версия 0.4.0)
+перевод: community/README.hi.md
+состояние: partial
+перевод: community/README.zh.md
+состояние: partial
+граница: состояние подтверждается структурой разделов, ссылками и числами; смысл перевода машинной проверке не поддаётся и здесь не проверяется
+объявление состояний: docs/03_implementation/translations.json
+наблюдение: community/README.ru.md: кириллица — язык этого перевода, правило о кириллице вне ярлыка к нему не применяется
+наблюдение: community/README.ru.md: заполнитель <конфиг> — часть русской команды, правило о заполнителе к этому переводу не применяется
+наблюдение: community/README.ru.md: числа 860 / 5158 / 67721 совпадают с активной ревизией rev-0390
+наблюдение: community/README.de.md: числа 860 / 5158 / 67721 совпадают с активной ревизией rev-0390
+наблюдение: community/README.es.md: числа 860 / 5158 / 67721 совпадают с активной ревизией rev-0390
+наблюдение: community/README.hi.md: числа 860 / 5158 / 67721 совпадают с активной ревизией rev-0390
+наблюдение: community/README.zh.md: числа 860 / 5158 / 67721 совпадают с активной ревизией rev-0390
+осмотрено: 173
+[PASS] translation states are declared and hold  (examined 180)
+
+checks: 33, errors: 0, warnings: 0, not-applicable: 0
+Result: PASS

@@ -1,0 +1,20 @@
+{
+  "actions": [
+    "обновить строку реестра в README"
+  ],
+  "blocks": [
+    "строка реестра не совпадает с реестром"
+  ],
+  "exit_code": 1,
+  "schema": 1,
+  "states": {
+    "behaviour": "unknown",
+    "behaviour_note": "",
+    "ops": "",
+    "tools": ""
+  },
+  "verdict": "stopped",
+  "verdict_text": "остановлена: строка реестра не совпадает с реестром",
+  "version": "0.10.0",
+  "warnings": []
+}

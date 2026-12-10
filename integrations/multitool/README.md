@@ -15,6 +15,29 @@
 Своей команды в терминале у приложения на Windows нет: установка CLI заявлена
 только для macOS и Linux. Сервер MCP клиент запускает сам, процессом-ребёнком.
 
+## Про полную версию (Pro и Enterprise)
+
+Связка проверена на полном издании (`edition=enterprise`, корпус rev-1818):
+все операции `ragraf_*` доступны как инструменты MCP, а Pro/Enterprise
+возможности включены лицензией. Раздел на сайте:
+[`/integrations/multitool/`](https://ragraf.ru/ru/integrations/multitool/) —
+там же готовые промты и каталог:
+
+- **Хранилище паролей** — `ragraf_secret_set/list/show/reveal/grant/revoke/delete`
+  (CLI: `secrets set/list/reveal ...`). Значения только шифрованно в `catalog/`,
+  только по праву, только с аудитом; в аргументы команд не передаются.
+- **Брокер секретов (Pro)** — `ragraf_broker_issue` (аренда на срок с причиной)
+  и `ragraf_broker_rotate` (плановая смена).
+- **Pro**: `quality_suite/diff/prune/pair/trace`, `fact_store/recall/replace/forget/history`,
+  `invariant_pin/release/unpin/verify/mutation`, `preflight`, `shared_index_*`,
+  `doc_*` (doc-graph), `skill_catalog/load/reference`, `claims_admin` (coordination-audit).
+- **Enterprise**: `sso_login/map_roles`, `siem_export/test` (только метаданные),
+  `attest_bundle`, `license_offline`, `contract_diff/pin_*`, `bench_run`,
+  `communities`, `skill_sign`.
+
+Без действующей лицензии Pro/Enterprise операции отвечают `EditionRefusal` с
+причиной; состояние смотрит `ragraf.py -p <конфиг> edition`.
+
 ## Подключение
 
 1. Открыть `~/.config/gigatool/opencode.json` (Windows:
@@ -35,6 +58,12 @@ server», поле «Command» принимает полную командну�
 **Правила для агента.** Готовый блок — [`../CLI-FIRST.md`](../CLI-FIRST.md): он
 задаёт обязательное открытие сессии (`catalog` → `ensure` → `freshness`),
 приоритет источника и закрытый перечень случаев, когда чтение файлов допустимо.
+Процедура обязательна для каждого запроса, пока пользователь явно не отказался
+от RAGRAF в этом чате. Отдельно задан путь при ошибке: тот же шаг повторяется
+другим каналом (CLI ↔ MCP), ошибка называется кодом и текстом, отсутствующий
+корпус создаётся через `ensure`, отставший — пересобирается им же. Чтение
+файлов после ошибки без названной причины считается нарушением, а не
+«корпуса нет».
 Класть в глобальные инструкции приложения — это файл
 `%USERPROFILE%\.config\gigatool\AGENTS.md` (в интерфейсе «global instructions»),
 либо в `AGENTS.md` проекта. `AGENTS.md` в корне домашнего каталога глобальными

@@ -29,6 +29,16 @@
   },
   "features": [
     {
+      "name": "agent-coordination",
+      "title": "заявки на работу между агентами: область, TTL, heartbeat и конфликты",
+      "edition": "community",
+      "status": "declared",
+      "planned": "слой op_claims/CLI/MCP не написан: работают ядро acquire/heartbeat/release/render и гейт по заявкам; операций claims/claims_admin в сборке нет",
+      "operations": [
+        "claims"
+      ]
+    },
+    {
       "name": "doc-ocr",
       "title": "распознавание текста на изображениях и сканах (локальный движок)",
       "edition": "pro",
@@ -365,6 +375,17 @@
       "importance": 10,
       "operations": [
         "bench_run"
+      ]
+    },
+    {
+      "name": "coordination-audit",
+      "title": "аудит координации: claims_admin, журнал takeover, reap --mark-only",
+      "edition": "pro",
+      "status": "declared",
+      "planned": "claims_admin, журнал takeover, reap --mark-only",
+      "importance": 7,
+      "operations": [
+        "claims_admin"
       ]
     }
   ],

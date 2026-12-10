@@ -1,0 +1,16 @@
+числа публикации: код 0 — числа README совпадают с активной ревизией rev-0394 (860 / 5158 / 67828)
+числа переводов: код 0 — числа переводов сверены с активной ревизией (осмотрено 173 объектов)
+сборка в песочницу: код 0, C:\Users\MVD~1.AMD\AppData\Local\Temp\ragraf-gate-ntqnjfid\tree
+годная сборка: код 0, правил применено: 9
+[1/5] подмена байта в .github/PULL_REQUEST_TEMPLATE.md: ПОЙМАНО — FAIL: [hash] .github/PULL_REQUEST_TEMPLATE.md: содержимое сборки не совпадает с источником (62662161233f… против 30c5a2c60f7d…)
+[2/5] лишний файл injected-report.txt: ПОЙМАНО — FAIL: [coverage] injected-report.txt: файл в сборке, но его нет в манифесте — мусор просочился
+[3/5] удалённый файл docs/00_plan/PLAN-IAM-YOU-GLOBAL-MAP.md: ПОЙМАНО — FAIL: [presence] docs/00_plan/PLAN-IAM-YOU-GLOBAL-MAP.md: нет в сборке (источник C:\AutoClaw\RAGRAF\docs\00_plan\PLAN-IAM-YOU-GLOBAL-MAP.md)
+[4/5] секрет-строка в .github/PULL_REQUEST_TEMPLATE.md: ПОЙМАНО — FAIL: [secrets] .github/PULL_REQUEST_TEMPLATE.md:47: найдено секретоносное значение (значение после имени учётного поля), значение скрыто
+[5/5] путь машины в .github/PULL_REQUEST_TEMPLATE.md: ПОЙМАНО — FAIL: [paths] .github/PULL_REQUEST_TEMPLATE.md:48: путь внутрь домашнего каталога: сегмент 'operator'
+[+] исключённый путь docs/AGENTS-context.md: ПОЙМАНО — FAIL: [excluded] docs/AGENTS-context.md: попал в сборку, хотя исключён правилом docs/AGENTS-context.md (внутренний материал проекта: адресован агенту этой машины, а не читателю поставки)
+[приманка] соседний каталог community.bak: не помешал — зелено
+[приманка] trap.bak внутри сборки: поймана правилом excluded — FAIL: [excluded] trap.bak: попал в сборку, хотя исключён правилом **/*.bak (резервная копия файла: история правок этой машины, а не содержимое версии)
+
+порч поймано: 5 из 5
+приманок отработано: 2 из 2
+гейт: пройден

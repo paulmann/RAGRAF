@@ -1,0 +1,30 @@
+{
+  "repository": "paulmann/RAGRAF",
+  "plugin_path": "plugin",
+  "tracked_branch": "main",
+  "name": "ragraf",
+  "display_name": "RAGRAF Community",
+  "version": "0.5.6",
+  "description": "Local, offline code index for Claude Code: a call graph, full-text search and vectors in one index, with path:line evidence for every answer. Community edition — code never leaves the machine.",
+  "category": "development",
+  "keywords": [
+    "code-search",
+    "code-index",
+    "code-navigation",
+    "graph",
+    "impact-analysis",
+    "offline",
+    "mcp"
+  ],
+  "homepage": "https://raggraf.com",
+  "license": "BUSL-1.1",
+  "author": {
+    "name": "Mikhail Deynekin",
+    "email": "Mikhail@Deynekin.com",
+    "url": "https://Deynekin.com"
+  },
+  "package_sha256": "37182d15c6582793287f667478aa6d44bdaf66621915b5342cbe3472d1aa5b2c",
+  "portal": "https://claude.ai/directory/manage",
+  "instructions": "https://claude.com/docs/plugins/submit",
+  "edition": "community"
+}

@@ -2851,6 +2851,14 @@
   ],
   "features": [
     {
+      "name": "agent-coordination",
+      "edition": "community",
+      "status": "declared",
+      "operations": [
+        "claims"
+      ]
+    },
+    {
       "name": "doc-ocr",
       "edition": "pro",
       "status": "shipped",
@@ -3148,6 +3156,14 @@
       "operations": [
         "bench_run"
       ]
+    },
+    {
+      "name": "coordination-audit",
+      "edition": "pro",
+      "status": "declared",
+      "operations": [
+        "claims_admin"
+      ]
     }
   ],
   "sources": {
@@ -3158,13 +3174,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "fdc1fc0ddc89e2bd7384147322d6e3baf308b19d94a08c8c54aad2c26fe76b7a",
+  "digest": "59820d4b9aaa951a6435bcea35139f09213e93439bf29ab765d9f372b521a571",
   "revision": {
-    "rev_id": "rev-1791",
-    "files": 1107,
-    "nodes": 8377,
-    "edges": 117683,
-    "sealed_at": "2026-12-09T17:54:18+03:00",
+    "rev_id": "rev-1825",
+    "files": 1121,
+    "nodes": 8466,
+    "edges": 127447,
+    "sealed_at": "2026-12-10T15:23:55+03:00",
     "source": "graph",
     "notes": []
   }
