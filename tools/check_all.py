@@ -319,7 +319,7 @@ CORE = [
     "test_skill_mcp.py",
     "test_skill_exchange.py",
     "test_skill_http.py",
-    "test_skill_sign.py",
+    "test_skill_sign.py", "test_embedder_shared.py", "test_status_snapshot_cheap.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).

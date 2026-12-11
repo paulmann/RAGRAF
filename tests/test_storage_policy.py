@@ -360,14 +360,19 @@ def main() -> int:
         finally:
             storage_mod.plan = real_plan  # type: ignore[assignment]
 
-        # --- Отпечаток снимка статуса: все хранилища и их WAL ---
+        # --- Отпечаток снимка статуса: тяжёлая часть и живая часть ---
         #
-        # Измеренный дефект (31.10.2026): в отпечатке было только два
-        # хранилища, а третье (`control.sqlite`, этап 9) отсутствовало, и WAL
-        # не учитывался. Ответ `index_status` называл размер control
-        # 6 541 312 байт при фактических 6 586 368 — расхождение нашёл
-        # `tools/check_storage_disclosure.py`. Свойство проверяется здесь,
-        # потому что это политика хранения, а не граф.
+        # История. 31.10.2026 в отпечатке было только два хранилища, а третье
+        # (`control.sqlite`) отсутствовало и WAL не учитывался: ответ называл
+        # размер control 6 541 312 байт при фактических 6 586 368.
+        # 12.12.2026 свойство переехало вместе с механизмом: `control` больше НЕ
+        # входит в отпечаток, потому что телеметрия пишет в него на каждый вызов и
+        # снимок не признавался годным ни разу (замер: второй `index_status`
+        # 3 660 мс вместо 4,6 мс). Свежесть размера control теперь обеспечивается
+        # ЖИВЫМ чтением на каждом ответе — проверяется ниже, а не обещается.
+        import os as _os
+        import json as _json
+
         from ragraf.facade import Facade as _Facade
 
         snapshot_facade = _Facade(cfg, tool="selftest", telemetry=False, watch=False)
@@ -376,8 +381,12 @@ def main() -> int:
         finally:
             snapshot_facade.close()
         names = set(stamp)
-        check(any(name.startswith("control.sqlite") for name in names),
-              "отпечаток снимка включает третье хранилище (control)", str(sorted(names)))
+        check(not any(name.startswith("control.sqlite") for name in names),
+              "отпечаток НЕ включает control: его правка не меняет индекс",
+              str(sorted(names)))
+        check(any(name.startswith("graph.sqlite") for name in names)
+              and any(name.startswith("lexvec.sqlite") for name in names),
+              "отпечаток включает оба тяжёлых хранилища", str(sorted(names)))
         check(any(name.endswith("-wal") for name in names),
               "отпечаток снимка включает WAL: правка в WAL иначе незаметна",
               str(sorted(names)))
@@ -385,6 +394,30 @@ def main() -> int:
                   for value in stamp.values() if value),
               "отпечаток сравнивает и время, и размер, а не одно из них",
               str(stamp))
+
+        # Живая часть: подмена сохранённого размера в снимке не должна быть видна.
+        status_facade = _Facade(cfg, tool="selftest", telemetry=True, watch=False)
+        try:
+            status_facade.op_index_status()
+            cached = status_facade.op_index_status()
+            check(cached.get("source") == "snapshot",
+                  "второй статус отдан снимком (телеметрия не обесценила)",
+                  str(cached.get("source")))
+            snapshot_path = Path(cfg.index_dir) / "index_status_snapshot.json"
+            raw = _json.loads(snapshot_path.read_text(encoding="utf-8"))
+            raw["payload"]["result"]["storage"]["stores"]["control"]["bytes"] = 1
+            snapshot_path.write_text(_json.dumps(raw, ensure_ascii=False),
+                                     encoding="utf-8")
+            before = _os.stat(cfg.control_db).st_size
+            live = status_facade.op_index_status()
+            after = _os.stat(cfg.control_db).st_size
+            shown = int((((live.get("result") or {}).get("storage") or {})
+                         .get("stores") or {}).get("control", {}).get("bytes") or 0)
+            check(shown != 1 and shown in (before, after),
+                  "размер control считается ЖИВЬЁМ, а не берётся из снимка",
+                  f"показано {shown}, на диске {before}/{after}")
+        finally:
+            status_facade.close()
 
         print(f"\nИТОГ: пройдено {PASS}, провалено {FAIL}")
         return 0 if FAIL == 0 else 1
