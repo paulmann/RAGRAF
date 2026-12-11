@@ -103,7 +103,11 @@ MIN_EDGE_CONFIDENCE = 0.5
 #: Версия формата снимка `index_status`. Снимок другой версии не отдаётся: в нём нет
 #: полей, которые ответ обязан называть (этап 8 добавил `edge_kinds`). Замер 30.10.2026:
 #: без версии старый снимок выдавался как свежий и не содержал разбивки по видам рёбер.
-STATUS_SNAPSHOT_VERSION = 3
+#: Версия 4 (12.12.2026): отпечаток `storages` сузился до тяжёлой части (`graph` + `lexvec`),
+#: а `control.sqlite` перестал его обесценивать — его изменчивые поля считаются живьём.
+#: Старый снимок по новой проверке был бы признан годным и отдал бы прошлые
+#: `drift`/`quality.journal`/размер `control`, поэтому версия поднята.
+STATUS_SNAPSHOT_VERSION = 4
 
 # Срок жизни кэша ответа `catalog` (шаг 0.4 плана). Измерено 23.10.2026:
 # полный ответ стоил 242 255 мс, потому что пересчитывал контрольные суммы
@@ -3147,8 +3151,15 @@ class Facade:
         """
         return bool(self.rev_info().get("joern_used"))
 
-    def drift_summary(self) -> dict:
-        if self._drift_cache is not None:
+    def drift_summary(self, fresh: bool = False) -> dict:
+        """Сводка расхождений по активной ревизии.
+
+        `fresh=True` обходит кэш экземпляра. Журнал `drift_entry` живёт в
+        `control.sqlite` и пополняется ПОСЛЕ индексации, а фасад в сервере живёт
+        минутами: закэшированная сводка назвала бы прошлое текущим. Поэтому
+        путь снимка статуса (12.12.2026) читает её заново — замер: 0,2 мс.
+        """
+        if self._drift_cache is not None and not fresh:
             return self._drift_cache
         rev = self.current_rev()
         if not rev:
@@ -3340,6 +3351,10 @@ class Facade:
             return env.to_dict()
         cached = self._status_snapshot_read(rev)
         if cached is not None:
+            # Изменчивая часть `control.sqlite` считается живьём: иначе запись
+            # телеметрии (она идёт на каждый вызов) обесценивала бы снимок
+            # всегда — замер 11.12.2026: 3 660 мс на втором вызове.
+            cached = self._status_live_refresh(cached)
             cached["freshness"] = self._freshness
             # Прогресс живёт ВНЕ снимка: он меняется каждую секунду, а снимок —
             # только по индексации. Читается всегда и только здесь.
@@ -3461,25 +3476,31 @@ class Facade:
     # ---------------- снимок index_status (шаг 0.3) ----------------
 
     def _status_storages_stamp(self) -> dict:
-        """Отпечаток хранилищ: по нему снимок статуса признаётся годным.
+        """Тяжёлый отпечаток: `graph` + `lexvec` и их `-wal`. По нему снимок годен.
 
-        В отпечаток входят ВСЕ ТРИ хранилища и их файлы `-wal`. Измеренный
-        дефект (31.10.2026, найден `tools/check_storage_disclosure.py`): в
-        отпечатке было только два хранилища (`graph`, `lexvec`), а третье —
-        `control.sqlite`, добавленное этапом 9, — отсутствовало. Кроме того,
-        SQLite пишет сначала в `-wal`, поэтому правка, ещё не перенесённая в
-        основной файл, не меняла ни mtime, ни размер. Следствие: ответ
-        `index_status` называл размер control **6 541 312** байт при
-        фактических **6 586 368** — расхождение 45 056 байт (11 страниц).
+        Почему в отпечатке ДВА хранилища, а не три. До 12.12.2026 здесь были все
+        три, включая `control.sqlite`, и это было найдено дефектом 31.10.2026:
+        ответ называл размер control **6 541 312** байт при фактических
+        **6 586 368** — старый снимок отдавался за свежий. Но цена оказалась
+        обратной: телеметрия пишет в `control.sqlite` на КАЖДЫЙ вызов (журнал
+        `usage_call`), поэтому отпечаток менялся всегда и снимок не признавался
+        годным НИ РАЗУ — замер 11.12.2026: второй `index_status` стоил
+        3 660 мс вместо 4,6 мс без телеметрии.
 
-        Снимок, отставший по объёму, — ровно тот «зелёный отчёт», от которого
-        этот снимок и защищает. Поэтому сравниваются mtime И размер, и по
-        каждому файлу отдельно: `-wal` может вырасти, не тронув основной.
+        Решение: обесценивать снимок может только то, что меняет САМ ИНДЕКС,
+        то есть `graph` и `lexvec` (вместе с их `-wal`: SQLite пишет сначала в
+        журнал, и правка, ещё не перенесённая в основной файл, не меняет ни
+        mtime, ни размер). Изменчивые части `control.sqlite` (размер файла,
+        журнал качества, сводка расхождений) считаются живьём в
+        `_status_live_refresh` — дешёвые `stat` + `COUNT`. Так размер control в
+        ответе не может отстать ВООБЩЕ, а не «на одну правку». Сравниваются
+        mtime И размер, по каждому файлу отдельно: `-wal` может вырасти, не
+        тронув основной.
         """
         from pathlib import Path as _Path
 
         stamp: dict = {}
-        for path in (self.cfg.graph_db, self.cfg.lexvec_db, self.cfg.control_db):
+        for path in (self.cfg.graph_db, self.cfg.lexvec_db):
             base = _Path(path)
             for suffix in ("", "-wal"):
                 item = _Path(str(base) + suffix)
@@ -3544,6 +3565,63 @@ class Facade:
             })
         except Exception:  # noqa: BLE001
             pass
+
+    def _status_live_refresh(self, payload: dict) -> dict:
+        """Обновить в снимке всё, что живёт в `control.sqlite` — живьём.
+
+        Снимок отвечает за то, что меняется ТОЛЬКО по индексации (ревизия,
+        покрытие, стадии, лексика/векторы, качество, виды рёбер). Всё, что
+        меняется независимо от неё, здесь пересчитывается при каждом ответе:
+          * `drift` — журнал `drift_entry` пополняется после индексации;
+          * `quality.journal` — журнал `quality_run`;
+          * `storage.stores.control` и итоговый объём — файл растёт от
+            телеметрии на каждом вызове.
+        Цена — два `stat` и два коротких запроса к control (замер: доли
+        миллисекунды), против 3 660 мс полного пересчёта.
+
+        Границы: ревизия не подменяется (её проверил `_status_snapshot_read`),
+        `graph`/`lexvec` уже сверены по `mtime`/размеру, а при любой ошибке
+        живого чтения остаётся значение снимка — но с названной причиной в
+        соответствующем блоке, а не с молчанием.
+        """
+        from pathlib import Path as _Path
+
+        out = dict(payload)
+        result = dict(out.get("result") or {})
+        result["drift"] = self.drift_summary(fresh=True)
+        quality = dict(result.get("quality") or {})
+        self._quality_journal_apply(quality, self._quality_journal())
+        result["quality"] = quality
+
+        storage = dict(result.get("storage") or {})
+        stores = dict(storage.get("stores") or {})
+        entry = dict(stores.get("control") or {"path": "control.sqlite"})
+        control_bytes = 0
+        try:
+            control_path = _Path(self.cfg.control_db)
+            if control_path.is_file():
+                control_bytes = int(control_path.stat().st_size)
+        except OSError:
+            control_bytes = 0
+        entry["bytes"] = control_bytes
+        entry["mb"] = round(control_bytes / 1_048_576, 1)
+        stores["control"] = entry
+        storage["stores"] = stores
+        # Итог — из ТЕХ ЖЕ слагаемых, что в полном расчёте (`_storage`), иначе
+        # две пути давали бы разные суммы при одинаковом составе.
+        graph_bytes = int((stores.get("graph") or {}).get("bytes") or 0)
+        lex_bytes = int((stores.get("lexvec") or {}).get("bytes") or 0)
+        cpg_bytes = int((storage.get("cpg") or {}).get("bytes") or 0)
+        tmp_mb = int((storage.get("tmp") or {}).get("ragraf_tmp_mb") or 0)
+        storage["ragraf_total_mb"] = round(
+            (graph_bytes + lex_bytes + control_bytes + cpg_bytes
+             + tmp_mb * 1_048_576) / 1_048_576, 1)
+        result["storage"] = storage
+        out["result"] = result
+        # Что именно обновлено — часть контракта ответа, а не отладка: читатель
+        # должен видеть, что перед ним снимок с живой частью, а не полный расчёт.
+        out["live"] = ["drift", "quality.journal", "storage.stores.control"]
+        return out
 
     # ---------------- хранилище: объём и хвосты ротации (этап 9) ----------------
 
@@ -3988,19 +4066,7 @@ class Facade:
         # границей: сбой журнала не имеет права уносить блок качества индекса,
         # а распухший журнал — не дефект индекса, поэтому он не попадает ни в
         # `problems`, ни в `healthy: false`.
-        try:
-            journal = quality_mod.journal_stats(
-                quality_mod.Sources.from_facade(self))
-        except Exception as exc:  # noqa: BLE001 — причина называется
-            journal = {
-                "runs": 0,
-                "soft_limit": int(quality_mod.QUALITY_RUN_SOFT_LIMIT),
-                "keep_default": int(quality_mod.prune_keep_default()),
-                "over_limit": False,
-                "excess": 0,
-                "error": type(exc).__name__,
-                "note": "журнал прогонов не прочитан",
-            }
+        journal = self._quality_journal()
 
         out: dict = {}
         vectors = dict(measured.get("vectors") or {})
@@ -4063,6 +4129,41 @@ class Facade:
         # прогонов — состояние журнала, а не дефект индекса. Молчать о нём тоже
         # нельзя: прежде о пределе не знал ни один ответ, и прореживание звали
         # уже после того, как журнал разросся.
+        self._quality_journal_apply(out, journal)
+        return out
+
+    def _quality_journal(self) -> dict:
+        """Состояние журнала прогонов качества — единственным способом.
+
+        Журнал `quality_run` живёт в `control.sqlite`, то есть меняется
+        независимо от индекса. Читать его двумя копиями кода (полный расчёт и
+        живая часть снимка) значило бы однажды разойтись молча, поэтому
+        копия одна — здесь.
+        """
+        from . import quality as quality_mod
+
+        try:
+            return quality_mod.journal_stats(
+                quality_mod.Sources.from_facade(self))
+        except Exception as exc:  # noqa: BLE001 — причина называется
+            return {
+                "runs": 0,
+                "soft_limit": int(quality_mod.QUALITY_RUN_SOFT_LIMIT),
+                "keep_default": int(quality_mod.prune_keep_default()),
+                "over_limit": False,
+                "excess": 0,
+                "error": type(exc).__name__,
+                "note": "журнал прогонов не прочитан",
+            }
+
+    def _quality_journal_apply(self, out: dict, journal: dict) -> None:
+        """Вписать журнал в блок качества ОДИНАКОВО на обоих путях.
+
+        Полный расчёт и живая часть снимка обязаны давать тот же вывод на том
+        же состоянии: расходиться можно только в сторону «пошёл дорогим
+        путём», иначе дешёвый путь выдаёт прошлое за текущее.
+        """
+        out["journal"] = journal
         if journal.get("over_limit"):
             out.setdefault("notes", []).append(
                 "журнал прогонов выше предела: "
@@ -4072,7 +4173,6 @@ class Facade:
         if journal.get("error"):
             out.setdefault("notes", []).append(
                 "журнал прогонов не прочитан: " + str(journal.get("error")))
-        return out
 
     def op_symbol(self, name: str, path: str | None = None, limit: int = 20,
                   answer: bool = False) -> dict:

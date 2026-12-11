@@ -14,12 +14,43 @@ Windows (truststore) — проверка подлинности НЕ ослаб
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
 from .config import ProjectConfig
 from .compute import ComputeStatus
+
+
+#: Модели, уже поднятые в ЭТОМ процессе: ключ — (имя модели, каталог кэша).
+#:
+#: Зачем общий кэш. Замер 11.12.2026 (задание много-корпусного режима, §2):
+#: первый поиск по корпусу стоил 0,85–1,5 с и +550 МБ, потому что
+#: `Facade.__init__` создаёт `Embedder`, а `Embedder` поднимал СВОЮ
+#: `TextEmbedding` на каждый экземпляр. Десять корпусов давали десять моделей
+#: (2,2 ГБ), восемь потоков — 6,9 ГБ. Модель неизменна после загрузки, поэтому
+#: она одна на процесс, а не одна на фасад.
+#:
+#: Ключ включает каталог кэша: `RAGRAF_MODEL_CACHE` переопределяет его, и две
+#: модели из разных каталогов — разные объекты (иначе первая затёрла бы выбор
+#: второй). `allow_download` в ключ НЕ входит: он решает, можно ли создавать
+#: модель, а не какую именно.
+_MODELS: dict[tuple[str, str], object] = {}
+_MODELS_LOCK = threading.Lock()
+
+#: Незавершённые загрузки: ключ → событие «модель готова».
+#:
+#: Без этого гонка старта давала СТОЛЬКО моделей, сколько потоков её просят:
+#: каждый видел пустой словарь и создавал свою (замер в проверке: четыре
+#: потока — четыре модели, то есть те же 4 × 550 МБ, ради устранения которых
+#: этап и делался). Держать один замок на всю загрузку нельзя: она тянет
+#: сотни мегабайт из сети, и остальные корпуса ждали бы её в блокировке.
+#: Поэтому строит ОДИН поток, остальные ждут события и получают готовую модель.
+_LOADING: dict[tuple[str, str], threading.Event] = {}
+
+#: Предел ожидания чужой загрузки: после него поток пробует сам, а не висит.
+_LOADING_WAIT_SEC = 600.0
 
 
 def _use_system_trust_store() -> bool:
@@ -119,9 +150,65 @@ class Embedder:
 
     # ---- загрузка ----
 
+    def _model_key(self) -> tuple[str, str]:
+        """Ключ общего кэша процесса: имя модели и каталог, откуда она взята."""
+        return (self.model_name, str(self.cache_dir))
+
     def _load(self):
         if self._model is not None:
             return self._model
+        key = self._model_key()
+        # Готовую модель отдаём ДО проверки кэша на диске: она уже проверена
+        # этим процессом (загрузка и размерность), а чтение не должно зависеть
+        # от того, что успел увидеть `cached()`.
+        with _MODELS_LOCK:
+            shared = _MODELS.get(key)
+        if shared is not None:
+            self._model = shared
+            return shared
+
+        # Загрузка — один раз на ключ: кто первый, тот строит, остальные ждут
+        # события. Ожидание ограничено: чужой сбой не должен вешать корпус.
+        with _MODELS_LOCK:
+            pending = _LOADING.get(key)
+            owner = pending is None
+            if owner:
+                pending = threading.Event()
+                _LOADING[key] = pending
+        if not owner:
+            pending.wait(timeout=_LOADING_WAIT_SEC)
+            with _MODELS_LOCK:
+                shared = _MODELS.get(key)
+            if shared is not None:
+                self._model = shared
+                return shared
+            # Загрузка не удалась или вышла за предел — пробуем сами, но уже
+            # как владелец, чтобы не ждать того, чего не будет.
+            with _MODELS_LOCK:
+                pending = _LOADING.get(key)
+                owner = pending is None
+                if owner:
+                    pending = threading.Event()
+                    _LOADING[key] = pending
+            if not owner:
+                pending.wait(timeout=_LOADING_WAIT_SEC)
+                with _MODELS_LOCK:
+                    shared = _MODELS.get(key)
+                if shared is not None:
+                    self._model = shared
+                    return shared
+        try:
+            return self._build_and_publish(key, pending)
+        finally:
+            # Событие снимается ВСЕГДА: отказ не должен оставлять ожидающих
+            # в вечном ожидании, а кэш — впечатление занятого места.
+            with _MODELS_LOCK:
+                _LOADING.pop(key, None)
+            pending.set()
+
+    def _build_and_publish(self, key: tuple[str, str], pending: threading.Event):
+        """Создать модель, проверить размерность и опубликовать в общем кэше."""
+        self._model = None
         if not self.allow_download and not self.cached():
             raise EmbeddingUnavailable(
                 f"модель '{self.model_name}' нет в кэше {self.cache_dir}; "
@@ -133,7 +220,7 @@ class Embedder:
             raise EmbeddingUnavailable(f"fastembed недоступен: {type(exc).__name__}") from exc
         _use_system_trust_store()
         try:
-            self._model = TextEmbedding(
+            model = TextEmbedding(
                 model_name=self.model_name, cache_dir=str(self.cache_dir)
             )
         except Exception as exc:
@@ -141,13 +228,35 @@ class Embedder:
                 f"модель '{self.model_name}' не загружена: {type(exc).__name__}: {exc}"
             ) from exc
         # Проверка размерности — иначе схема vec0 окажется несовместимой.
-        probe = next(iter(self._model.embed(["проверка размерности"])))
+        # Выполняется ОДИН раз, до попадания в общий кэш: модель, отдавшая не ту
+        # размерность, не должна достаться следующему экземпляру.
+        probe = next(iter(model.embed(["проверка размерности"])))
         got = len(probe)
         if got != self.dim:
             raise EmbeddingUnavailable(
                 f"модель отдаёт {got} измерений, конфигурация ожидает {self.dim}"
             )
-        return self._model
+        # Ошибка загрузки выше НЕ кэшируется: иначе один сетевой сбой ломал бы
+        # процесс навсегда. В словарь попадает только проверенная модель.
+        with _MODELS_LOCK:
+            winner = _MODELS.get(key)
+            if winner is None:
+                _MODELS[key] = model
+                winner = model
+        self._model = winner
+        return winner
+
+    def shared_with_process(self) -> bool:
+        """Держит ли экземпляр ровно ту модель, что лежит в общем кэше процесса.
+
+        Отвечает по факту, а не по намерению: сверяется тождество объектов под
+        ключом этого экземпляра. Нужен проверкам — «одна модель на процесс»
+        должно быть наблюдаемым свойством, а не обещанием в docstring.
+        """
+        if self._model is None:
+            return False
+        with _MODELS_LOCK:
+            return _MODELS.get(self._model_key()) is self._model
 
     # ---- кодирование ----
 
