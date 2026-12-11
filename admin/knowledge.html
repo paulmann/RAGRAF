@@ -547,6 +547,13 @@ dsh-session-query*, dsh-skill*, dsh-settings, dsh-schedule, agent-team.
     if (updateHash !== false) {
       try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
     }
+    // Панель обязана знать выбор: без сообщения перерисовка вернула бы «Обзор».
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'ragraf:knowledge-tab', tab: name },
+          location.origin);
+      }
+    } catch (e) { /* ignore */ }
     if (name === 'prompt' || name === 'research') {
       loadDoc(name).then(function () { renderDoc(name); }, function () {});
     }
@@ -558,6 +565,18 @@ dsh-session-query*, dsh-skill*, dsh-settings, dsh-schedule, agent-team.
     if (!hash) return 'overview';
     var base = hash.split('-')[0];
     return ['overview', 'prompt', 'research', 'how', 'checklist'].indexOf(base) >= 0 ? base : 'overview';
+  }
+
+  /**
+   * Начальная вкладка: сначала `?tab=` (панель передаёт выбор, переживший
+   * перезагрузку рамки), затем адрес с решёткой, иначе «Обзор».
+   */
+  function tabFromQuery() {
+    try {
+      var value = String(new URLSearchParams(location.search).get('tab') || '');
+      return ['overview', 'prompt', 'research', 'how', 'checklist'].indexOf(value) >= 0
+        ? value : '';
+    } catch (e) { return ''; }
   }
 
   document.addEventListener('click', function (event) {
@@ -707,7 +726,7 @@ dsh-session-query*, dsh-skill*, dsh-settings, dsh-schedule, agent-team.
   } catch (e) { /* ignore */ }
 
   loadChecks();
-  setTab(tabFromHash(), false);
+  setTab(tabFromQuery() || tabFromHash(), false);
   window.addEventListener('hashchange', function () { setTab(tabFromHash(), false); });
 
   // Заранее подгружаем оба документа: переключение вкладки должно быть мгновенным.

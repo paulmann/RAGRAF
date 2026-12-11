@@ -1146,6 +1146,15 @@ def build_state(force: bool = False) -> dict[str, Any]:
             db_info = db_state()
         except Exception as exc:
             db_info = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        # Состояние копий хранилища: путь, сроки и последние файлы. Сбой
+        # чтения каталога не должен ломать страницу — ошибка становится
+        # пометкой, как у слоя баз выше.
+        try:
+            from . import backups as _backups
+
+            backups_info = _backups.status()
+        except Exception as exc:  # noqa: BLE001
+            backups_info = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         return {
             "catalog": catalog,
             "detail": detail,
@@ -1153,6 +1162,7 @@ def build_state(force: bool = False) -> dict[str, Any]:
                 {str(e.get("category")): e for e in entries}
             ).to_dict(),
             "db": db_info,
+            "backups": backups_info,
             "ragraf_root": util.to_posix(REPO),
             # Состояние фонового сбора. Страница обязана отличать «данных нет»
             # от «данные ещё собираются»: иначе пустая таблица выглядит как
@@ -1535,6 +1545,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/health":
             self._send_json({"ok": True, "version": "1.0", "root": util.to_posix(REPO)})
+            return
+        if path == "/api/backups":
+            # Состояние копий: путь, сроки и последние файлы. Точка дешёвая
+            # (несколько stat по каталогам), поэтому без кэша.
+            from . import backups as backups_mod
+
+            try:
+                data = backups_mod.status()
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"ok": False,
+                                 "error": f"{type(exc).__name__}: {exc}"}, 500)
+                return
+            self._send_json({"ok": True, "backups": data})
             return
         self._send_json({"ok": False, "error": "не найдено"}, 404)
 
@@ -2071,6 +2094,26 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/cache/clear":
             _CACHE.clear()
             self._send_json({"ok": True, "note": "кэш интерфейса очищен"})
+            return
+
+        if path == "/api/backups/run":
+            # Копия делается в отдельном потоке: sqlite backup и запись архива
+            # занимают сотни миллисекунд, но каталог может быть сетевым.
+            from . import backups as backups_mod
+
+            try:
+                report = backups_mod.run()
+            except Exception as exc:  # noqa: BLE001
+                self.audit(surface="panel", operation=path, result="error",
+                           principal=principal, reason=f"{type(exc).__name__}: {exc}")
+                self._send_json({"ok": False,
+                                 "error": f"{type(exc).__name__}: {exc}"}, 500)
+                return
+            self.audit(surface="panel", operation=path, result="ok",
+                       principal=principal,
+                       detail=f"копий записано: {len(report.get('written') or [])}")
+            self._send_json({"ok": bool(report.get("ok")), "report": report,
+                             "status": backups_mod.status()})
             return
 
         self._send_json({"ok": False, "error": "не найдено"}, 404)
@@ -2667,6 +2710,26 @@ def main(argv: list[str]) -> int:
     print("=" * 68, flush=True)
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+
+    # Копии хранилища: на старте и затем раз в полчаса. Панель — единственный
+    # долгоживущий процесс RAGRAF, поэтому срок копий проверяется здесь; если
+    # панель не запущена, ту же работу делает `ragraf backup run` из
+    # планировщика задач (см. docs/03_implementation/BACKUPS.md).
+    def _backup_loop() -> None:
+        while True:
+            try:
+                from . import backups as _backups
+
+                report = _backups.run()
+                for path in report.get("written") or []:
+                    print(f"копия хранилища: {path}", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"копия хранилища не сделана: {type(exc).__name__}: {exc}",
+                      file=sys.stderr, flush=True)
+            time.sleep(1800)
+
+    threading.Thread(target=_backup_loop, name="ragraf-backups", daemon=True).start()
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:

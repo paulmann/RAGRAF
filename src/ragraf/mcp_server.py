@@ -860,6 +860,28 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_route_question",
+        "description": (
+            "МАРШРУТ ВОПРОСА: режим поиска, два уровня ключей и план операций, без "
+            "выполнения. Режимы: local (точечный: код-идентификатор или «где»), "
+            "naive (литерал в кавычках, просьба о точном совпадении), global "
+            "(устройство: «как устроено», «подсистема», длинный вопрос без "
+            "идентификатора), hybrid (остальное). В ответе: mode, search_mode, "
+            "keys.low/high, plan (существующие операции фасада), reasons — какое "
+            "слово решило режим, confidence. Замер 11.12.2026: RAGRAF @3 4 против "
+            "0 у auto и ранг 3,14 против 7,43; CONBAT @3 10 против 7; ни один "
+            "вопрос не хуже. Возможность enterprise (query-router)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "текст вопроса"},
+            },
+            "required": ["question"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_answer",
         "description": (
             "ОТВЕТ ПО НАЙДЕННОМУ КОНТЕКСТУ С ПРОВЕРКОЙ ССЫЛОК: вопрос → поиск → "
@@ -2711,6 +2733,10 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "title": "Расхождения между двумя прогонами качества",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
+    "ragraf_route_question": {
+        "title": "Маршрут вопроса: режим, ключи и план операций (с причинами)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
     "ragraf_answer": {
         "title": "Ответ модели по контексту с проверкой цитат (без ссылки — отказ)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": False,
@@ -4452,6 +4478,9 @@ class McpServer:
             # Прореживание журнала прогонов (ПРОМТ-И10). Инструмент помечен
             # destructiveHint: удаление записей необратимо, и клиент обязан
             # спросить человека хотя бы за счёт этой пометки.
+            "ragraf_route_question": lambda a: f().op_route_question(
+                str(a.get("question") or ""),
+            ),
             "ragraf_answer": lambda a: f().op_answer(
                 str(a.get("question") or ""),
                 mode=str(a.get("mode") or "auto"),

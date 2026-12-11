@@ -10257,6 +10257,59 @@ class Facade:
         )
         return env.to_dict()
 
+    def op_route_question(self, question: str) -> dict:
+        """91. Маршрут вопроса: режим, ключи двух уровней и план операций.
+
+        Зачем. У `search` есть режимы, у документного слоя — уровни; агент
+        выбирает их сам, и выбор виден только по результату. Здесь выбор
+        называется ДО вызова и объясняется: какое слово решило режим.
+
+        Четыре режима: local (точечный вопрос: идентификатор или «где»),
+        naive (литерал в кавычках или просьба о точном совпадении), global
+        (устройство: «как устроено», «подсистема», длинный вопрос без
+        идентификатора), hybrid (остальное).
+
+        Замер 11.12.2026: на наборе RAGRAF (10 вопросов) режим маршрута дал
+        @3 4 против 0 у auto и средний ранг 3,14 против 7,43; на CONBAT — @3 10
+        против 7 и ранг 1,6 против 2,2; ни один вопрос не стал хуже.
+
+        Операции НЕ выполняются: план называется. Каждая его операция
+        проверяется здесь — план с несуществующей операцией был бы обещанием.
+        """
+        env = self.make_env("route_question")
+        module, refusal = self._feature_module("route_question", "routing", "query-router")
+        if refusal is not None:
+            return refusal
+        data = module.classify(question)
+        if not data.get("ok"):
+            env.found = False
+            env.error = str(data.get("code") or "вопрос не разобран")
+            return env.to_dict()
+        missing = [name for name in data["plan"]
+                   if not hasattr(self, f"op_{name}")]
+        if missing:
+            # Это дефект кода, а не ответа: план обязан состоять из операций
+            # фасада. Отказ с именами лучше молчаливого обещания.
+            env.found = False
+            env.error = "план маршрута называет несуществующие операции: " + ", ".join(missing)
+            return env.to_dict()
+        env.result = {
+            "mode": data["mode"],
+            "search_mode": module.search_mode(data["mode"]),
+            "keys": data["keys"],
+            "plan": data["plan"],
+            "reasons": data["reasons"],
+            "confidence": data["confidence"],
+            "docs": bool(data.get("docs")),
+        }
+        env.found = True
+        env.extra["mode"] = data["mode"]
+        env.extra["plan"] = list(data["plan"])
+        env.limits.append("маршрут не выполняет операции: он называет режим и план")
+        if data.get("docs"):
+            env.limits.append("вопрос документный: к плану применимы doc_search и themes")
+        return env.to_dict()
+
     def op_answer(self, question: str, mode: str = "auto", limit: int = 5,
                   max_passages: int = 8) -> dict:
         """90. Ответ модели по найденному контексту, с проверкой каждой ссылки.

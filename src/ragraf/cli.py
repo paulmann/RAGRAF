@@ -103,6 +103,9 @@ OPS = [
     # Ответ модели по найденному контексту (идея generation-layer): цитаты
     # сверяются с выдачей. Возможность `answer-generation` — enterprise.
     "answer",
+    # Маршрут вопроса (идея query-modes-router): режим, ключи и план операций.
+    # Возможность `query-router` — enterprise.
+    "route_question",
     # Трасса подтверждённого сбоя (X7): запись, список и повтор с вердиктом.
     # Возможность `quality-loop` (Pro): журнал сбоев — часть контура.
     "quality_trace",
@@ -492,6 +495,18 @@ def _print_human(data: dict) -> None:
             print(f"    {f['path']}  stated={f['stated']} derived={f['derived']}")
     elif op == "edge_evidence":
         _print_edges(res or {}, True, data.get("limits"))
+    elif op == "route_question":
+        print(f"режим: {res.get('mode')} (search: {res.get('search_mode')}), "
+              f"уверенность {res.get('confidence')}")
+        print("план: " + " → ".join((res or {}).get("plan") or []))
+        low = ((res or {}).get("keys") or {}).get("low") or []
+        high = ((res or {}).get("keys") or {}).get("high") or []
+        if low:
+            print("ключи (низкие): " + ", ".join(low))
+        if high:
+            print("ключи (понятия): " + ", ".join(high))
+        for reason in (res or {}).get("reasons") or []:
+            print(f"  причина: {reason}")
     elif op == "answer":
         body = str((res or {}).get("answer") or (res or {}).get("text") or "")
         print(body)
@@ -1317,6 +1332,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             from_run=int(getattr(args, "from_run", 0) or 0),
             to_run=int(getattr(args, "to_run", 0) or 0),
         )
+    if op == "route_question":
+        return fc.op_route_question(args.text or "")
     if op == "answer":
         wanted = str(getattr(args, "mode", "") or "")
         return fc.op_answer(
@@ -3684,6 +3701,27 @@ def build_parser() -> argparse.ArgumentParser:
                          help="сколько тем сводить (по умолчанию все, до предела)")
     dthemes.set_defaults(func=cmd_docgraph, needs_config=True)
 
+    # --- резервные копии хранилища секретов ---
+    # Команда стоит последней в разборе намеренно: вставка в середину сдвинула
+    # бы адреса `cli.py:строка` в документации (их проверяет чекер).
+    pbak = sub.add_parser(
+        "backup",
+        help="резервные копии хранилища секретов: состояние, копия, восстановление",
+    )
+    pbak.add_argument("action", nargs="?", default="status",
+                      choices=("status", "run", "restore", "path"),
+                      help="status — что настроено и когда копировалось; run — сделать "
+                           "копии, которым пора; restore — вернуть хранилище из архива; "
+                           "path — куда пишутся копии")
+    pbak.add_argument("--force", action="store_true",
+                      help="run: сделать копию даже при неизменном содержимом; "
+                           "restore: заменить существующий ключ")
+    pbak.add_argument("--kind", default="",
+                      help="run: только этот тип (daily|weekly|monthly|yearly)")
+    pbak.add_argument("--archive", default=None, help="restore: файл копии .zip")
+    pbak.add_argument("--json", action="store_true", help="машиночитаемый вывод")
+    pbak.set_defaults(func=cmd_backup, needs_config=False)
+
     return p
 
 
@@ -4129,6 +4167,82 @@ def _print_docgraph(data: dict) -> None:
             print(f"    {integrity['reason']}")
     for note in data.get("notes") or []:
         print(f"  · {note}")
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Резервные копии хранилища секретов: состояние, копия, восстановление."""
+    import json as _json
+
+    from . import backups as backups_mod
+
+    action = str(getattr(args, "action", None) or "status")
+
+    def emit(data: dict) -> int:
+        if getattr(args, "json", False):
+            print(_json.dumps(data, ensure_ascii=False, indent=2, default=str))
+        return EXIT_OK
+
+    if action == "path":
+        data = backups_mod.status()
+        print(data["root"])
+        return emit(data)
+
+    if action == "run":
+        kinds = [item.strip() for item in str(getattr(args, "kind", "") or "").split(",")
+                 if item.strip()] or None
+        report = backups_mod.run(force=bool(getattr(args, "force", False)), kinds=kinds)
+        if getattr(args, "json", False):
+            return emit(report)
+        if not report.get("ok"):
+            print(f"копия не сделана: {report.get('reason')}", file=sys.stderr)
+            return EXIT_ERROR
+        for path in report.get("written") or []:
+            print(f"записано: {path}")
+        for item in report.get("skipped") or []:
+            print(f"пропущено ({item['kind']}): {item['reason']}")
+        if not report.get("written") and not report.get("skipped"):
+            print(f"нечего делать: {report.get('reason')}")
+        return EXIT_OK
+
+    if action == "restore":
+        archive = getattr(args, "archive", None)
+        if not archive:
+            restorable = backups_mod.recent_files(backups_mod.settings_values()["root"])
+            print("укажите --archive; доступные копии:")
+            for item in restorable:
+                print(f"  {item['path']}  ({item['bytes']} Б, {item['at']})")
+            return EXIT_USAGE
+        result = backups_mod.restore(Path(archive), force=bool(getattr(args, "force", False)))
+        if getattr(args, "json", False):
+            print(_json.dumps(result, ensure_ascii=False, indent=2, default=str))
+            return EXIT_OK if result.get("ok") else EXIT_ERROR
+        if not result.get("ok"):
+            print(f"восстановление не выполнено: {result.get('reason')}", file=sys.stderr)
+            return EXIT_ERROR
+        print("восстановлено: " + ", ".join(result.get("restored") or []))
+        if result.get("safeguard"):
+            print(f"прежнее состояние сохранено: {result['safeguard']}")
+        return EXIT_OK
+
+    # status
+    data = backups_mod.status()
+    if getattr(args, "json", False):
+        return emit(data)
+    vault = data["vault"]
+    print(f"хранилище: {vault['db']} ({vault['db_bytes']} Б)")
+    print(f"ключ:      {vault['key']} — {'есть' if vault['key_exists'] else 'НЕТ'}")
+    print(f"копии:     {data['root']}" +
+          ("  (путь по умолчанию)" if data["root_is_default"] else "") +
+          ("" if data["root_exists"] else "  — каталога ещё нет"))
+    for kind in data["kinds"]:
+        state = "вкл." if kind["enabled"] else "выкл."
+        last = kind.get("at") or "—"
+        period = kind.get("period") or "—"
+        due = "пора" if kind["due"] else "не пора"
+        print(f"  {kind['kind']:<8} {state:<5} период {period:<10} последняя {last} ({due})")
+    for item in data["recent"][:8]:
+        print(f"  · {item['kind']}: {item['path']} — {item['bytes']} Б, {item['at']}")
+    return EXIT_OK
 
 
 if __name__ == "__main__":

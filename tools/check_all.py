@@ -48,6 +48,10 @@ CORE = [
     # термины (глоссарий + выученные пары) и прогресс переиндексации.
     "test_csharp_semantics.py", "test_jvm_lifecycle.py",
     "test_glossary_terms.py", "test_index_progress.py",
+    # 11.12.2026: телеметрия стадии CPG (журнал, снимки процесса, признак
+    # зависания). Набор герметичен: реальный Joern не нужен, дочерние процессы —
+    # python, каталоги — во временном.
+    "test_cpg_telemetry.py",
     "test_cpg_call_names.py", "test_graph_algo.py", "test_capability_consistency.py",
     "test_text_from_index.py", "test_dedupe.py", "test_ensure.py",
     "test_mcp.py", "test_mcp_compat.py", "test_access_live.py", "test_mcp_http.py",
@@ -74,6 +78,9 @@ CORE = [
     # Слой ответа (answer-generation): промпт из пассажей, проверка цитат,
     # отказ без опоры и без модели. Набор герметичен (клиент-заглушка).
     "test_generate.py",
+    # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
+    # фасада. Набор герметичен (только чистая функция).
+    "test_routing.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
@@ -206,6 +213,7 @@ CORE = [
     # и `ragraf-admin` объявлены и ведут в пакет, а не в `tools/`.
     "test_install_layout.py",
     "test_install_from_scratch.py", "test_bootstrap.py",  # запуск «не тем» python
+    "test_backups.py",  # копии хранилища: структура, сроки, дедупликация, restore
     # Этап 18: первый запуск на корпусе без состояния не выносит OperationalError.
     # Замер 23.11.2026 (192.168.31.31): таймер вызывал check на корпусе без .ragraf,
     # и в журнал/systemd уходил текст исключения вместо причины.

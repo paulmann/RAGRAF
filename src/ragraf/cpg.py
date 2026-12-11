@@ -715,9 +715,13 @@ class JoernRunner:
             # иначе индекс молча теряет CPG и выглядит полным.
             return CpgResult(False, None, round(time.perf_counter() - started, 3),
                              note=str(exc))
+        # Телеметрия стадии: журнал Joern, снимки процесса и признак зависания.
+        # Без неё здоровая сборка на 15 минут неотличима от зависания (замер:
+        # полный прогон корпуса RAGRAF — 935 с, из них CPG около 14 минут).
+        tel = _cpg_telemetry(self, "build", rev_id, cmd=cmd)
         try:
-            proc = _run_capture(launch, timeout=timeout, env=php_env(self.cfg),
-                                cwd=str(self.workdir))
+            proc = _run_capture_logged(launch, timeout=timeout, env=php_env(self.cfg),
+                                       cwd=str(self.workdir), telemetry=tel)
         except OSError as exc:
             return CpgResult(
                 False, None, round(time.perf_counter() - started, 3),
@@ -728,16 +732,18 @@ class JoernRunner:
         if proc.returncode != 0 or not cpg_path.exists():
             return CpgResult(
                 False, None, round(time.perf_counter() - started, 3),
-                note=f"Joern завершился с кодом {proc.returncode}",
+                note=_with_tel(f"Joern завершился с кодом {proc.returncode}", proc),
                 stderr_tail=tail,
+                stages=[tel.summary()] if tel is not None else [],
             )
         size_mb = round(cpg_path.stat().st_size / 1_048_576, 1)
         return CpgResult(
             True,
             cpg_path,
             round(time.perf_counter() - started, 3),
-            note=f"CPG построена: {size_mb} МБ",
+            note=_with_tel(f"CPG построена: {size_mb} МБ", proc),
             stderr_tail=tail,
+            stages=[tel.summary()] if tel is not None else [],
         )
 
     def corpus_language(self) -> str | None:
@@ -888,9 +894,11 @@ class JoernRunner:
             "-o",
             util.ascii_path(out_dir),
         ]
+        tel = _cpg_telemetry(self, "export", rev_id, cmd=cmd)
         try:
-            proc = _run_capture(_shell_cmd(cmd, script), timeout=timeout,
-                                env=java_env(self.cfg), cwd=str(self.workdir))
+            proc = _run_capture_logged(_shell_cmd(cmd, script), timeout=timeout,
+                                       env=java_env(self.cfg), cwd=str(self.workdir),
+                                       telemetry=tel)
         except Exception as exc:
             return CpgExport(False, None, round(time.perf_counter() - started, 3),
                              f"{type(exc).__name__}: {exc}")
@@ -899,14 +907,15 @@ class JoernRunner:
         if proc.returncode != 0 or not files:
             tail = (proc.stderr or proc.stdout or "")[-400:]
             return CpgExport(False, None, round(time.perf_counter() - started, 3),
-                             f"joern-export код {proc.returncode}, файлов {len(files)}: {tail}")
+                             f"joern-export код {proc.returncode}, файлов {len(files)}: {tail}; "
+                             f"{_tel_note(proc)}")
 
         nodes_csv = self._pick(files, ("nodes", "node"))
         rels_csv = self._pick(files, ("edges", "rels", "relationships", "relationship"))
         total_mb = round(sum(f.stat().st_size for f in files) / 1_048_576, 1)
         return CpgExport(
             True, out_dir, round(time.perf_counter() - started, 3),
-            f"{fmt}: {len(files)} файлов, {total_mb} МБ",
+            _with_tel(f"{fmt}: {len(files)} файлов, {total_mb} МБ", proc),
             nodes_csv=nodes_csv, rels_csv=rels_csv,
         )
 
@@ -981,13 +990,22 @@ class JoernRunner:
 
         try:
             # Граф загружается один раз: загрузка крупного графа занимает время.
+            # Сторож здесь не для красоты: сервер отвечает одним HTTP-ответом,
+            # поэтому «идёт запрос» и «сервер повис» снаружи неразличимы. При
+            # простое сторож снимет снимок потоков JVM — в нём и видна причина.
+            tel = _cpg_telemetry(self, "server", rev_id,
+                                cmd=[line.strip() for line in body.splitlines()
+                                     if line.strip()][:1] or ["запрос"])
+            server_pid = int(getattr(getattr(server, "status", None), "pid", 0) or 0)
             if self._loaded_rev != rev_id:
-                server.query(
-                    f'importCpg("{util.ascii_path(cpg_path).replace(chr(92), "/")}")',
-                    timeout=min(timeout, 900),
-                )
+                with (tel.guard("importCpg", pid=server_pid) if tel else _noop()):
+                    server.query(
+                        f'importCpg("{util.ascii_path(cpg_path).replace(chr(92), "/")}")',
+                        timeout=min(timeout, 900),
+                    )
                 self._loaded_rev = rev_id
-            out = server.query(body, timeout=timeout)
+            with (tel.guard("query", pid=server_pid) if tel else _noop()):
+                out = server.query(body, timeout=timeout)
         except Exception as exc:
             return False, f"СЕРВЕР НЕДОСТУПЕН: {type(exc).__name__}: {exc}", None
 
@@ -1182,7 +1200,15 @@ class JoernRunner:
         if not out_file.exists():
             return False, [], "сервер не создал файл результата"
         try:
-            rows = json.loads(out_file.read_text(encoding="utf-8"))
+            # Чтение и разбор большого результата — СВОЯ стадия. Замер 11.12.2026:
+            # файл вызовов этого корпуса — 123 МБ, и разбор вместе с слиянием
+            # связей занимает минуты. Без этой отметки прогресс после ответа
+            # сервера замирал, и стадия снова выглядела зависшей.
+            tel = _cpg_telemetry(self, "server", rev_id,
+                                 cmd=[f"разбор результата {out_file.name}"])
+            size_mb = round(out_file.stat().st_size / 1_048_576, 1)
+            with (tel.guard(f"разбор результата, {size_mb} МБ") if tel else _noop()):
+                rows = json.loads(out_file.read_text(encoding="utf-8"))
         except Exception as exc:
             return False, [], f"результат не разобран: {type(exc).__name__}"
         if not isinstance(rows, list):
@@ -1246,14 +1272,17 @@ class JoernRunner:
             # Joern отвечает «Option --param failed when given 'cpgFile'.
             # unable to parse param input cpgFile». Дефект был в этом вызове:
             # остальные места (build, export) уже использовали _shell_cmd.
-            proc = _run_capture(_shell_cmd(cmd, script), timeout=timeout,
-                                env=php_env(self.cfg), cwd=str(self.workdir))
+            tel = _cpg_telemetry(self, "query", rev_id, cmd=cmd)
+            proc = _run_capture_logged(_shell_cmd(cmd, script), timeout=timeout,
+                                       env=php_env(self.cfg), cwd=str(self.workdir),
+                                       telemetry=tel)
         except Exception as exc:
             return False, f"{type(exc).__name__}: {exc}", None
 
         if not out_file.exists():
             tail = (proc.stderr or proc.stdout or "")[-800:]
-            return False, f"Joern не создал результат (код {proc.returncode}): {tail}", None
+            return False, (f"Joern не создал результат (код {proc.returncode}): {tail}; "
+                           f"{_tel_note(proc)}"), None
         try:
             data = util.loads(out_file.read_text(encoding="utf-8"))
         except Exception as exc:
@@ -1802,6 +1831,7 @@ def merge_calls(
     calls: list[dict],
     resolve_fqn,
     graph_db: str | Path | None = None,
+    progress=None,
 ) -> dict:
     """Добавить в граф межпроцедурные вызовы, подтверждённые CPG.
 
@@ -1855,7 +1885,18 @@ def merge_calls(
                 "SELECT edge_uid FROM edge WHERE rev_id = ? AND kind = 'calls'", (rev_id,)
             ).fetchall()
         }
-        for call in calls:
+        # Прогресс слияния: замер 11.12.2026 — эта петля на этом корпусе идёт
+        # десятками минут, и без вех стадия после ответа сервера снова
+        # выглядела зависшей. Шаг вехи — 5 000 вызовов, ровно чтобы
+        # `progress.json` не переписывался на каждой записи.
+        step = 5000
+        total = len(calls)
+        for done, call in enumerate(calls, 1):
+            if progress is not None and (done % step == 0 or done == total):
+                try:
+                    progress(done, total)
+                except Exception:  # noqa: BLE001 — веха не имеет права ронять слияние
+                    pass
             src_fqn = call.get("owner_method")
             callee = call.get("callee")
             owner_file = call.get("owner_file")
@@ -2035,3 +2076,72 @@ def merge_calls(
     finally:
         conn.close()
     return stats
+
+
+# --- телеметрия стадии CPG ------------------------------------------------------
+#
+# Почему это живёт в конце файла, а не рядом с `_run_capture`. Любая
+# вставка выше сдвигает номера строк, а на них ссылаются документы (проверка
+# `tools/check_line_refs.py`: `cpg.py:118-120`, `:173`, `:683-689`). Помощники,
+# которые никому не видны, обязаны не двигать адреса доказательств.
+
+
+class _NoopGuard:
+    """Пустой сторож: когда телеметрия недоступна, блок кода остаётся как был."""
+
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+
+def _noop() -> _NoopGuard:
+    return _NoopGuard()
+
+
+def _tel_note(proc) -> str:
+    """Итоговая строка телеметрии из результата запуска (пустая — если её нет)."""
+    return str(getattr(proc, "note", "") or "").strip()
+
+
+def _with_tel(text: str, proc) -> str:
+    """Дописать итог телеметрии к тексту причины, не оставляя висящего «; »."""
+    note = _tel_note(proc)
+    return f"{text}; {note}" if note else text
+
+
+def _cpg_telemetry(runner, mode: str, rev_id: str, *, cmd=None):
+    """Собрать телеметрию запуска Joern. `None` — работать без неё.
+
+    Ошибка телеметрии не имеет права отменить сборку CPG: журнал — средство
+    разбора, а не условие работы.
+    """
+    from . import cpg_telemetry
+
+    try:
+        return cpg_telemetry.start_for(runner, mode, rev_id, cmd=cmd)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _run_capture_logged(launch, *, timeout: float, env: dict, cwd: str,
+                        telemetry=None):
+    """Запустить Joern с журналом и снимками процесса; без телеметрии — как раньше.
+
+    Отличие от `_run_capture` только в способе чтения вывода: там
+    `communicate()`, то есть весь вывод будет доступен лишь после выхода
+    процесса, а здесь его разбирают потоки по мере появления и сразу пишут в
+    журнал. Признак зависания и снимок потоков JVM снимает `CpgTelemetry`.
+    """
+    if telemetry is None:
+        return _run_capture(launch, timeout=timeout, env=env, cwd=cwd)
+
+    from . import proc_lifecycle
+
+    env = telemetry.prepare_env(env)
+    proc = proc_lifecycle.popen_in_job(
+        launch, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        encoding="utf-8", errors="replace", env=env, cwd=cwd,
+    )
+    return telemetry.run(proc, timeout=timeout)

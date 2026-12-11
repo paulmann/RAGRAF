@@ -1546,3 +1546,45 @@ DESCRIPTIONS.update({
 
 # Пересчёт после дописывания: `STORE_KEYS` вычислялся выше по файлу.
 STORE_KEYS = EDITABLE + GLOBAL_ONLY
+
+
+# ---------------------------------------------------------------------------
+# Резервные копии хранилища секретов (11.12.2026)
+# ---------------------------------------------------------------------------
+# Отдельный блок: эти ключи отвечают не на вопрос «как индексировать», а на
+# «что делать, если хранилище потеряно». Пустой путь означает умолчание
+# (`%HOME%/Backups.RAGRAF`): записанное значение здесь было бы заявлением
+# владельца о конкретном каталоге, а умолчание обязано оставаться умолчанием.
+_BACKUP_DEFAULTS = {
+    "backup_path": "",
+    "backup_daily": True,
+    "backup_weekly": True,
+    "backup_monthly": True,
+    "backup_yearly": True,
+}
+
+DEFAULTS.update(_BACKUP_DEFAULTS)
+EDITABLE = EDITABLE + tuple(_BACKUP_DEFAULTS)
+GLOBAL_ONLY = GLOBAL_ONLY + tuple(_BACKUP_DEFAULTS)
+BOOLEAN_KEYS = BOOLEAN_KEYS + ("backup_daily", "backup_weekly", "backup_monthly",
+                               "backup_yearly")
+STRING_KEYS = STRING_KEYS + ("backup_path",)
+
+DESCRIPTIONS.update({
+    "backup_path":
+        "Куда складывать копии хранилища секретов. Пусто — %HOME%/Backups.RAGRAF. "
+        "Каталог обязан защищаться так же, как catalog/: в копии лежит мастер-ключ, "
+        "без которого хранилище не прочитать.",
+    "backup_daily":
+        "Ежедневная копия: одна на календарный день, в подкаталог daily/<год>/<месяц>/.",
+    "backup_weekly":
+        "Еженедельная копия: одна на ISO-неделю, в подкаталог weekly/<год>/<месяц>/.",
+    "backup_monthly":
+        "Ежемесячная копия: одна на календарный месяц, в подкаталог monthly/<год>/<месяц>/.",
+    "backup_yearly":
+        "Ежегодная копия: одна на календарный год, в подкаталог yearly/<год>/ "
+        "(месяц не применяется).",
+})
+
+STORE_KEYS = EDITABLE + GLOBAL_ONLY
+

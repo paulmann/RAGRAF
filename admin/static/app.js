@@ -56,6 +56,13 @@ const UI = {
   usage: { sel: '', sort: { key: 'calls', dir: 'desc' } },
   storage: { q: '', open: '' },
   settings: { tab: 'global', q: '', sel: '', fmtQ: '' },
+  // Выбранная вкладка внутри страницы знаний (`/knowledge` в рамке).
+  // Живёт здесь, а не в iframe: перерисовка панели создаёт новый документ
+  // внутри рамки, и без этого выбор сбрасывался на «Обзор».
+  knowledgeTab: (function () {
+    try { return window.localStorage.getItem('ragraf-knowledge-tab') || 'overview'; }
+    catch (e) { return 'overview'; }
+  })(),
   mode: { tab: 'autoclaw', transport: 'stdio' },
   access: { q: '', channel: 'all', result: 'all', page: 0, perPage: 12 },
   databases: {},
@@ -3062,6 +3069,8 @@ function controlValue(key, el) {
   const raw = el.value;
   const base = settingsBase[key];
   if (typeof base === 'boolean' || el.tagName === 'SELECT') {
+    // Чекбокс — отдельно: его `value` всегда "on", а состояние — в `checked`.
+    if (el.tagName === 'INPUT' && el.type === 'checkbox') return !!el.checked;
     if (raw === 'true') return true;
     if (raw === 'false') return false;
     return raw;                       // перечисление остаётся строкой
@@ -3170,8 +3179,34 @@ async function saveGlobal() {
   }
 }
 
-async function saveProject(name) {
-  const button = document.querySelector('[data-action="save-project"][data-id="' + name + '"]');
+/** Сделать копии сейчас: какие типы пора, решает сервер. */
+async function runBackup() {
+  const button = document.getElementById('backup-run');
+  if (button) button.disabled = true;
+  setStatus(t('saving…'));
+  const data = await api('/api/backups/run', { method: 'POST', body: JSON.stringify({}) });
+  if (button) button.disabled = false;
+  if (data && data.ok) {
+    const report = data.report || {};
+    const written = report.written || [];
+    const skipped = report.skipped || [];
+    const text = written.length
+      ? t('Backup created: {count}', { count: written.length })
+      : t('Nothing to copy: the content has not changed.');
+    const extra = skipped.length ? ' · ' + t('skipped: {count}', { count: skipped.length }) : '';
+    setStatus(text, 'ok');
+    showMessage(text + extra, 'ok');
+    toast({ tone: 'ok', title: t('Backups'), desc: text + extra });
+  } else {
+    const reason = serverText((data && (data.error
+      || (data.report && data.report.reason))) || t('unknown reason'));
+    setStatus(t('save error'), 'bad');
+    showMessage(t('Could not run the backup: {reason}', { reason: reason }), 'bad');
+  }
+  await refresh();
+}
+
+async function saveProject(name) {  const button = document.querySelector('[data-action="save-project"][data-id="' + name + '"]');
   if (button) button.disabled = true;
   setStatus(t('saving…'));
   const data = await api('/api/settings/project', {
@@ -3384,13 +3419,179 @@ function renderKnowledge(head, panelOpen, panelClose) {
       actions: '<a class="btn btn--ghost btn--sm" href="/knowledge" target="_blank"'
         + ' rel="noopener">' + esc(t('Open in a new tab')) + '</a>',
       flush: true,
-      body: '<iframe class="knowledge-frame" src="/knowledge?embed=1"'
-        + ' title="' + esc(t('Agent knowledge')) + '" loading="lazy"'
-        + ' allow="clipboard-write"'
-        + ' style="width:100%;height:calc(100vh - 205px);min-height:620px;'
-        + 'border:0;display:block;background:var(--background)"></iframe>',
+      // Внутри — только место под рамку: сама рамка создаётся ОДИН раз и
+      // переносится при перерисовке (см. attachKnowledgeFrame).
+      body: '<div data-knowledge-host></div>',
     })
     + '</div>' + panelClose + '</section>';
+}
+
+/**
+ * Рамка страницы знаний: создаётся один раз и переживает перерисовку панели.
+ *
+ * Замер 11.12.2026: `render()` заменяет разметку целиком, поэтому каждый
+ * опрос состояния пересоздавал `<iframe>` — страница внутри него загружалась
+ * заново и возвращалась на «Обзор»: выбранная вкладка (например Research)
+ * терялась через несколько секунд. Перенос УЗЛА (appendChild уже созданной
+ * рамки) не перезагружает документ, а `&tab=` в адресе возвращает выбор, если
+ * рамка всё-таки создаётся заново (перезагрузка самой панели).
+ */
+let knowledgeFrame = null;
+
+function knowledgeTabFromChild() {
+  const tab = UI.knowledgeTab || 'overview';
+  return tab === 'overview' ? '' : '&tab=' + encodeURIComponent(tab);
+}
+
+function attachKnowledgeFrame() {
+  const host = document.querySelector('[data-knowledge-host]');
+  if (!host) return;
+  if (!knowledgeFrame) {
+    knowledgeFrame = document.createElement('iframe');
+    knowledgeFrame.className = 'knowledge-frame';
+    knowledgeFrame.title = t('Agent knowledge');
+    knowledgeFrame.setAttribute('allow', 'clipboard-write');
+    knowledgeFrame.setAttribute('loading', 'lazy');
+    knowledgeFrame.style.cssText = 'width:100%;height:calc(100vh - 205px);min-height:620px;'
+      + 'border:0;display:block;background:var(--background)';
+    knowledgeFrame.src = '/knowledge?embed=1' + knowledgeTabFromChild();
+  }
+  if (knowledgeFrame.parentNode !== host) host.appendChild(knowledgeFrame);
+}
+
+// Страница знаний сообщает выбранную вкладку: без этого после перезагрузки
+// рамки (или панели) выбор снова был бы «Обзор».
+window.addEventListener('message', function (event) {
+  if (event.origin !== location.origin) return;
+  const data = event.data || {};
+  if (data.type === 'ragraf:knowledge-tab' && typeof data.tab === 'string') {
+    UI.knowledgeTab = data.tab;
+    try { window.localStorage.setItem('ragraf-knowledge-tab', data.tab); } catch (e) { /* ignore */ }
+  }
+});
+
+/**
+ * Вкладка «Резервные копии»: путь, расписание и что уже лежит на диске.
+ *
+ * Копию делает сервер (`/api/backups/run`), панель показывает состояние и
+ * сохраняет настройки тем же путём, что и остальные глобальные значения.
+ * Чекбоксы, а не выпадающие списки: владелец просил включатели, и четыре
+ * галочки видны сразу, без раскрытия каждого поля.
+ */
+function bytesLabel(bytes) {
+  const value = num(bytes || 0);
+  if (value >= 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(1) + ' ' + t('GB');
+  if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' ' + t('MB');
+  if (value >= 1024) return Math.round(value / 1024) + ' ' + t('KB');
+  return value + ' ' + t('B');
+}
+
+function backupKindLabel(kind) {
+  const names = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
+  return t(names[kind] || kind);
+}
+
+function renderBackups(head, panelOpen, panelClose) {
+  const meta = (currentState && currentState.settings) || {};
+  const global = meta.global_settings || {};
+  const info = (currentState && currentState.backups) || {};
+  const kinds = info.kinds || [];
+  const recent = info.recent || [];
+  const vault = info.vault || {};
+  const editable = !info.error;
+
+  const boxes = ['backup_daily', 'backup_weekly', 'backup_monthly', 'backup_yearly'];
+  const checks = '<div class="grid-2">' + boxes.map(function (key) {
+    const on = global[key] !== false;
+    return '<label class="check"><input type="checkbox" data-global="' + esc(key) + '"'
+      + (on ? ' checked' : '') + (writeAllowed() ? '' : ' disabled') + '>'
+      + '<span>' + esc(t(key === 'backup_daily' ? 'Daily'
+        : key === 'backup_weekly' ? 'Weekly'
+        : key === 'backup_monthly' ? 'Monthly' : 'Yearly')) + '</span></label>';
+  }).join('') + '</div>';
+
+  const rows = kinds.map(function (kind) {
+    const state = kind.enabled ? chip(t('enabled'), 'ok', { icon: 'check' })
+      : chip(t('disabled'), 'neutral', { icon: 'dot' });
+    const due = kind.due ? chip(t('due'), 'warn', { icon: 'clock' })
+      : chip(t('not due'), 'neutral', { icon: false });
+    return '<tr>'
+      + '<td><b>' + esc(backupKindLabel(kind.kind)) + '</b>'
+      + '<div class="mt-1 mono small muted">' + esc(kind.folder || '') + '</div></td>'
+      + '<td>' + state + '</td>'
+      + '<td class="mono">' + esc(kind.period || '—') + '</td>'
+      + '<td>' + esc(kind.at ? serverText(kind.at) : '—')
+      + (kind.bytes ? ' · ' + esc(bytesLabel(kind.bytes)) : '') + '</td>'
+      + '<td>' + due + '</td></tr>';
+  }).join('');
+
+  const files = recent.length
+    ? '<div class="table-wrap"><table><thead><tr>'
+      + '<th>' + esc(t('Backup')) + '</th><th>' + esc(t('File')) + '</th><th>' + esc(t('Size')) + '</th>'
+      + '</tr></thead><tbody>' + recent.map(function (item) {
+        return '<tr><td>' + esc(backupKindLabel(item.kind)) + '</td>'
+          + '<td class="mono small">' + esc(item.path) + '</td>'
+          + '<td class="mono">' + esc(bytesLabel(item.bytes)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+    : emptyHtml({ icon: 'hdd', title: t('no copies yet') });
+
+  return '<section class="section" data-section="settings">' + head
+    + panelOpen
+    + (writeAllowed() ? '' : deniedCallout())
+    + card({
+      icon: 'hdd',
+      title: t('Backups'),
+      desc: t('copies of the secrets vault: path, schedule and the last files'),
+      body: (info.error
+        ? '<div class="notice notice--bad">' + esc(serverText(info.error)) + '</div>'
+        : '')
+        + '<div class="stack">'
+        + '<div class="field">'
+        + '<label class="field__label" for="g-backup_path"><span class="mono">backup_path</span></label>'
+        + '<input type="text" id="g-backup_path" data-global="backup_path" value="'
+        + esc(global.backup_path || '') + '" placeholder="' + esc(info.root || '') + '"'
+        + (writeAllowed() ? '' : ' disabled') + '>'
+        + '<p class="field__hint">' + esc(t('empty — %HOME%/Backups.RAGRAF')) + '</p>'
+        + '</div>'
+        + '<div><div class="field__label">' + esc(t('Schedule')) + '</div>' + checks + '</div>'
+        + '<div class="notice">' + esc(t('The archive contains the master key: protect this folder as you protect catalog/.'))
+        + '</div>'
+        + '</div>',
+      foot: button({
+        v: 'primary', s: 'md', icon: 'check', label: t('Save global settings'),
+        action: 'save-global', id: 'save-global', disabled: !writeAllowed(),
+      }) + button({
+        v: 'ghost', s: 'md', icon: 'play', label: t('Run backup now'),
+        action: 'backup-run', id: 'backup-run', disabled: !writeAllowed(),
+      }) + '<span class="small muted">'
+        + esc(t('Copies are written only when the vault has changed since the previous copy of the same kind.'))
+        + '</span>',
+    })
+    + card({
+      icon: 'clock',
+      title: t('Backup state'),
+      desc: t('when each kind was made and whether it is due'),
+      body: (vault.db
+        ? '<p class="small muted">' + esc(t('vault: {path} ({size}), key: {key}', {
+          path: serverText(vault.db), size: bytesLabel(vault.db_bytes),
+          key: vault.key_exists ? t('present') : t('missing'),
+        })) + '</p>'
+        : '')
+        + (rows
+          ? '<div class="table-wrap"><table><thead><tr>'
+            + '<th>' + esc(t('Backup')) + '</th><th>' + esc(t('State')) + '</th>'
+            + '<th>' + esc(t('period')) + '</th><th>' + esc(t('last copy')) + '</th>'
+            + '<th>' + esc(t('due')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+          : emptyHtml({ icon: 'hdd', title: t('no copies yet') })),
+    })
+    + card({
+      icon: 'file',
+      title: t('Last copies'),
+      desc: t('the most recent files in each subfolder'),
+      flush: true,
+      body: files,
+    })
+    + panelClose + '</section>';
 }
 
 function renderSettings() {
@@ -3414,6 +3615,7 @@ function renderSettings() {
       { k: 'formats', label: t('Formats'), icon: 'layers',
         count: num(((meta.formats_summary || {}).enabled) || 0) },
       { k: 'project', label: t('By development'), icon: 'folder', count: num(names.length) },
+      { k: 'backups', label: t('Backups'), icon: 'hdd' },
       { k: 'knowledge', label: t('Agent knowledge'), icon: 'file' },
     ],
   });
@@ -3436,6 +3638,10 @@ function renderSettings() {
 
   if (tab === 'knowledge') {
     return renderKnowledge(head, panelOpen, panelClose);
+  }
+
+  if (tab === 'backups') {
+    return renderBackups(head, panelOpen, panelClose);
   }
 
   if (tab === 'global') {
@@ -4450,7 +4656,7 @@ function applyRequestedSettingsTab() {
   try {
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
-    const known = ['global', 'formats', 'project', 'knowledge'];
+    const known = ['global', 'formats', 'project', 'knowledge', 'backups'];
     if (params.get('section') === 'settings' && known.indexOf(tab) >= 0) {
       UI.settings.tab = tab;
     }
@@ -5032,6 +5238,7 @@ function installActions() {
       case 'storage-open': UI.storage.open = UI.storage.open === id ? '' : id; redraw(); break;
       case 'settings-select': UI.settings.sel = id; redraw(); break;
       case 'save-global': saveGlobal(); break;
+      case 'backup-run': runBackup(); break;
       case 'save-formats': saveFormats(); break;
       case 'formats-all': setAllFormats(true); break;
       case 'formats-none': setAllFormats(false); break;
@@ -5269,6 +5476,9 @@ function render() {
     + renderMode()
     + renderAccess()
     + renderDatabases();
+  // Рамка знаний создаётся один раз и переносится в новую разметку: перенос
+  // узла не перезагружает документ внутри рамки (см. attachKnowledgeFrame).
+  attachKnowledgeFrame();
   restoreFormValues(savedValues);
   restoreFocus(focus);
   renderNav();

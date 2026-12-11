@@ -532,3 +532,210 @@ def default_heap_gb(total_gb: float | None = None) -> int:
         except Exception:  # noqa: BLE001
             total_gb = 8.0
     return max(2, min(8, int(total_gb // 4)))
+
+
+def _win_process_times(pid: int) -> float | None:
+    """Процессорное время процесса в секундах (`GetProcessTimes`, без WMI)."""
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED
+        if not handle:
+            return None
+        try:
+            created, exited, kernel, user = (ctypes.c_ulonglong(0) for _ in range(4))
+            ok = kernel32.GetProcessTimes(
+                ctypes.c_void_p(handle), ctypes.byref(created), ctypes.byref(exited),
+                ctypes.byref(kernel), ctypes.byref(user))
+            if not ok:
+                return None
+            # FILETIME — единицы по 100 нс.
+            return (float(kernel.value) + float(user.value)) / 10_000_000.0
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+class _PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
+    _fields_ = [
+        ("cb", ctypes.c_uint32),
+        ("PageFaultCount", ctypes.c_uint32),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+        ("PrivateUsage", ctypes.c_size_t),
+    ]
+
+
+def _win_memory(pid: int) -> tuple[int, int]:
+    """(рабочий набор, приватная память) процесса в байтах, без WMI."""
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return 0, 0
+        try:
+            counters = _PROCESS_MEMORY_COUNTERS_EX()
+            counters.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS_EX)
+            ok = psapi.GetProcessMemoryInfo(
+                ctypes.c_void_p(handle), ctypes.byref(counters), counters.cb)
+            if not ok:
+                return 0, 0
+            return int(counters.WorkingSetSize), int(counters.PrivateUsage)
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:  # noqa: BLE001
+        return 0, 0
+
+
+def _win_handles(pid: int) -> int:
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return 0
+        try:
+            count = ctypes.c_uint32(0)
+            ok = kernel32.GetProcessHandleCount(
+                ctypes.c_void_p(handle), ctypes.byref(count))
+            return int(count.value) if ok else 0
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _linux_process_stats(pid: int) -> dict:
+    """То же на Linux: `/proc` вместо WinAPI. Нет данных — пустой словарь."""
+    out: dict = {}
+    try:
+        fields = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8").split()
+        # Поля 14 и 15 — utime и stime в тиках.
+        ticks = os.sysconf("SC_CLK_TCK") or 100
+        out["cpu_sec"] = (float(fields[13]) + float(fields[14])) / ticks
+        out["threads"] = int(fields[19])
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        for line in Path(f"/proc/{int(pid)}/status").read_text(
+                encoding="utf-8").splitlines():
+            if line.startswith("VmRSS:"):
+                out["rss_bytes"] = int(line.split()[1]) * 1024
+            elif line.startswith("VmSize:"):
+                out["private_bytes"] = int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return out
+
+
+def process_stats(pid: int, *, include_children: bool = True) -> dict:
+    """Снимок дерева процессов: процессор, память, потоки, дескрипторы, JVM.
+
+    ЗАЧЕМ. «Процесс жив» и «процесс работает» — разные утверждения, и различить
+    их без чисел нельзя. На снимке видно ровно то, чего не видно в диспетчере
+    задач по одному pid: JVM запускается через `cmd.exe`, поэтому работающий
+    процессор сидит в РЕБЁНКЕ, а у оболочки CPU равен нулю. Замер 09.12.2026:
+    именно из-за этого 38 сирот выглядели как «ничего не делают».
+
+    Числа читаются напрямую (`GetProcessTimes`, `GetProcessMemoryInfo`,
+    `GetProcessHandleCount`, Toolhelp32) и НЕ через WMI: WMI на этой машине
+    ломался тем же дефектом, который эта уборка должна была устранять.
+
+    Возвращает `cpu_sec` (сумма по дереву), `rss_bytes`, `private_bytes`,
+    `threads`, `handles`, `jvms`, `pids`. Пустой словарь — данных нет.
+    """
+    if not pid:
+        return {}
+    targets = [int(pid)]
+    if include_children:
+        targets.extend(descendants(int(pid)))
+    if not IS_WINDOWS:
+        stats = _linux_process_stats(int(pid))
+        stats.setdefault("jvms", 0)
+        return stats
+
+    cpu = 0.0
+    rss = 0
+    private = 0
+    handles = 0
+    threads = 0
+    jvms = 0
+    seen: list[int] = []
+    names = {p: name for p, _ppid, name in _snapshot()}
+    for target in targets:
+        value = _win_process_times(target)
+        if value is None:
+            continue
+        seen.append(target)
+        cpu += value
+        part_rss, part_private = _win_memory(target)
+        rss += part_rss
+        private += part_private
+        handles += _win_handles(target)
+        if str(names.get(target, "")).lower() in ("java.exe", "javaw.exe"):
+            jvms += 1
+    try:
+        for target, _ppid, name in _snapshot():
+            if target in seen:
+                threads += int(_thread_count(target))
+    except Exception:  # noqa: BLE001
+        pass
+    if not seen:
+        return {}
+    return {
+        "cpu_sec": round(cpu, 3),
+        "rss_bytes": rss,
+        "private_bytes": private,
+        "threads": threads,
+        "handles": handles,
+        "jvms": jvms,
+        "pids": seen,
+    }
+
+
+def _thread_count(pid: int) -> int:
+    """Число потоков процесса по снимку Toolhelp32 (`cntThreads`)."""
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        snap = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if snap in (0, -1):
+            return 0
+        try:
+            entry = _PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+            more = kernel32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(entry))
+            while more:
+                if int(entry.th32ProcessID) == int(pid):
+                    return int(entry.cntThreads)
+                more = kernel32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(snap))
+    except Exception:  # noqa: BLE001
+        return 0
+    return 0
+
+
+def jvm_child(pid: int) -> int:
+    """pid ближайшей JVM в дереве процесса (0 — не найдена).
+
+    Нужен для снимка потоков: `cmd.exe`-обёртка ничего не расскажет о своей
+    JVM, а `jcmd` работает именно с pid JVM.
+    """
+    if not pid:
+        return 0
+    if not IS_WINDOWS:
+        return int(pid) if _linux_process_stats(int(pid)) else 0
+    names = {p: name for p, _ppid, name in _snapshot()}
+    candidates = [p for p in [int(pid), *descendants(int(pid))]
+                  if str(names.get(p, "")).lower() in ("java.exe", "javaw.exe")]
+    if not candidates:
+        return 0
+    # Ближайший — самый маленький по глубине; глубина неизвестна, поэтому
+    # берётся последний найденный предок: он и есть JVM обёртки.
+    return int(candidates[0])

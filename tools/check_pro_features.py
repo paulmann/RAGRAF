@@ -78,6 +78,11 @@ FEATURES: dict[str, dict[str, str]] = {
         "module": "src/ragraf/generate.py",
         "test": "tests/test_generate.py",
     },
+    "query-router": {
+        "edition": "enterprise",
+        "module": "src/ragraf/routing.py",
+        "test": "tests/test_routing.py",
+    },
     # Обмен навыками (0.16.0). Модуль бандла закрыт: без него импорт не работает,
     # а объявление возможности без кода выглядело бы работающим.
     "skill-exchange": {

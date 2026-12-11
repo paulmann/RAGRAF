@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 104,
-    "tools": 111,
-    "cli": 26,
+    "ops": 105,
+    "tools": 112,
+    "cli": 27,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 29,
+    "caps": 30,
     "caps_pro": 19,
-    "caps_enterprise": 29
+    "caps_enterprise": 30
   },
   "ops": [
     {
@@ -2048,6 +2048,25 @@
       "returns_from": "variable"
     },
     {
+      "name": "route_question",
+      "params": [
+        {
+          "name": "question",
+          "type": "str"
+        }
+      ],
+      "returns": [
+        "confidence",
+        "docs",
+        "keys",
+        "mode",
+        "plan",
+        "reasons",
+        "search_mode"
+      ],
+      "returns_from": "literal"
+    },
+    {
       "name": "routes",
       "params": [
         {
@@ -2823,6 +2842,7 @@
     "ragraf_references",
     "ragraf_repo_map",
     "ragraf_route",
+    "ragraf_route_question",
     "ragraf_routes",
     "ragraf_schema",
     "ragraf_search",
@@ -2861,6 +2881,7 @@
   ],
   "cli": [
     "analytics",
+    "backup",
     "catalog",
     "check",
     "compact",
@@ -3180,6 +3201,14 @@
       ]
     },
     {
+      "name": "query-router",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "route_question"
+      ]
+    },
+    {
       "name": "answer-generation",
       "edition": "enterprise",
       "status": "shipped",
@@ -3220,13 +3249,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "8af9aa0d0c683880248be31143ac5189c436e02cc6cd7a5b616be305fcc7251e",
+  "digest": "9292da0e0e59093e0804c46ccf4fca296baa1c07895bb42a9670ffcddb9855e5",
   "revision": {
-    "rev_id": "rev-1830",
-    "files": 1121,
-    "nodes": 8466,
-    "edges": 127454,
-    "sealed_at": "2026-12-10T21:15:16+03:00",
+    "rev_id": "rev-1847",
+    "files": 1124,
+    "nodes": 8597,
+    "edges": 129045,
+    "sealed_at": "2026-12-11T12:55:05+03:00",
     "source": "graph",
     "notes": []
   }

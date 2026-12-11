@@ -358,6 +358,16 @@
       "note": "Бандл без подписи помечается signed=false и проверенным не называется; ключ вне поставки."
     },
     {
+      "name": "query-router",
+      "title": "маршрут вопроса: режим local/global/hybrid/naive, ключи двух уровней и план операций с причинами",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 9,
+      "operations": [
+        "route_question"
+      ]
+    },
+    {
       "name": "answer-generation",
       "title": "ответ модели по найденному контексту: пассажи с адресами, каждая ссылка сверена с выдачей, отказ без ссылки",
       "edition": "enterprise",

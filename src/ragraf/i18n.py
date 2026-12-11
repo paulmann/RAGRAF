@@ -1644,6 +1644,90 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# Резервные копии хранилища секретов (11.12.2026)
+# ---------------------------------------------------------------------------
+# Отдельным дописыванием, а не внутрь блоков: этот набор появился позже и
+# проверяется тем же `tools/check_admin_i18n.py` (ключ без перевода — находка).
+TRANSLATIONS["ru"].update({
+    "Backups": "Резервные копии",
+    "copies of the secrets vault: path, schedule and the last files":
+        "копии хранилища секретов: путь, расписание и последние файлы",
+    "empty — %HOME%/Backups.RAGRAF": "пусто — %HOME%/Backups.RAGRAF",
+    "Schedule": "Расписание",
+    "Daily": "Ежедневно",
+    "Weekly": "Еженедельно",
+    "Monthly": "Ежемесячно",
+    "Yearly": "Ежегодно",
+    "Run backup now": "Сделать копию сейчас",
+    "Backup state": "Состояние копий",
+    "when each kind was made and whether it is due":
+        "когда сделан каждый тип и не пора ли снова",
+    "The archive contains the master key: protect this folder as you protect catalog/.":
+        "В архиве лежит мастер-ключ: защищайте этот каталог так же, как catalog/.",
+    "Copies are written only when the vault has changed since the previous copy of the same kind.":
+        "Копия пишется только если хранилище изменилось с прошлой копии того же типа.",
+    "vault: {path} ({size}), key: {key}": "хранилище: {path} ({size}), ключ: {key}",
+    "present": "есть",
+    "missing": "НЕТ",
+    "period": "период",
+    "last copy": "последняя копия",
+    "due": "пора",
+    "not due": "не пора",
+    "Backup": "Копия",
+    "Backups created": "копии",
+    "File": "Файл",
+    "Size": "Размер",
+    "State": "Состояние",
+    "no copies yet": "копий ещё нет",
+    "Last copies": "Последние копии",
+    "the most recent files in each subfolder":
+        "самые свежие файлы в каждом подкаталоге",
+    "Backup created: {count}": "Копий записано: {count}",
+    "Nothing to copy: the content has not changed.":
+        "Копировать нечего: содержимое не изменилось.",
+    "skipped: {count}": "пропущено: {count}",
+    "Could not run the backup: {reason}": "Не удалось сделать копию: {reason}",
+})
+
+TRANSLATIONS["zh"].update({
+    "Backups": "备份",
+    "copies of the secrets vault: path, schedule and the last files":
+        "密钥库备份：路径、计划与最近文件",
+    "empty — %HOME%/Backups.RAGRAF": "留空 — %HOME%/Backups.RAGRAF",
+    "Schedule": "计划",
+    "Daily": "每日",
+    "Weekly": "每周",
+    "Monthly": "每月",
+    "Yearly": "每年",
+    "Run backup now": "立即备份",
+    "Backup state": "备份状态",
+    "when each kind was made and whether it is due": "每种备份的时间与是否到期",
+    "The archive contains the master key: protect this folder as you protect catalog/.":
+        "归档中含有主密钥：请像保护 catalog/ 一样保护该目录。",
+    "Copies are written only when the vault has changed since the previous copy of the same kind.":
+        "仅当密钥库自上次同类备份以来发生变化时才写入副本。",
+    "vault: {path} ({size}), key: {key}": "密钥库：{path}（{size}），密钥：{key}",
+    "present": "存在",
+    "missing": "缺失",
+    "period": "周期",
+    "last copy": "上次备份",
+    "due": "到期",
+    "not due": "未到期",
+    "Backup": "备份",
+    "Backups created": "备份",
+    "File": "文件",
+    "Size": "大小",
+    "State": "状态",
+    "no copies yet": "暂无备份",
+    "Last copies": "最近的备份",
+    "the most recent files in each subfolder": "每个子目录中最新的文件",
+    "Backup created: {count}": "已写入备份：{count}",
+    "Nothing to copy: the content has not changed.": "无需备份：内容未改动。",
+    "skipped: {count}": "已跳过：{count}",
+    "Could not run the backup: {reason}": "无法完成备份：{reason}",
+})
+
 
 def catalogue(lang: str) -> dict[str, str]:
     """Словарь переводов для языка плюс служебная таблица `_server`.

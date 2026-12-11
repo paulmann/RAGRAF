@@ -2346,8 +2346,14 @@ class Indexer:
             return None
 
         calls = cpg_mod.parse_calls_export(raw_calls)
+        # Слияние связей — самая длинная часть стадии после ответа сервера:
+        # на этом корпусе результат — 123 МБ, и разбор с разрешением имён идёт
+        # минутами. Вехи пишутся в прогресс, чтобы стадия не молчала.
         resolve = self._make_fqn_resolver(rev_id)
-        stats = cpg_mod.merge_calls(self.cfg, rev_id, calls, resolve)
+        stats = cpg_mod.merge_calls(
+            self.cfg, rev_id, calls, resolve,
+            progress=lambda done, total: self._progress(
+                "cpg", 0, 0, note=f"слияние связей: {done} из {total} вызовов"))
         seconds = time.perf_counter() - started
 
         self.report.notes.append(
@@ -2614,6 +2620,9 @@ class Indexer:
         from . import joern_export
 
         runner = cpg_mod.JoernRunner(self.cfg)
+        # Крючки телеметрии: без них стадия длиной в 15 минут не обновляет
+        # признак живости ревизии и выглядит брошенной для следующего прогона.
+        runner.hooks = self._cpg_hooks(rev_id)
         # Ссылка сохраняется СРАЗУ, а не только при успехе серверного пути:
         # сервер Joern мог быть поднят и остаться после отказа. Замер 16.10.2026:
         # три JVM-сироты держали порты 9500–9502, потому что при неудаче
@@ -2684,7 +2693,10 @@ class Indexer:
         calls = cpg_mod.parse_calls_export(raw_calls)
 
         resolve = self._make_fqn_resolver(rev_id)
-        stats = cpg_mod.merge_calls(self.cfg, rev_id, calls, resolve)
+        stats = cpg_mod.merge_calls(
+            self.cfg, rev_id, calls, resolve,
+            progress=lambda done, total: self._progress(
+                "cpg", 0, 0, note=f"слияние связей: {done} из {total} вызовов"))
         edge_counts = graph.edge_label_counts()
         ratio = (
             f"экспорт {exported.note}: значимых вершин {len(graph.nodes)} из "
@@ -2823,7 +2835,10 @@ class Indexer:
             }
 
         resolve = self._make_fqn_resolver(rev_id)
-        stats = cpg_mod.merge_calls(self.cfg, rev_id, calls, resolve)
+        stats = cpg_mod.merge_calls(
+            self.cfg, rev_id, calls, resolve,
+            progress=lambda done, total: self._progress(
+                "cpg", 0, 0, note=f"слияние связей: {done} из {total} вызовов"))
         self.report.notes.append(
             "экспорт недоступен: вызовы взяты запросами к файлу CPG "
             f"({len(raw_calls)} записей)"
@@ -3153,6 +3168,22 @@ class Indexer:
         except OSError:
             # Прогресс — не данные: его отсутствие не отменяет прогон.
             pass
+
+    def _cpg_hooks(self, rev_id: str):
+        """Крючки телеметрии CPG: живость ревизии и живая строка прогресса.
+
+        ЗАЧЕМ. Стадия CPG — одна операция без шага по файлам, и признак живости
+        обновляется только в `_stage`, то есть ПОСЛЕ неё. Замер: полный прогон
+        этого корпуса (rev-1830) — 935 с при пороге брошенности 900 с, то есть
+        живая сборка успевала выглядеть брошенной. Телеметрия обновляет оба
+        признака каждые несколько секунд и пишет в прогресс настоящий шаг Joern.
+        """
+        from . import cpg_telemetry
+
+        return cpg_telemetry.Hooks(
+            alive=lambda: (self.control.touch_revision(rev_id), self.beat()),
+            progress=lambda text: self._progress("cpg", 0, 0, note=text),
+        )
 
     def _written_files(self, rev_id: str) -> int:
         """Сколько файлов ревизии уже записано в граф.
