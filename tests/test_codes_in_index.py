@@ -40,6 +40,9 @@ EXPECTED = {
 # Счёт проверок: набор обязан печатать разбираемый итог. Без него в сводке раннера
 # он выглядел как «0 пройдено, 0 провалено», то есть пройденным, ничего не проверив
 # (замер 22.11.2026: девять таких наборов, сто проверок невидимы).
+PROBE_QUERIES = {
+    "javascript": "javascript function",
+}
 PASS = 0
 FAIL = 0
 
@@ -86,8 +89,14 @@ for config_name, title in (
         if not in_cfg:
             print(f"  {lang:<14} {'НЕТ':<11} {'—':<14} —")
             continue
-        # Поиск по расширению: должен вернуть хотя бы один файл.
-        probe = fac.op_search(query=f"{ext} файл скрипт", limit=20)
+        # Поиск по расширению: должен вернуть хотя бы один файл. Запрос по имени
+        # расширения — лишь проба: для JavaScript сокращение «js» в вопросе
+        # «js файл скрипт» тонет в русских словах и в крупном C#-корпусе не
+        # поднимает ни одного .js, хотя файлы проиндексированы (замер 14.12.2026:
+        # RdpMON 0 хитов с «js файл скрипт» против 5 с «javascript function»,
+        # z.batteryservice 8 против 15, MD.Viewer 1 против 4).
+        probe_query = PROBE_QUERIES.get(lang, f"{ext} файл скрипт")
+        probe = fac.op_search(query=probe_query, limit=20)
         hits = result_of(probe)
         hits = hits if isinstance(hits, list) else []
         found = [
