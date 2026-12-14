@@ -55,6 +55,10 @@ CORE = [
     "test_cpg_call_names.py", "test_graph_algo.py", "test_capability_consistency.py",
     "test_text_from_index.py", "test_dedupe.py", "test_ensure.py",
     "test_mcp.py", "test_mcp_compat.py", "test_access_live.py", "test_mcp_http.py",
+    # 13.12.2026: `-p` на КАТАЛОГ корпуса. На Windows открытие каталога как файла
+    # даёт «Permission denied», и ошибка читается как проблема прав (отчёт клиента
+    # MultiTool). Теперь каталог разрешается в конфиг, а загрузчик говорит правду.
+    "test_project_arg.py",
     "test_db_index.py", "test_db_marks.py", "test_db_cross.py",
     # Enterprise: сверка замысла и кода по FQN (contract-drift). Набор
     # герметичен: песочный корпус строится сам, векторы и CPG выключены,
@@ -81,6 +85,12 @@ CORE = [
     # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
     # фасада. Набор герметичен (только чистая функция).
     "test_routing.py",
+    # Провенанс факта (fact-provenance): вид источника, отказ без ссылки,
+    # аддитивная миграция. Набор герметичен (sqlite в памяти).
+    "test_fact_provenance.py",
+    # Запись с предусловием версии (toctou): compare-and-swap на replace и
+    # forget, отказ гонки за ключ от индекса. Набор герметичен.
+    "test_fact_cas.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
@@ -319,7 +329,10 @@ CORE = [
     "test_skill_mcp.py",
     "test_skill_exchange.py",
     "test_skill_http.py",
-    "test_skill_sign.py", "test_embedder_shared.py", "test_status_snapshot_cheap.py",
+    "test_skill_sign.py", "test_embedder_shared.py", "test_status_snapshot_cheap.py", "test_facade_pool.py", "test_corpus_param.py", "test_fanout.py", "test_corpora_map.py", "test_index_queue.py", "test_mcp_concurrent.py", "test_index_read_parallel.py",
+    # 13.12.2026: страж цикла не должен видеть СВОЙ прогон (на собственном
+    # запуске отвечал «идёт и движется»), но обязан видеть чужой.
+    "test_cycle_guard.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).

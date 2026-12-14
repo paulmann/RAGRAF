@@ -21,6 +21,11 @@ from . import semkey
 from .config import ProjectConfig
 from .extract.php_ast import ChunkRec
 
+#: Расширения ДАННЫХ сборки: у них нет роли документа, но и кодом они не
+#: являются. Штраф — в `_fuse`: иначе `bench/eval.yaml` и `manifest.toml`
+#: выходили первыми на вопросы о коде (замер 12.12.2026, R05/R06).
+DATA_SUFFIXES = frozenset({"yaml", "yml", "toml", "json", "jsonl", "ini", "cfg", "csv"})
+
 # Токенизация: идентификаторы кода и SQL разбиваются, чтобы «OutgoingLetters»
 # находился и по «Outgoing», и по «Letters» (лексика обязательна для точных имён).
 _WORD = re.compile(r"[\w\u0400-\u04FF]+", re.UNICODE)
@@ -767,10 +772,28 @@ class LexVecStore:
         # правила и справка — ближе к ответу и почти не штрафуются. Код не
         # штрафуется вовсе. Документ не исчезает: он остаётся в выдаче ниже.
         role_prior = {
-            "plan": 0.6, "report": 0.6, "changelog": 0.65,
-            "other_md": 0.6, "readme": 0.6,
-            "documentation": 0.8, "acceptance": 0.8,
-            "architecture": 0.85, "tech_spec": 0.9, "reference": 0.95,
+            # Правила агента (AGENTS.md, AGENTS-context, SKILL.md) описывают,
+            # КАК работать, а не сам код: без поправки они выигрывали у кода
+            # по объёму текста и занимали весь топ (замер 12.12.2026:
+            # AGENTS-context.md был первым в R01/R03/R04).
+            #
+            # План, отчёт, changelog и заметки опущены до 0,5-0,55: замер
+            # 12.12.2026 на базовой таблице RAGRAF (auto 5/10, code 7/10)
+            # показал, что 0,6-0,65 не хватает — отчёты и «прочие .md»
+            # выигрывали у кода по объёму. После правки: auto 7/10,
+            # code 9/10, C# 10/10 (Q05 ранг 1). Документ не исчезает:
+            # он остаётся в выдаче ниже, с названной ролью.
+            "agent_rules": 0.7,
+            "plan": 0.5,
+            "report": 0.5,
+            "changelog": 0.55,
+            "other_md": 0.5,
+            "readme": 0.5,
+            "documentation": 0.75,
+            "acceptance": 0.75,
+            "architecture": 0.85,
+            "tech_spec": 0.9,
+            "reference": 0.95,
         }
         prior_used: dict[str, int] = {}
 
@@ -813,6 +836,17 @@ class LexVecStore:
             if class_mult < 1.0:
                 score *= class_mult
             prior = role_prior.get(str(getattr(hit, "doc_role", "") or ""), 1.0)
+            # ДАННЫЕ, А НЕ КОД (12.12.2026). У `.yaml/.toml/.json/.ini` роли
+            # документа нет — и они не штрафовались вовсе: `bench/eval.yaml` и
+            # `tools/release/manifest.toml` выходили первыми на вопросы о КОДЕ
+            # (замер: R05/R06 в базовой таблице). Это не код и не справка, а
+            # данные сборки; штраф тот же, что у заметок, и он смягчённый:
+            # в таких файлах бывают ответы (настройки, имена ключей).
+            if prior >= 1.0 and not str(getattr(hit, "doc_role", "") or ""):
+                suffix = str(hit.path).lower().rsplit(".", 1)[-1]
+                if suffix in DATA_SUFFIXES:
+                    prior = 0.7
+                    prior_used["data_file"] = prior_used.get("data_file", 0) + 1
             if prior < 1.0:
                 score *= prior
                 prior_used[str(hit.doc_role)] = prior_used.get(str(hit.doc_role), 0) + 1

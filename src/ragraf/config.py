@@ -1083,6 +1083,16 @@ def _index_budget_seconds(raw: object) -> float:
 def load(config_path: str | Path) -> ProjectConfig:
     """Загрузить и провалидировать конфигурацию корпуса."""
     path = Path(config_path).resolve()
+    if path.is_dir():
+        # На Windows открытие КАТАЛОГА как файла даёт `Permission denied`, и без
+        # этой ветви ошибка читается как проблема прав. Замер 13.12.2026 (отчёт
+        # клиента MultiTool): `-p <каталог корпуса>` → «не удалось разобрать
+        # YAML … Permission denied», хотя дело в аргументе, а не в ACL.
+        raise ConfigError(
+            f"{path} — каталог, а не файл конфигурации; нужен YAML корпуса "
+            f"(обычно config/<имя>.yaml). Для корпуса в реестре конфиг берётся "
+            f"через `ensure <каталог проекта>`"
+        )
     if not path.exists():
         raise ConfigError(f"конфигурация не найдена: {path}")
 

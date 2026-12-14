@@ -195,7 +195,7 @@ PAIRS = (
          marker="OPS = ["),
     dict(doc="AGENTS-TRAPS.md", anchor="колонки `chunk_id` НЕТ", path="src/ragraf/store.py",
          marker="CREATE TABLE IF NOT EXISTS node"),
-    dict(doc="docs/AGENTS-context.md", anchor="Шесть из них работают без конфига",
+    dict(doc="docs/AGENTS-context.md", anchor="Семь из них работают без конфига",
          path="src/ragraf/cli.py", marker='"secrets",'),
     # §4.1–§4.5 контекста (ПРОМТ-И14): свежесть, ревизии, сторож, детерминизм,
     # контракт ответа, деградация. Якорь — из самого утверждения, признак — имя

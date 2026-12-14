@@ -3491,6 +3491,134 @@ function backupKindLabel(kind) {
   return t(names[kind] || kind);
 }
 
+/* --------------------------------------------------------------------------
+   Вкладка «Исключения»: что не попадает в индекс и чего стоит добавление.
+   --------------------------------------------------------------------------
+   Список читается из состояния (`per_project`), а запись идёт через
+   `/api/excludes` — тот же путь, что у операции `excludes`: если каталог
+   содержит файлы кода, сервер отказывает, и панель показывает причину, а не
+   молча меняет конфиг.
+   -------------------------------------------------------------------------- */
+function renderExcludes(head, panelOpen, panelClose) {
+  const meta = (currentState && currentState.settings) || {};
+  const perProject = meta.per_project || {};
+  const names = Object.keys(perProject).sort();
+  if (!names.length) {
+    return '<section class="section" data-section="settings">' + head + panelOpen
+      + card({ body: emptyHtml({ icon: 'box', title: t('No developments') }) })
+      + panelClose + '</section>';
+  }
+  const selected = names.indexOf(UI.settings.sel) >= 0 ? UI.settings.sel : names[0];
+  UI.settings.sel = selected;
+  const project = perProject[selected] || {};
+  const enabled = project.exclude_noisy_enabled === true;
+  const dirs = String(project.exclude_noisy_dirs || '').split(',')
+    .map(function (s) { return s.trim(); }).filter(Boolean);
+
+  const aside = card({
+    cls: 'split__aside',
+    body: '<div class="scroller list">' + names.map(function (name) {
+      return '<button type="button" class="list__item'
+        + (name === selected ? ' list__item--active' : '') + '"'
+        + ' data-action="settings-select" data-id="' + esc(name) + '"'
+        + (name === selected ? ' aria-current="true"' : '') + '>'
+        + icon('box', 'h-3.5 w-3.5')
+        + '<span class="min-w-0 flex-1"><span class="list__name">' + esc(name) + '</span></span>'
+        + '</button>';
+    }).join('') + '</div>',
+  });
+
+  const rows = dirs.length
+    ? '<div class="table-wrap"><table><thead><tr>'
+      + '<th scope="col">' + esc(t('Directory')) + '</th><th scope="col"></th>'
+      + '</tr></thead><tbody>' + dirs.map(function (name) {
+        return '<tr><td class="mono">' + esc(name) + '</td><td>'
+          + button({ v: 'ghost', s: 'sm', icon: 'trash', label: t('Remove'),
+            action: 'excludes-remove', data: { id: name }, disabled: !writeAllowed() })
+          + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+    : '<p class="small muted">' + esc(t('nothing is excluded by the profile')) + '</p>';
+
+  return '<section class="section" data-section="settings">' + head
+    + panelOpen
+    + (writeAllowed() ? '' : deniedCallout())
+    + '<div class="split">' + aside
+    + card({
+      icon: 'box',
+      title: t('Exclusions') + ' — ' + selected,
+      desc: t('directories that are not scanned: a scratch file written there no longer moves the corpus hash'),
+      body: '<div class="stack">'
+        + '<div class="notice">' + esc(enabled
+          ? t('the profile is on: these directories are outside the corpus')
+          : t('the profile is off: only the base list applies')) + '</div>'
+        + rows
+        + '<div class="field"><label class="field__label" for="excludes-new">'
+        + esc(t('Directory name')) + '</label>'
+        + '<input type="text" id="excludes-new" class="mono" placeholder=".tmp"'
+        + (writeAllowed() ? '' : ' disabled') + '>'
+        + '<p class="field__hint">'
+        + esc(t('a plain directory name such as .tmp; templates and slashes are refused'))
+        + '</p></div>'
+        + '</div>',
+      foot: button({ v: 'primary', s: 'md', icon: 'plus', label: t('Add to exclusions'),
+        action: 'excludes-add', disabled: !writeAllowed() })
+        + (enabled ? ' ' + button({ v: 'secondary', s: 'md', icon: 'search',
+          label: t('Check impact'), action: 'excludes-impact' }) : '')
+        + (enabled ? ' ' + button({ v: 'ghost', s: 'md', icon: 'x',
+          label: t('Turn the profile off'), action: 'excludes-off',
+          disabled: !writeAllowed() }) : ''),
+    })
+    + '</div>'
+    + panelClose + '</section>';
+}
+
+/** Изменить список исключений выбранной разработки (тот же путь, что у CLI). */
+async function excludesChange(action, dirs) {
+  const category = UI.settings.sel;
+  if (!category) return;
+  setStatus(t('saving…'));
+  const data = await api('/api/excludes', {
+    method: 'POST',
+    body: JSON.stringify({ category: category, action: action, dirs: dirs || '' }),
+  });
+  if (data && data.ok) {
+    const current = (data.current && data.current.dirs) || data.dirs || [];
+    const note = t('Exclusions of {name}: {dirs}', {
+      name: category, dirs: current.length ? current.join(', ') : t('none') });
+    setStatus(t('saved'), 'ok');
+    showMessage(note, 'ok');
+    toast({ tone: 'ok', title: t('saved'), desc: note });
+    await refresh();
+  } else {
+    const reason = t('Could not save: {reason}', {
+      reason: serverText((data && data.error) || t('unknown reason')) });
+    setStatus(t('save error'), 'bad');
+    showMessage(reason, 'bad');
+    toast({ tone: 'bad', title: t('save error'), desc: reason });
+  }
+}
+
+/** Показать, сколько файлов и сколько кода выпадет при текущем наборе. */
+async function excludesImpact() {
+  const category = UI.settings.sel;
+  if (!category) return;
+  setStatus(t('saving…'));
+  const data = await api('/api/excludes?category=' + encodeURIComponent(category) + '&impact=1');
+  if (!data || !data.ok || !data.impact) {
+    const reason = t('Could not save: {reason}', {
+      reason: serverText((data && data.error) || t('unknown reason')) });
+    setStatus(t('save error'), 'bad');
+    showMessage(reason, 'bad');
+    return;
+  }
+  const impact = data.impact;
+  const note = t('Dropped {files} files, {code} of them code', {
+    files: num(impact.files_dropped || 0), code: num(impact.code_dropped || 0) });
+  const tone = (impact.code_dropped || 0) ? 'warn' : 'ok';
+  setStatus(note, tone);
+  showMessage(note + ' — ' + serverText(impact.verdict || ''), tone);
+}
+
 function renderBackups(head, panelOpen, panelClose) {
   const meta = (currentState && currentState.settings) || {};
   const global = meta.global_settings || {};
@@ -3615,6 +3743,7 @@ function renderSettings() {
       { k: 'formats', label: t('Formats'), icon: 'layers',
         count: num(((meta.formats_summary || {}).enabled) || 0) },
       { k: 'project', label: t('By development'), icon: 'folder', count: num(names.length) },
+      { k: 'excludes', label: t('Exclusions'), icon: 'box' },
       { k: 'backups', label: t('Backups'), icon: 'hdd' },
       { k: 'knowledge', label: t('Agent knowledge'), icon: 'file' },
     ],
@@ -3642,6 +3771,10 @@ function renderSettings() {
 
   if (tab === 'backups') {
     return renderBackups(head, panelOpen, panelClose);
+  }
+
+  if (tab === 'excludes') {
+    return renderExcludes(head, panelOpen, panelClose);
   }
 
   if (tab === 'global') {
@@ -5237,6 +5370,14 @@ function installActions() {
       case 'usage-select': UI.usage.sel = id; redraw(); break;
       case 'storage-open': UI.storage.open = UI.storage.open === id ? '' : id; redraw(); break;
       case 'settings-select': UI.settings.sel = id; redraw(); break;
+      case 'excludes-add': {
+        const field = document.getElementById('excludes-new');
+        excludesChange('add', field ? field.value : '');
+        break;
+      }
+      case 'excludes-remove': excludesChange('remove', id); break;
+      case 'excludes-impact': excludesImpact(); break;
+      case 'excludes-off': excludesChange('disable', ''); break;
       case 'save-global': saveGlobal(); break;
       case 'backup-run': runBackup(); break;
       case 'save-formats': saveFormats(); break;

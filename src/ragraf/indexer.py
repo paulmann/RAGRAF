@@ -253,6 +253,28 @@ class Indexer:
     def run(self, *, with_vectors: bool = True, limit_files: int | None = None,
             budget_seconds: float | None = None,
             doc_graph: bool = False) -> IndexReport:
+        """Полный прогон — через ОЧЕРЕДЬ индексации (этап 4 задания 11.12.2026).
+
+        Не больше `RAGRAF_INDEX_SLOTS` (по умолчанию 2) одновременных прогонов
+        НА МАШИНЕ. Это не удобство: без очереди три пути (ensure, сторож, панель)
+        и CLI запускали пересборку одновременно, деля диск, память и одну JVM на
+        всех; замок корпуса разводит прогоны ОДНОГО корпуса, а разные корпуса
+        проходили мимо него.
+
+        Ожидание ограничено; при исчерпании — отказ с причиной и списком занятых
+        слотов, а не молчаливый третий прогон. Чтение индекса очередь не трогает.
+        """
+        from . import indexqueue
+
+        with indexqueue.slot(owner=str(getattr(self.cfg, "project", ""))) as held:
+            self.queue_slot = held.index
+            self.queue_waited_ms = held.waited_ms
+            return self._run_locked(with_vectors=with_vectors, limit_files=limit_files,
+                                    budget_seconds=budget_seconds, doc_graph=doc_graph)
+
+    def _run_locked(self, *, with_vectors: bool = True, limit_files: int | None = None,
+                    budget_seconds: float | None = None,
+                    doc_graph: bool = False) -> IndexReport:
         # Другие пути (ensure, сторож, панель) приходят сюда, минуя cli:
         # проверка повторяется, чтобы отказ был одинаковым и понятным.
         blocker = util.dir_blocker(self.cfg.ragraf_dir)

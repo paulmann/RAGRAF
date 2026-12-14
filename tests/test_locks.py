@@ -93,7 +93,11 @@ def main() -> int:
             "time.sleep(0.30)\n"          # оба процесса просыпаются одновременно
             "got = cat.acquire_corpus_lock('shared', timeout_sec=0.6, poll=0.01)\n"
             "print('GOT' if got else 'MISS')\n"
-            "time.sleep(1.2 if got else 0.1)\n"
+            # Держим замок ДОЛЬШЕ окна ожидания второго процесса (0.6 с):
+            # прежде 1.2 с при 0.6 с ожидания на загруженной машине давали
+            # «GOT у обоих» — второй успевал взять замок ПОСЛЕ освобождения,
+            # и проверка падала не по дефекту, а по течению времени.
+            "time.sleep(3.0 if got else 0.1)\n"
             "cat.release_corpus_lock('shared')\n",
             encoding="utf-8", newline="\n")
         env = dict(os.environ)

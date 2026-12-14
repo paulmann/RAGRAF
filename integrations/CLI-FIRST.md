@@ -95,6 +95,11 @@ violation.
 
 `-p` goes into every call except the registry ones: `catalog` reads the
 registry, not a corpus. `--json` only when you must parse envelope fields.
+`-p` takes the corpus CONFIG FILE. A corpus directory is accepted too (it is
+resolved through the registry), but if the answer is `Permission denied` while
+you passed a directory, that is Windows reporting Errno 13 for "open a directory
+as a file" — an argument error, not an ACL problem. Do not ask for wider
+permissions and do not replace `ensure` with `index`.
 No terminal? Then the MCP path: `ragraf_context`, then `ragraf_use_project`,
 and the same operations through the `ragraf_*` tools. That is a fallback,
 not a second step: there is no reason to start with MCP when a shell works.
@@ -171,6 +176,11 @@ RAGRAF», «просто прочитай файл»). Молчание отка
 
 `-p` — в каждом вызове, кроме реестровых: `catalog` читает реестр, а не
 корпус. `--json` — только когда нужно разобрать поля конверта.
+`-p` принимает ФАЙЛ конфига корпуса. Каталог корпуса тоже принимается (он
+разрешается в конфиг по реестру), но если в ответ на каталог пришло
+`Permission denied` — это Windows сообщает Errno 13 на «открыть каталог как
+файл», то есть ошибка аргумента, а не прав. Не просите расширить права и не
+заменяйте `ensure` на `index`.
 Терминала нет? Тогда MCP-путь: `ragraf_context`, затем `ragraf_use_project`,
 дальше — те же операции инструментами `ragraf_*`. Это запасной путь, а не
 второй шаг: начинать с MCP при живом терминале незачем.

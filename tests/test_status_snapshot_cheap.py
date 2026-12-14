@@ -222,6 +222,7 @@ check(int(again.get("status_version") or 0) in (0, STATUS_SNAPSHOT_VERSION),
 
 print()
 print("=" * 78)
-print(f"ИТОГ: {PASS} пройдено, {FAIL} провалено; медиана снимка {median_ms} мс")
+print(f"ИТОГ: пройдено {PASS}, провалено {FAIL}")
+print(f"медиана второго вызова: {median_ms} мс (порог задания 5 мс)")
 print("=" * 78)
 raise SystemExit(0 if FAIL == 0 else 1)

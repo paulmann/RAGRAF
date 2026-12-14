@@ -120,7 +120,7 @@ pwsh -NoProfile -File integrations/langchain/smoke.ps1 # L2 LangChain (маши�
 | поиск секретов в шаблоне | `tools/check_integrations.py:99` (`scan_secrets`) |
 | сверка таблицы уровней с документом | `tools/check_integrations.py:271` (`check_doc`) |
 | прогон проверок | `tools/check_integrations.py:287` (`run`) |
-| проверка в чекере, функция `Test-AgentIntegrations` | `tools/Invoke-ProjectDoctrine.ps1:4585` |
+| проверка в чекере, функция `Test-AgentIntegrations` | `tools/Invoke-ProjectDoctrine.ps1:4587` |
 | свойство | `tests/test_agent_integrations.py:70` (`main`) |
 | подсадки | `stage-docgraph/mutations6.py:37` (`MUTATIONS`) |
 | адаптер LangChain | `integrations/langchain/ragraf_langchain/` (retriever, tools, MCP) |
@@ -141,7 +141,7 @@ API» росла из незнания устройства проекта:
 | фасад из 67 операций `op_*` | `src/ragraf/facade.py` | прямой вызов в процессе — самый короткий путь |
 | MCP-сервер, 74 инструмента, JSON-RPC 2.0 stdio, протокол `2024-11-05` | `src/ragraf/mcp_server.py` | межпроцессная граница уже существует |
 | HTTP-поверхности поиска нет | — | HTTP API пришлось бы писать, то есть дублировать поиск |
-| сторож в фасаде; у MCP-сервера `watch=True` | `src/ragraf/facade.py:900`, `src/ragraf/mcp_server.py:3288` | прямой путь может работать без переиндексации, MCP — нет |
+| сторож в фасаде; у MCP-сервера `watch=True` | `src/ragraf/facade.py:900`, `src/ragraf/mcp_server.py:3387` | прямой путь может работать без переиндексации, MCP — нет |
 
 **Замеры задержек** (один и тот же запрос, 5 повторов на прогретом индексе):
 

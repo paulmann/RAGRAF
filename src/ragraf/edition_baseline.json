@@ -99,6 +99,7 @@
       "operations": [
         "search",
         "search_multi",
+        "search_corpora",
         "grep",
         "symbol",
         "references",
@@ -165,6 +166,7 @@
       "operations": [
         "index_status",
         "catalog",
+        "corpora_map",
         "drift_report",
         "drift_ack",
         "note",

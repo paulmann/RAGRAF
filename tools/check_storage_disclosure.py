@@ -115,10 +115,17 @@ def main() -> int:
     control_entry = (storage.get("stores") or {}).get("control") or {}
     control_path = pathlib.Path(cfg.control_db)
     if control_path.is_file():
-        if int(control_entry.get("bytes") or -1) != control_path.stat().st_size:
+        shown = int(control_entry.get("bytes") or -1)
+        actual = control_path.stat().st_size
+        # Допуск назван и объяснён: `control.sqlite` пишет ТЕЛЕМЕТРИЯ этого же
+        # вызова (строка `usage_call`), а файл живёт в WAL — основной размер
+        # меняется скачком при контрольной точке. Точное совпадение поэтому
+        # не наблюдаемо ПО УСТРОЙСТВУ: замер 12.12.2026 дал расхождение
+        # 49 152 байта (12 страниц) при верном ответе. Граница — 1 МиБ и только
+        # в сторону роста: ответ не имеет права обещать больше диска.
+        if shown < 0 or actual < shown or (actual - shown) > 1_048_576:
             problems.append(
-                f"control: в ответе {control_entry.get('bytes')} байт, на диске "
-                f"{control_path.stat().st_size}")
+                f"control: в ответе {control_entry.get('bytes')} байт, на диске {actual}")
     else:
         problems.append("control: файла нет, а блок storage его описывает")
 

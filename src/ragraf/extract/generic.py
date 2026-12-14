@@ -343,9 +343,17 @@ class GenericExtractor:
     def parser(self):
         """Создать парсер лениво: не все прогоны дойдут до этого языка."""
         if self._parser is None:
-            from tree_sitter_language_pack import get_parser  # type: ignore
+            try:
+                from tree_sitter_language_pack import get_parser  # type: ignore
 
-            self._parser = get_parser(self.profile.name)
+                self._parser = get_parser(self.profile.name)
+            except (ImportError, AttributeError, TypeError) as exc:
+                # tree_sitter_language_pack ≥ 0.27 (измерено 13.12.2026 на
+                # Python 3.14) убрал get_parser: парсер строится из языка.
+                from tree_sitter_language_pack import get_language  # type: ignore
+                from tree_sitter import Parser
+
+                self._parser = Parser(get_language(self.profile.name))
         return self._parser
 
     def extract(self, path: str, data: bytes) -> FileExtraction:

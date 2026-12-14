@@ -6135,6 +6135,83 @@ class Facade:
             return util.glob_match(have, need)
         return have == need or have.startswith(need + "/")
 
+    def op_search_corpora(self, query: str, corpora: list[str] | None = None,
+                          context: str = "", limit_per_corpus: int = 3,
+                          workers: int = 8, budget_ms: int = 4000,
+                          check_stale: bool = True,
+                          factory: Any = None) -> dict:
+        """1b. Поиск по НЕСКОЛЬКИМ корпусам с ответом по каждому (этап 2).
+
+        Почему операция живёт в фасаде, а работа — в `fanout`. Фасад привязан к
+        одному корпусу и одному потоку; fan-out обслуживает много корпусов
+        сразу, в своих потоках — поэтому здесь только конверт, а правила
+        обхода, RRF и бюджета — в `src/ragraf/fanout.py`.
+
+        Главное свойство: ревизия не смешивается. У конверта своей ревизии НЕТ
+        (`index_rev: null`), у каждого хита и у каждого блока корпуса — своя.
+        Подставить сюда ревизию вызывающего было бы выдачей одного корпуса за
+        другой — ровно то, что закрыто дефектом B1.
+        """
+        from . import fanout as fanout_mod
+
+        env = self.make_env("search_corpora")
+        env.index_rev = None
+        env.capability = ""
+        try:
+            body = fanout_mod.search(
+                query=query,
+                names=list(corpora or []),
+                context=context,
+                caller_config=self.cfg.config_path,
+                limit_per_corpus=limit_per_corpus,
+                workers=workers,
+                budget_ms=budget_ms,
+                check_stale=check_stale,
+                factory=factory,
+            )
+        except ValueError as exc:
+            env.found = False
+            env.error = str(exc)
+            env.result = {"corpora": [], "merged": [], "not_consulted": [],
+                          "budget": {"ms": int(budget_ms), "used_ms": 0,
+                                     "exhausted": False}}
+            env.limits.append(str(exc))
+            return env.to_dict()
+        env.found = bool(body.get("found"))
+        env.result = body
+        env.limits.extend(body.get("limits") or [])
+        return env.to_dict()
+
+    def op_corpora_map(self, context: str = "", check_stale: bool = False,
+                       detail: bool = False) -> dict:
+        """13a. Карта корпусов: состояние всех без открытия фасадов (этап 3).
+
+        Цель — ≤ 50 мс на 100 корпусов, поэтому здесь только реестр и `stat`.
+        Открытие фасада стоит 6–20 мс и +3 МБ, а карта нужна ДО выбора корпуса:
+        открывать 100 фасадов, чтобы узнать список, — это 0,3–2 с и лишние
+        сотни мегабайт ради строки таблицы.
+        """
+        from . import corporamap
+
+        env = self.make_env("corpora_map")
+        try:
+            body = corporamap.build(
+                check_stale=check_stale,
+                detail=detail,
+                context=context,
+                caller_config=self.cfg.config_path,
+            )
+        except ValueError as exc:
+            env.found = False
+            env.error = str(exc)
+            env.result = {"corpora": [], "count": 0, "elapsed_ms": 0}
+            env.limits.append(str(exc))
+            return env.to_dict()
+        env.result = body
+        env.found = bool(body.get("corpora"))
+        env.limits.extend(body.get("limits") or [])
+        return env.to_dict()
+
     def op_search_multi(self, queries: list[str], limit: int = 20,
                         scope: str | None = None, regex: bool = False,
                         answer: bool = False) -> dict:
@@ -6419,7 +6496,8 @@ class Facade:
     def op_fact_store(self, subject: str = "", predicate: str = "", value: str = "",
                       namespace: str = "default", confidence: float = 1.0,
                       ttl_days: int = 0, tags: str = "", path: str = "",
-                      task: str = "") -> dict:
+                      task: str = "", source_kind: str = "", source_ref: str = "",
+                      stated_at: float = 0.0, author: str = "") -> dict:
         """Записать факт: короткое знание с ключом, версией и сроком жизни.
 
         Зачем. Знание «в этой базе часть колонок генерируемые, писать нельзя»
@@ -6442,6 +6520,8 @@ class Facade:
                 namespace=namespace, confidence=confidence, ttl_days=ttl_days,
                 tags=tags, path=path, rev_id=self.current_rev() or "",
                 agent=self.agent or "", task=task,
+                source_kind=source_kind, source_ref=source_ref,
+                stated_at=stated_at, author=author,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_store", exc.code, exc.message, exc.detail)
@@ -6494,11 +6574,16 @@ class Facade:
 
     def op_fact_replace(self, fact_id: str = "", value: str = "", reason: str = "",
                         confidence: float | None = None,
-                        ttl_days: int | None = None) -> dict:
+                        ttl_days: int | None = None,
+                        expected_version: int | None = None) -> dict:
         """Заменить значение факта, сохранив прежнюю версию в истории.
 
         `ttl_days` не передан — срок жизни НЕ пересчитывается: правка текста не
         должна молча продлевать жизнь факту, у которого срок истекает.
+
+        `expected_version` — предусловие записи: если факт успел измениться после
+        чтения, замена не применяется и отказ называет текущую версию. Это
+        закрывает зазор «проверил — записал»: проверка и запись — один шаг.
         """
         env = self.make_env("fact_replace")
         facts_mod, refusal = self._facts_store("fact_replace")
@@ -6508,6 +6593,7 @@ class Facade:
             data = facts_mod.FactStore(self.control).replace(
                 fact_id=fact_id, value=value, reason=reason,
                 confidence=confidence, ttl_days=ttl_days,
+                expected_version=expected_version,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_replace", exc.code, exc.message, exc.detail)
@@ -6520,7 +6606,8 @@ class Facade:
         env.extra["source"] = "fact"
         return env.to_dict()
 
-    def op_fact_forget(self, fact_id: str = "", reason: str = "") -> dict:
+    def op_fact_forget(self, fact_id: str = "", reason: str = "",
+                       expected_version: int | None = None) -> dict:
         """Мягко удалить факт: надгробие, история и причина в журнале заметок.
 
         Строка `fact` остаётся с `is_deleted = 1`: полная история — единственный
@@ -6534,7 +6621,7 @@ class Facade:
             return refusal
         try:
             data = facts_mod.FactStore(self.control).forget(
-                fact_id=fact_id, reason=reason)
+                fact_id=fact_id, reason=reason, expected_version=expected_version)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_forget", exc.code, exc.message, exc.detail)
         except Exception as exc:  # noqa: BLE001
@@ -6686,6 +6773,11 @@ class Facade:
                     force: bool = False) -> dict:
         """P2-4. Профиль «шумных» каталогов: что исключается и чего это стоит.
 
+        Действия: `show`/`impact` показывают набор и цену включения, `apply`
+        заменяет набор имён, `add`/`remove` правят его по одному имени (так
+        агент исключает `.tmp`, не выясняя сперва состав списка), `disable`
+        выключает профиль.
+
         Зачем операция, а не только настройка. Включение профиля меняет СОСТАВ
         корпуса, поэтому «просто не считать temp» — обещание, которое надо
         проверять. Замер 28.10.2026 по 40 корпусам (tools/measure_noisy_dirs.py):
@@ -6724,10 +6816,10 @@ class Facade:
             )
             return env.to_dict()
 
-        if act not in ("apply", "enable", "disable"):
+        if act not in ("apply", "enable", "disable", "add", "remove"):
             env.found = False
             env.error = (f"неизвестное действие {act!r}: допустимы "
-                         "show, impact, apply, disable")
+                         "show, impact, apply, add, remove, disable")
             return env.to_dict()
 
         if act == "disable":
@@ -6739,29 +6831,42 @@ class Facade:
                                  "прежнему, переиндексация не требуется")
             return env.to_dict()
 
-        data = excludes_mod.impact(self.cfg, names)
-        if not data["safe"] and not force:
-            env.result = data
-            env.found = False
-            examples = []
-            for name, bucket in (data.get("by_name") or {}).items():
-                if bucket.get("code"):
-                    examples.append(f"{name}: {bucket['code']} файлов кода")
-            env.error = (
-                f"включать нельзя без решения: каталоги {', '.join(names)} "
-                f"содержат {data['code_dropped']} файлов КОДА "
-                f"({'; '.join(examples)}). Эти файлы выпадут из индекса. "
-                "Нужен force=true либо другой список имён."
+        if act == "remove":
+            # Удаление НЕ проверяется на «безопасность»: оно возвращает файлы в
+            # индекс, а не выбрасывает их. Отсутствующее имя — факт, а не отказ.
+            kept, missing = excludes_mod.remove_name(current["dirs"], raw)
+            written = settings_mod.write_project_settings(
+                self.cfg.config_path,
+                {"exclude_noisy_enabled": bool(kept),
+                 "exclude_noisy_dirs": ",".join(kept)},
+            )
+            env.result = {"written": written, "dirs": kept,
+                          "removed": [n for n in names if n not in kept],
+                          "missing": missing}
+            env.found = True
+            env.extra["next"] = (
+                "имя убрано из профиля: состав корпуса вырос — переиндексация "
+                "вернёт эти файлы в индекс"
             )
             return env.to_dict()
 
-        written = settings_mod.write_project_settings(
-            self.cfg.config_path,
-            {"exclude_noisy_enabled": True,
-             "exclude_noisy_dirs": ",".join(names)},
-        )
-        env.result = {"written": written, "impact": data,
-                      "forced": bool(force and not data["safe"])}
+        if act == "add":
+            # Добавление — надстройка над текущим набором, а не замена: агент
+            # говорит «исключи .tmp», не выясняя сперва, что уже исключено.
+            names = excludes_mod.add_name(current["dirs"], raw)
+
+        report = excludes_mod.apply(self.cfg, self.cfg.config_path, names,
+                                    force=bool(force))
+        if not report.get("ok"):
+            env.result = report.get("impact")
+            env.found = False
+            env.error = str(report.get("error") or "")
+            return env.to_dict()
+
+        env.result = {"written": report.get("written"),
+                      "impact": report.get("impact"),
+                      "dirs": report.get("dirs"),
+                      "forced": report.get("forced")}
         env.found = True
         env.extra["next"] = (
             "настройка записана; состав корпуса изменился, поэтому нужна "

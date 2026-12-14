@@ -134,6 +134,24 @@ def _pick_port(preferred: int = 9500, span: int = 100) -> int:
     )
 
 
+def _machine_gate_path(workdir: Path) -> Path:
+    """Замок JVM: МАШИННЫЙ `catalog/locks/jvm-limit.lock`, иначе — корпусной.
+
+    Машинный путь — общий для всех корпусов, поэтому сто индексаций не
+    поднимут сто JVM. Запасной путь остаётся для песочниц без реестра и для
+    случая, когда каталог состояния недоступен на запись: отказ там значил бы
+    «индексация невозможна вовсе», а это хуже узкого ограничения.
+    """
+    try:
+        from .catalog import Catalog
+
+        path = Catalog().machine_lock_path("jvm-limit")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+    except Exception:  # noqa: BLE001 — замок не имеет права запретить работу
+        return workdir / "tmp" / "jvm-limit.lock"
+
+
 @dataclass
 class JoernServer:
     """Управление долгоживущим сервером Joern.
@@ -206,8 +224,15 @@ class JoernServer:
         # и снять брошенный pid-файл. Без этого новый прогон поднимает ЕЩЁ одну
         # JVM рядом с теми, что уже висят.
         self._reap_orphans()
-        # Ограничение одновременных JVM (5.5): файловая блокировка на машину.
-        gate_path = (self.workdir / "tmp" / "jvm-limit.lock")
+        # Ограничение одновременных JVM (5.5): файловая блокировка на МАШИНУ.
+        #
+        # Замер и причина (этап 4 задания 11.12.2026, §4): замок лежал в каталоге
+        # корпуса (`.ragraf/cpg/tmp/jvm-limit.lock`), поэтому два РАЗНЫХ корпуса
+        # его не видели и поднимали две JVM рядом. На много-корпусном режиме это
+        # означало «сколько корпусов — столько JVM». Машинный путь —
+        # `catalog/locks/jvm-limit.lock`; корпусной остался запасным для
+        # песочниц, где реестра нет.
+        gate_path = _machine_gate_path(self.workdir)
         self._gate = proc_lifecycle.JvmGate(gate_path, limit=1,
                                             timeout=float(STARTUP_TIMEOUT_SEC))
         if not self._gate.acquire():

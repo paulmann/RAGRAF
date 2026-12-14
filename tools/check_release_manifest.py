@@ -497,23 +497,34 @@ def main() -> int:
 
 
 def _drop_sandbox(path: "pathlib.Path | None") -> None:
-    """Убрать песочницу проверки; настоящий остаток назвать, а не потерять.
+    """Убрать песочницу проверки; настоящий остаток назвать ПРИЧИНОЙ, а не только путём.
 
-    Windows держит удаляемые файлы открытыми ещё мгновение после выхода
-    дочернего процесса, поэтому `rmtree(ignore_errors=True)` может не сработать
-    с первого раза. Повтор с паузой решает это; если не помогло — путь
-    печатается, чтобы «оставили мусор» было видно, а не выяснялось чекером.
+    Windows держит удаляемые файлы открытыми ещё мгновение после выхода дочернего процесса.
+    Раньше здесь стояло `rmtree(ignore_errors=True)` и после пяти попыток печатался только путь:
+    факт остатка был, причина — нет. Замер 13.12.2026: остатки `ragraf-manifest-check-*`
+    появлялись в двух прогонах чекера из четырёх (найдены каталоги от 11.12 и 13.12), и разбор
+    каждый раз начинался с нуля, потому что ошибка была выброшена.
+
+    Теперь ошибка СОБИРАЕТСЯ (`onexc`) и печатается: видно, какой файл занят и кем/чем.
+    Попыток больше: до ~10 с суммарно.
     """
     if not path:
         return
-    for attempt in range(5):
+    last: list[str] = []
+    for attempt in range(8):
         if not path.exists():
             return
-        shutil.rmtree(path, ignore_errors=True)
+        last.clear()
+
+        def _record(_func, failed_path, exc_info) -> None:  # noqa: ANN001 — сигнатура shutil
+            last.append(f"{failed_path}: {exc_info[1]}")
+
+        shutil.rmtree(path, onexc=_record)
         if not path.exists():
             return
-        time.sleep(0.2 * (attempt + 1))
-    print(f"NOTE: песочница проверки не убрана: {path}")
+        time.sleep(0.25 * (attempt + 1))
+    reason = last[0] if last else "каталог существует, но rmtree не назвал причину"
+    print(f"NOTE: песочница проверки не убрана: {path} | причина: {reason[:200]}")
 
 
 def report() -> int:

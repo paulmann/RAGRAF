@@ -169,7 +169,15 @@ print()
 print("=" * 78)
 print("7. БАЗОВЫЙ СПИСОК НЕ ТРОНУТ")
 print("=" * 78)
-check(len(DEFAULT_EXCLUDES) == 28, "шаблонов в DEFAULT_EXCLUDES 28", repr(len(DEFAULT_EXCLUDES)))
+# Число шаблонов здесь НЕ проверяется: базовый список расширяли после того, как
+# проверка была написана (28 → 36), и число ловило правку списка, а не дефект.
+# Настоящие свойства: список не пуст, без повторов, состоит из шаблонов вида
+# `**/dir/**` и содержит самоисключение индекса.
+check(len(DEFAULT_EXCLUDES) >= 20, "базовый список не урезан", repr(len(DEFAULT_EXCLUDES)))
+check(len(set(DEFAULT_EXCLUDES)) == len(DEFAULT_EXCLUDES), "в базовом списке нет повторов")
+check(all(p.startswith("**/") and p not in ("**", "**/**") for p in DEFAULT_EXCLUDES),
+      "каждый шаблон базового списка — от корня (`**/…`), без глобального `**`",
+      repr([p for p in DEFAULT_EXCLUDES if not (p.startswith("**/") and p not in ("**", "**/**"))]))
 check("**/.ragraf/**" in DEFAULT_EXCLUDES, "самоисключение .ragraf на месте")
 # Проверка по СМЫСЛУ, а не по подстроке: `**/.pytest_cache/**` содержит слово
 # «cache», но это кеш тестов, а не каталог `cache` проекта. Поэтому из шаблонов
@@ -193,6 +201,63 @@ for name, expect in (("community", False), ("pro", True), ("enterprise", True)):
     check(bool(decision.get("allowed")) is expect,
           f"{name}: доступ {'есть' if expect else 'закрыт'}",
           str(decision.get("reason") or "")[:80])
+
+print()
+print("=" * 78)
+print("9. ИМЯ С ТОЧКОЙ (.tmp) И ДЕЙСТВИЯ ADD/REMOVE")
+print("=" * 78)
+check(excludes.normalize(".tmp") == [".tmp"], "имя с точкой принимается",
+      repr(excludes.normalize(".tmp")))
+for bad in ("scratch.", ".ragraf", "/tmp"):
+    try:
+        excludes.normalize(bad)
+        ok = False
+    except excludes.ExcludeError:
+        ok = True
+    check(ok, f"отклонено {bad!r}")
+check(excludes.patterns([".tmp"]) == ["**/.tmp/**"], "шаблон для .tmp собирается",
+      repr(excludes.patterns([".tmp"])))
+check(excludes.add_name(["cache"], ".tmp") == ["cache", ".tmp"],
+      "add_name дописывает имя", repr(excludes.add_name(["cache"], ".tmp")))
+check(excludes.add_name(["cache", ".tmp"], ".tmp") == ["cache", ".tmp"],
+      "повторное добавление не плодит записей")
+check(excludes.remove_name(["cache", ".tmp"], ".tmp") == (["cache"], []),
+      "remove_name убирает имя и не врёт про отсутствие")
+check(excludes.remove_name(["cache"], "nope") == (["cache"], ["nope"]),
+      "отсутствующее имя названо в missing")
+
+# Приманка: в .tmp лежит файл КОДА — добавление без force обязано отказать, а
+# с force — выбросить именно файлы .tmp и ничего больше.
+(root / ".tmp").mkdir()
+(root / ".tmp" / "scratch.py").write_text("print('draft')\n", encoding="utf-8")
+(root / ".tmp" / "draft.txt").write_text("черновик\n", encoding="utf-8")
+cfg4 = load_config(config_path)
+facade4 = Facade(cfg4, tool="dev", telemetry=False, watch=False)
+before4 = config_path.read_text(encoding="utf-8")
+out = facade4.op_excludes(action="add", dirs=".tmp")
+check(out.get("found") is False, "add .tmp: отказ при коде в каталоге")
+check(config_path.read_text(encoding="utf-8") == before4, "при отказе конфиг не тронут")
+examples = (((out.get("result") or {}).get("by_name") or {}).get(".tmp") or {}).get("examples") or []
+check(any(".tmp/scratch.py" in str(e) for e in examples), "назван файл кода в .tmp", repr(examples))
+
+out = facade4.op_excludes(action="add", dirs=".tmp", force=True)
+check(out.get("found") is True, "add .tmp force: записано", str(out.get("error") or ""))
+check(".tmp" in ((out.get("result") or {}).get("dirs") or []),
+      "профиль называет .tmp", repr((out.get("result") or {}).get("dirs")))
+cfg5 = load_config(config_path)
+after5 = scanned(cfg5)
+check(".tmp/scratch.py" not in after5 and ".tmp/draft.txt" not in after5,
+      "файлы .tmp выпали из скана", repr(sorted(after5)))
+check("src/main.py" in after5, "рабочий код рядом остался")
+
+out = facade4.op_excludes(action="remove", dirs=".tmp")
+check(out.get("found") is True, "remove .tmp выполнен")
+check(".tmp/scratch.py" in scanned(load_config(config_path)),
+      ".tmp вернулся в скан после remove")
+out = facade4.op_excludes(action="remove", dirs="nope")
+check("nope" in ((out.get("result") or {}).get("missing") or []),
+      "несуществующее имя — факт ответа, а не ошибка",
+      repr((out.get("result") or {}).get("missing")))
 
 shutil.rmtree(root, ignore_errors=True)
 print()

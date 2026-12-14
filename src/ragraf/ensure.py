@@ -739,3 +739,53 @@ def _ensure_new(catalog: Catalog, root: Path, start: float, *, create: bool,
     outcome.seconds = time.time() - start
     _attach_parse_health(cfg, outcome)
     return outcome
+
+def ensure_all(*, stale_only: bool = False, index: bool = True) -> list[dict]:
+    """Обойти ВСЕ корпуса реестра: `ensure --all [--stale-only]` (этап 4).
+
+    Зачем. Много-корпусный режим требует поддерживать в свежем виде не один
+    корпус, а весь реестр. `--stale-only` берёт только те, чью свежесть не
+    удалось доказать дешёвой сверкой отпечатка входа: корпус, у которого
+    отпечаток совпал с записанным при индексации, пересобирать незачем.
+
+    Счётчик одновременных прогонов держит очередь индексации
+    (`src/ragraf/indexqueue.py`, не больше двух на машину): эта функция
+    обходит корпуса ПО ОДНОМУ и не пытается распараллелить пересборку.
+    """
+    from . import watch as watch_mod
+    from .catalog import Catalog
+    from .config import load as load_config
+
+    rows: list[dict] = []
+    catalog = Catalog()
+    for name in sorted(catalog.entries()):
+        entry = catalog.get(name)
+        if entry is None or not entry.root:
+            continue
+        root = Path(entry.root)
+        row = {"corpus": name, "root": str(root), "status": "", "reason": "",
+               "rev": entry.rev_id, "indexed": False}
+        if stale_only and entry.rev_id and entry.config and Path(entry.config).is_file():
+            try:
+                fresh = watch_mod.quick_check(load_config(entry.config))
+            except Exception as exc:  # noqa: BLE001 — дешёвый путь не имеет права падать
+                row["reason"] = f"свежесть не проверена: {type(exc).__name__}"
+                fresh = None
+            if fresh is not None:
+                row.update({"status": "actual",
+                            "reason": "свежесть доказана отпечатком входа"})
+                rows.append(row)
+                continue
+        if not root.is_dir():
+            row.update({"status": "error", "reason": "каталога корпуса нет"})
+            rows.append(row)
+            continue
+        try:
+            outcome = ensure(root, create=False, index=index)
+            row.update({"status": outcome.status, "reason": outcome.reason or "",
+                        "rev": outcome.rev_id or entry.rev_id, "indexed": True})
+        except Exception as exc:  # noqa: BLE001 — отказ одного корпуса изолирован
+            row.update({"status": "error",
+                        "reason": f"{type(exc).__name__}: {exc}"})
+        rows.append(row)
+    return rows

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 105,
-    "tools": 112,
-    "cli": 27,
+    "ops": 107,
+    "tools": 114,
+    "cli": 28,
     "tree": 29,
     "text": 41,
     "formats": 87,
@@ -588,6 +588,32 @@
       "returns_from": "variable"
     },
     {
+      "name": "corpora_map",
+      "params": [
+        {
+          "name": "context",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "check_stale",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "detail",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "returns": [
+        "corpora",
+        "count",
+        "elapsed_ms"
+      ],
+      "returns_from": "literal"
+    },
+    {
       "name": "db_cross",
       "params": [],
       "returns": [
@@ -1138,6 +1164,8 @@
         "dirs",
         "forced",
         "impact",
+        "missing",
+        "removed",
         "written"
       ],
       "returns_from": "literal"
@@ -1154,6 +1182,11 @@
           "name": "reason",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "expected_version",
+          "type": "int | None",
+          "default": "None"
         }
       ],
       "returns": [],
@@ -1235,6 +1268,11 @@
           "name": "ttl_days",
           "type": "int | None",
           "default": "None"
+        },
+        {
+          "name": "expected_version",
+          "type": "int | None",
+          "default": "None"
         }
       ],
       "returns": [],
@@ -1285,6 +1323,26 @@
         },
         {
           "name": "task",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "source_kind",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "source_ref",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "stated_at",
+          "type": "float",
+          "default": "0.0"
+        },
+        {
+          "name": "author",
           "type": "str",
           "default": "''"
         }
@@ -2142,6 +2200,57 @@
       "returns_from": "variable"
     },
     {
+      "name": "search_corpora",
+      "params": [
+        {
+          "name": "query",
+          "type": "str"
+        },
+        {
+          "name": "corpora",
+          "type": "list[str] | None",
+          "default": "None"
+        },
+        {
+          "name": "context",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "limit_per_corpus",
+          "type": "int",
+          "default": "3"
+        },
+        {
+          "name": "workers",
+          "type": "int",
+          "default": "8"
+        },
+        {
+          "name": "budget_ms",
+          "type": "int",
+          "default": "4000"
+        },
+        {
+          "name": "check_stale",
+          "type": "bool",
+          "default": "True"
+        },
+        {
+          "name": "factory",
+          "type": "Any",
+          "default": "None"
+        }
+      ],
+      "returns": [
+        "budget",
+        "corpora",
+        "merged",
+        "not_consulted"
+      ],
+      "returns_from": "literal"
+    },
+    {
       "name": "search_multi",
       "params": [
         {
@@ -2785,6 +2894,7 @@
     "ragraf_contract_pin_history",
     "ragraf_contract_pin_sample",
     "ragraf_contract_pin_status",
+    "ragraf_corpora_map",
     "ragraf_db_cross",
     "ragraf_db_drift",
     "ragraf_db_relations",
@@ -2846,6 +2956,7 @@
     "ragraf_routes",
     "ragraf_schema",
     "ragraf_search",
+    "ragraf_search_corpora",
     "ragraf_search_multi",
     "ragraf_secret_delete",
     "ragraf_secret_grant",
@@ -2885,6 +2996,7 @@
     "catalog",
     "check",
     "compact",
+    "corpora",
     "db",
     "docgraph",
     "drift",
@@ -2979,6 +3091,7 @@
         "references",
         "route",
         "search",
+        "search_corpora",
         "search_multi",
         "symbol"
       ]
@@ -3035,6 +3148,7 @@
         "calibrate",
         "catalog",
         "compact",
+        "corpora_map",
         "drift_ack",
         "drift_report",
         "gate",
@@ -3249,13 +3363,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "9292da0e0e59093e0804c46ccf4fca296baa1c07895bb42a9670ffcddb9855e5",
+  "digest": "2002e502d929a0c88a1b784ab9bbe66222e68e027d4e26c4484862317cc5cdd6",
   "revision": {
-    "rev_id": "rev-1847",
-    "files": 1124,
-    "nodes": 8597,
-    "edges": 129045,
-    "sealed_at": "2026-12-11T12:55:05+03:00",
+    "rev_id": "rev-1939",
+    "files": 1149,
+    "nodes": 8845,
+    "edges": 132786,
+    "sealed_at": "2026-12-13T23:14:14+03:00",
     "source": "graph",
     "notes": []
   }

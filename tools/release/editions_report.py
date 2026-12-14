@@ -266,7 +266,26 @@ def collect() -> tuple[list[tuple[str, str, str]], Counter, list[str]]:
             rows.append((relative, "правило манифеста", f"{matched.pattern}: {matched.why}"))
             continue
 
-        if rel.sha256_file(path) in wrapper_hashes:
+        # УДЕРЖАННЫЕ ПАПКИ ПРОВЕРЯЮТСЯ ДО ЧТЕНИЯ ФАЙЛА: `catalog/**` — это живое
+        # состояние (реестр, замки, хранилище), и хеширование lock-файла чужого
+        # прогона падало `PermissionError` (замер 13.12.2026). Правило «не читать
+        # то, что в поставку не идёт» одновременно и быстрое, и безопасное.
+        hold = retained_of(relative, declaration)
+        if hold is not None:
+            counts["удержано папкой издания"] += 1
+            rows.append((relative, f"папка {hold[0]}/", hold[1]))
+            continue
+
+        try:
+            digest = rel.sha256_file(path)
+        except PermissionError:
+            counts["не читается"] += 1
+            problems.append(
+                f"{relative}: файл занят другим процессом — место не определено, "
+                "пока файл не освободится")
+            continue
+
+        if digest in wrapper_hashes:
             counts["дубль обвязки: публикуется из community/"] += 1
             rows.append((relative, "community/ (побайтовый дубль)",
                          "тот же файл публикуется из community/; в живом дереве оставлен как рабочий"))

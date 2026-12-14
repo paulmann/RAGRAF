@@ -1443,6 +1443,15 @@ class Handler(BaseHTTPRequestHandler):
             entries = {str(e.get("category")): e for e in catalog.summary()["entries"]}
             self._send_json({"ok": True, "settings": settings_mod.state(entries).to_dict()})
             return
+        if path == "/api/excludes":
+            # Профиль исключений корпуса: что исключено и (по запросу) чего стоит
+            # включение. `impact=1` сканирует корпус, поэтому он не по умолчанию.
+            query = parse_qs(parsed.query or "")
+            category = str((query.get("category") or [""])[0] or "").strip()
+            want_impact = str((query.get("impact") or [""])[0] or "") in ("1", "true", "yes")
+            report = excludes_state(category, want_impact=want_impact)
+            self._send_json(report, 200 if report.get("ok") else 404)
+            return
         if path == "/api/mode":
             self._send_json(mode_payload())
             return
@@ -1722,6 +1731,31 @@ class Handler(BaseHTTPRequestHandler):
                        principal=principal, started=started,
                        detail=f"sources: {action}")
             self._send_json({"ok": True, "result": result, **collect_sources()})
+            return
+
+        if path == "/api/excludes":
+            # Запись идёт через excludes.apply — ту же функцию, что у операции:
+            # иначе панель разрешала бы то, в чём CLI отказывает.
+            category = str(payload.get("category") or "").strip()
+            action = str(payload.get("action") or "show").strip()
+            dirs = str(payload.get("dirs") or "").strip()
+            force = bool(payload.get("force") or False)
+            try:
+                report = excludes_change(category, action, dirs, force=force)
+            except (OSError, ValueError) as exc:
+                self.audit(surface="panel", operation=path, result="error",
+                           principal=principal, reason=str(exc))
+                self._send_json({"ok": False, "error": f"не удалось записать: {exc}"}, 500)
+                return
+            _CACHE.clear()
+            if report.get("ok"):
+                self.audit(surface="panel", operation=path, result="ok",
+                           principal=principal, started=started,
+                           detail=f"{category}: {action} {dirs}".strip())
+            else:
+                self.audit(surface="panel", operation=path, result="denied",
+                           principal=principal, reason=str(report.get("error") or ""))
+            self._send_json(report, 200 if report.get("ok") else 400)
             return
 
         if path == "/api/settings/global":
@@ -2750,6 +2784,90 @@ def main_cli() -> int:
     import sys as _sys
 
     return main(_sys.argv[1:])
+
+
+# ---------------------------------------------------------------------------
+# Исключения корпуса: общая точка для панели
+#
+# Зачем отдельные функции. Панель пишет в `index` конфига напрямую и без
+# проверки эффекта обошла бы отказ операции — один интерфейс разрешал бы то,
+# в чём другой отказывает. Здесь вызов идёт через `excludes.apply`, ту же
+# функцию, что и CLI/MCP.
+# ---------------------------------------------------------------------------
+def excludes_state(category: str, want_impact: bool = False) -> dict[str, Any]:
+    """Действующие исключения разработки и (по запросу) цена включения."""
+    from . import excludes as excludes_mod
+
+    entry = catalog_mod.Catalog().get(category) if category else None
+    if entry is None:
+        return {"ok": False, "error": f"разработка не найдена: {category}"}
+    config_value = (entry.get("config") if isinstance(entry, dict)
+                    else getattr(entry, "config", ""))
+    path = Path(str(config_value or ""))
+    if not path.exists():
+        return {"ok": False, "error": "конфиг разработки не найден"}
+    cfg = load_config(path)
+    current = excludes_mod.describe(cfg)
+    out: dict[str, Any] = {"ok": True, "category": category,
+                           "config": util.to_posix(path), "current": current}
+    if want_impact and current.get("dirs"):
+        # Сканирование корпуса — дорого, поэтому только по явному запросу.
+        out["impact"] = excludes_mod.impact(cfg, current["dirs"])
+    return out
+
+
+def excludes_change(category: str, action: str, dirs: str,
+                    force: bool = False) -> dict[str, Any]:
+    """Изменить список исключений разработки тем же путём, что и операция."""
+    from . import excludes as excludes_mod
+    from . import settings as settings_mod
+
+    entry = catalog_mod.Catalog().get(category) if category else None
+    if entry is None:
+        return {"ok": False, "error": f"разработка не найдена: {category}"}
+    config_value = (entry.get("config") if isinstance(entry, dict)
+                    else getattr(entry, "config", ""))
+    path = Path(str(config_value or ""))
+    if not path.exists():
+        return {"ok": False, "error": "конфиг разработки не найден"}
+    cfg = load_config(path)
+    current = excludes_mod.describe(cfg)
+    act = str(action or "show").lower()
+    raw = str(dirs or "").strip()
+
+    if act in ("show", "impact"):
+        return excludes_state(category, want_impact=act == "impact")
+
+    if act == "disable":
+        written = settings_mod.write_project_settings(
+            path, {"exclude_noisy_enabled": False})
+        return {"ok": True, "written": written, "current": excludes_mod.describe(cfg)}
+
+    try:
+        if act == "remove":
+            # Удаление возвращает файлы в индекс — проверка кода тут не нужна,
+            # а отсутствующее имя остаётся фактом ответа.
+            kept, missing = excludes_mod.remove_name(current["dirs"], raw)
+            written = settings_mod.write_project_settings(
+                path, {"exclude_noisy_enabled": bool(kept),
+                       "exclude_noisy_dirs": ",".join(kept)})
+            return {"ok": True, "written": written, "dirs": kept,
+                    "removed": [n for n in excludes_mod.normalize(raw) if n not in kept],
+                    "missing": missing}
+        if act == "add":
+            names = excludes_mod.add_name(current["dirs"], raw)
+        elif act in ("apply", "enable"):
+            names = excludes_mod.normalize(raw) if raw else current["dirs"]
+        else:
+            return {"ok": False,
+                    "error": f"неизвестное действие {act!r}: допустимы "
+                             "show, impact, apply, add, remove, disable"}
+    except excludes_mod.ExcludeError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    report = excludes_mod.apply(cfg, path, names, force=bool(force))
+    report["current"] = excludes_mod.describe(load_config(path))
+    return report
 
 
 if __name__ == "__main__":

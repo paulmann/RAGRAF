@@ -193,6 +193,27 @@ HINT_TEXTS_EN: dict[str, str] = {
 #: Ключ → перевод. Английский отсутствует: ключ и есть английский текст.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "ru": {
+        # --- вкладка «Исключения» ------------------------------------------
+        "Exclusions": "Исключения",
+        "Directory": "Каталог",
+        "Directory name": "Имя каталога",
+        "Remove": "Убрать",
+        "Check impact": "Проверить эффект",
+        "Add to exclusions": "Добавить в исключения",
+        "Turn the profile off": "Выключить профиль",
+        "saved": "сохранено",
+        "nothing is excluded by the profile": "профиль ничего не исключает",
+        "the profile is on: these directories are outside the corpus":
+            "профиль включён: эти каталоги вне корпуса",
+        "the profile is off: only the base list applies":
+            "профиль выключен: действует только базовый список",
+        "a plain directory name such as .tmp; templates and slashes are refused":
+            "простое имя каталога, например .tmp; шаблоны и слэши отклоняются",
+        "directories that are not scanned: a scratch file written there no longer moves the corpus hash":
+            "каталоги, которые не сканируются: служебный файл в них больше не двигает сумму корпуса",
+        "Exclusions of {name}: {dirs}": "Исключения «{name}»: {dirs}",
+        "Dropped {files} files, {code} of them code":
+            "Выпадет файлов: {files}, из них кода: {code}",
         # --- шапка страницы -------------------------------------------------
         "RAGRAF — control panel": "RAGRAF — управление",
         "control panel": "панель управления",
@@ -940,6 +961,27 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Open in a new tab": "Открыть в новой вкладке",
     },
     "zh": {
+        # --- 排除项选项卡 ------------------------------------------------------
+        "Exclusions": "排除项",
+        "Directory": "目录",
+        "Directory name": "目录名称",
+        "Remove": "移除",
+        "Check impact": "检查影响",
+        "Add to exclusions": "添加到排除项",
+        "Turn the profile off": "关闭该配置",
+        "saved": "已保存",
+        "nothing is excluded by the profile": "该配置未排除任何目录",
+        "the profile is on: these directories are outside the corpus":
+            "配置已启用：这些目录不在语料库中",
+        "the profile is off: only the base list applies":
+            "配置已关闭：仅基础列表生效",
+        "a plain directory name such as .tmp; templates and slashes are refused":
+            "简单目录名，例如 .tmp；通配符和斜杠会被拒绝",
+        "directories that are not scanned: a scratch file written there no longer moves the corpus hash":
+            "不参与扫描的目录：写入其中的临时文件不再改变语料库校验和",
+        "Exclusions of {name}: {dirs}": "「{name}」的排除项：{dirs}",
+        "Dropped {files} files, {code} of them code":
+            "将排除 {files} 个文件，其中代码文件 {code} 个",
         # --- 页面顶部 --------------------------------------------------------
         "RAGRAF — control panel": "RAGRAF — 管理面板",
         "control panel": "管理面板",

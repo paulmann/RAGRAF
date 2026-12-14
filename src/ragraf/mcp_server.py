@@ -14,10 +14,12 @@
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 from typing import Any, Callable
@@ -30,6 +32,7 @@ from .config import ConfigError
 from pathlib import Path
 
 from .facade import Facade
+from .pool import FacadePool
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "ragraf"
@@ -1247,6 +1250,71 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_corpora_map",
+        "description": (
+            "Карта ВСЕХ корпусов: имя, корень, ревизия, режим, файлы, идёт ли "
+            "индексация, время последней индексации. Дёшево (реестр и `stat`): "
+            "фасады не открываются. Свежесть (`stale`) — по умолчанию не проверена, "
+            "это отдельный режим."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "context": {
+                    "type": "string",
+                    "description": "только корпуса из набора `contexts` конфигурации",
+                },
+                "check_stale": {
+                    "type": "boolean", "default": False,
+                    "description": "сверить отпечатки входа (дорого: обход деревьев)",
+                },
+                "detail": {
+                    "type": "boolean", "default": False,
+                    "description": "читать снимки статуса (файл на корпус)",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_search_corpora",
+        "description": (
+            "Поиск по НЕСКОЛЬКИМ корпусам одним вызовом: ответ по каждому "
+            "с его ревизией, слияние по рангам (RRF), бюджет времени и явный "
+            "список непрошенных корпусов. Отличается от ragraf_search тем, что "
+            "ищет не в одном корпусе и не смешивает несравнимые score."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "запрос"},
+                "corpora": {
+                    "type": "array", "items": {"type": "string"},
+                    "description": "корпуса: имена разработок из реестра или пути к конфигам",
+                },
+                "context": {
+                    "type": "string",
+                    "description": "имя набора `contexts` из конфигурации корпуса",
+                },
+                "limit_per_corpus": {"type": "integer", "default": 3},
+                "workers": {
+                    "type": "integer", "default": 8,
+                    "description": "потолок потоков: 8 (больше — медленнее, замер §2)",
+                },
+                "budget_ms": {
+                    "type": "integer", "default": 4000,
+                    "description": "бюджет времени на весь обход; непрошенные — в not_consulted",
+                },
+                "check_stale": {
+                    "type": "boolean", "default": True,
+                    "description": "проверять свежесть (только чтение; пересборка НЕ запускается)",
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_duplicates",
         "description": (
             "Группы копий файлов: байт-идентичные и «одно имя с разными номерами» "
@@ -1317,15 +1385,17 @@ TOOLS: list[dict[str, Any]] = [
         "name": "ragraf_excludes",
         "description": (
             "Управление списком исключений (уровень pro): какие каталоги не "
-            "считать в корпус (temp, tmp, cache, logs и подобные). Действие "
-            "show/impact считает эффект тем же сканером, что и индексация; "
-            "apply записывает настройку и ОТКАЗЫВАЕТ, если выпадают файлы кода."
+            "считать в корпус (temp, tmp, cache, logs, а также скрытые "
+            "вроде .tmp). Действие show/impact считает эффект тем же сканером, "
+            "что и индексация; apply заменяет набор; add/remove правят его по "
+            "одному имени; запись ОТКАЗЫВАЕТ, если выпадают файлы кода."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "action": {"type": "string",
-                           "enum": ["show", "impact", "apply", "disable"],
+                           "enum": ["show", "impact", "apply", "add", "remove",
+                                    "disable"],
                            "default": "show"},
                 "dirs": {"type": "string",
                          "description": "имена каталогов через запятую"},
@@ -2294,6 +2364,13 @@ TOOLS: list[dict[str, Any]] = [
                 "tags": {"type": "string", "description": "метки через запятую"},
                 "path": {"type": "string", "description": "файл, к которому относится факт"},
                 "task": {"type": "string", "description": "задача, в которой факт записан"},
+                "source_kind": {"type": "string",
+                                "enum": ["stated", "derived", "document", "system"],
+                                "description": "вид источника: сказано / выведено / документ / служебное; без него — legacy с предупреждением"},
+                "source_ref": {"type": "string",
+                               "description": "URL, путь или идентификатор источника (обязателен для stated/document)"},
+                "stated_at": {"type": "number", "description": "когда утверждено (unix-время)"},
+                "author": {"type": "string", "description": "кто утверждает"},
             },
             "required": ["subject", "predicate", "value"],
             "additionalProperties": False,
@@ -2333,6 +2410,13 @@ TOOLS: list[dict[str, Any]] = [
                 "reason": {"type": "string", "description": "почему значение изменилось"},
                 "confidence": {"type": "number", "description": "новая достоверность (не указана — не меняется)"},
                 "ttl_days": {"type": "integer", "description": "новый срок жизни (не указан — не меняется)"},
+                "expected_version": {
+                    "type": "integer",
+                    "description": (
+                        "версия, на которой основано решение: если факт уже изменился, "
+                        "замена не применяется (отказ version_conflict)"
+                    ),
+                },
             },
             "required": ["fact_id", "value"],
             "additionalProperties": False,
@@ -2350,6 +2434,13 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "fact_id": {"type": "string", "description": "идентификатор факта"},
                 "reason": {"type": "string", "description": "почему факт больше не верен"},
+                "expected_version": {
+                    "type": "integer",
+                    "description": (
+                        "версия, на которой основано решение: если факт уже изменился, "
+                        "забвение не применяется (отказ version_conflict)"
+                    ),
+                },
             },
             "required": ["fact_id"],
             "additionalProperties": False,
@@ -2797,6 +2888,14 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     },
     "ragraf_search_multi": {
         "title": "Поиск по нескольким запросам с группировкой копий",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
+    "ragraf_search_corpora": {
+        "title": "Поиск по нескольким корпусам (RRF, бюджет, чужая ревизия)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
+    "ragraf_corpora_map": {
+        "title": "Карта корпусов: ревизия, файлы, идёт ли индексация (дёшево)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
     "ragraf_duplicates": {
@@ -3293,6 +3392,26 @@ class McpServer:
         # после запуска, и кэш перечитывается (см. `config()`).
         self._cfg_stamp: tuple[int, int] | None = None
         self._facade: Facade | None = None
+        # Выбор корпуса НА ОДИН ВЫЗОВ (этап 1 много-корпусного режима).
+        # `corpus`/`corpora`/`context` в аргументах операции чтения не меняют
+        # сессионный выбор (инвариант 1 задания: никакого молчаливого
+        # переключения): значение живёт ровно на время обработчика и само
+        # называет источник выбора в ответе.
+        self._call_corpus: "contextvars.ContextVar[dict | None]" = (
+            contextvars.ContextVar("ragraf_call_corpus", default=None)
+        )
+        self._pool: FacadePool | None = None
+        # Вывод протокола общий на все рабочие потоки (этап 4): без замка две
+        # строки JSON могли переплестись внутри одной записи.
+        self._send_lock = threading.Lock()
+        # Сколько потоков обслуживают запросы. 4 — умолчание: больше OpenClaw
+        # не присылает одновременно, а меньше — длинный fan-out блокировал бы
+        # быстрые вызовы.
+        try:
+            self.dispatcher_workers = max(
+                1, min(8, int(os.environ.get("RAGRAF_MCP_WORKERS", "4") or 4)))
+        except ValueError:
+            self.dispatcher_workers = 4
         # Имя из параметров запуска: считается приоритетным, потому что
         # задано владельцем явно и не зависит от клиента.
         self.agent_arg = (agent or "").strip() or "unknown"
@@ -3409,7 +3528,14 @@ class McpServer:
         заведён сторож.
         """
         try:
-            self.close()
+            if self._facade is not None:
+                self._facade.close()
+                self._facade = None
+            # Фасады живут в пуле ПО ПОТОКАМ, поэтому «забыть» надо не только
+            # свой: свой отпускаем явно, а остальные потоки получат новый сами
+            # (ключ пула — путь конфига, а его сменил set_project).
+            if self._pool is not None and self.config_path:
+                self._pool.release(str(self.config_path))
         except Exception:  # noqa: BLE001 — закрытие не должно мешать ответу
             pass
         # Имя разработки для поля `corpus` берётся из реестра и относится к
@@ -3490,34 +3616,50 @@ class McpServer:
             self._cfg_stamp = _config_stamp(self.config_path)
         return self.cfg
 
-    def facade(self) -> Facade:
-        if self._facade is None:
-            # Агент передаётся в фасад, иначе вызовы не будут учтены
-            # по агентам: именно этого не хватало раньше.
-            #
-            # Метка задачи (`RAGRAF_TASK`) читается ЗДЕСЬ (P0-4). До этой правки
-            # её читал только CLI, а MCP-сервер создавал фасад без `task=`,
-            # поэтому весь журнал обращений из HARNESS шёл как «(без задачи)» —
-            # по нему нельзя было понять, на какой вопрос ушёл индекс.
-            self._facade = Facade(
-                self.config(), tool="mcp",
-                agent=self.agent, agent_kind=self.agent_kind,
-                task=self.task,
-                token_label=self.access_label,
+    @property
+    def pool(self) -> FacadePool:
+        """Пул фасадов: один на процесс, фасад — во владении создавшего потока.
+
+        Зачем не `self.facade()` на каждый корпус: открытие фасада стоит
+        6–20 мс и +3 МБ, а закрывать его сразу нельзя — поиск требует
+        прогретых соединений и кэшей. Пул держит открытые и закрывает
+        просроченные (`sweep`).
+        """
+        if self._pool is None:
+            self._pool = FacadePool(
+                tool="mcp", agent=self.agent, agent_kind=self.agent_kind,
+                task=self.task, token_label=self.access_label,
                 watch=self.watch_enabled,
             )
-        return self._facade
+        return self._pool
+
+    def facade(self) -> Facade:
+        # Корпус, названный в аргументах вызова, сильнее сессионного: он живёт
+        # ровно на время обработчика и сессию не меняет.
+        selected = self._call_corpus.get()
+        if selected is not None:
+            return selected["facade"]
+        # Фасад берётся из ПУЛА, а не из одного поля: запросы обслуживаются
+        # несколькими потоками (этап 4), а `sqlite` не разрешает пользоваться
+        # соединением из чужого потока. Пул отдаёт фасад потоку-владельцу, и
+        # один и тот же поток получает тот же объект на повторный вызов.
+        self.config()  # бросит ConfigError, если корпус не выбран
+        return self.pool.facade(str(self.config_path))
 
     def close(self) -> None:
         if self._facade is not None:
             self._facade.close()
             self._facade = None
+        if self._pool is not None:
+            self._pool.close_all()
+            self._pool = None
 
     # ---------------- транспорт ----------------
 
     def send(self, message: dict) -> None:
-        sys.stdout.write(json.dumps(message, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        with self._send_lock:
+            sys.stdout.write(json.dumps(message, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
 
     def log(self, text: str) -> None:
         """Диагностика идёт в stderr: stdout занят протоколом."""
@@ -3525,20 +3667,44 @@ class McpServer:
         sys.stderr.flush()
 
     def run(self) -> int:
+        """Цикл чтения: запросы обслуживаются ПУЛОМ потоков (этап 4).
+
+        Почему не по очереди. Протокол разрешает отвечать не в порядке
+        запросов: ответ несёт `id`. Последовательный цикл заставлял КАЖДЫЙ
+        быстрый вызов (`symbol`) ждать длинный fan-out по сотне корпусов —
+        замер задания: второй вызов ждал до 4 с. Здесь чтение stdin остаётся
+        одним, а обработка идёт в рабочих потоках, и ответ уходит по готовности
+        под замком вывода.
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
         self.log(f"запуск, версия {__version__}, проект {self.config_path}")
-        for line in sys.stdin:
-            line = line.strip()
-            if not line:
-                continue
+        executor = ThreadPoolExecutor(max_workers=self.dispatcher_workers,
+                                      thread_name_prefix="ragraf-mcp-req")
+
+        def serve(request: dict) -> None:
             try:
-                request = json.loads(line)
-            except json.JSONDecodeError as exc:
-                self.send(self._error(None, -32700, f"не удалось разобрать JSON: {exc}"))
-                continue
-            response = self.handle(request)
+                response = self.handle(request)
+            except Exception as exc:  # noqa: BLE001 — сбой одного запроса не рушит цикл
+                self.log(f"ошибка обработки: {type(exc).__name__}: {exc}")
+                return
             if response is not None:
                 self.send(response)
-        self.close()
+
+        try:
+            for line in sys.stdin:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    request = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    self.send(self._error(None, -32700, f"не удалось разобрать JSON: {exc}"))
+                    continue
+                executor.submit(serve, request)
+        finally:
+            executor.shutdown(wait=True)
+            self.close()
         return 0
 
     # ---------------- обработка ----------------
@@ -3798,6 +3964,16 @@ class McpServer:
 
     def _corpus_block(self) -> dict:
         """Компактное состояние корпуса для поля `corpus` каждого ответа."""
+        # Корпус, названный в аргументах вызова, называется В ОТВЕТЕ со своим
+        # источником: агент не должен догадываться, почему факты из другого
+        # проекта. Сессионный выбор при этом остаётся прежним.
+        selected = self._call_corpus.get()
+        if selected is not None:
+            block = dict(selected.get("block") or {})
+            block["source"] = str(selected.get("source") or "arg")
+            block["confirmed"] = True
+            block["requested"] = list(selected.get("requested") or [])
+            return block
         data: dict[str, Any] = {
             "source": self.corpus_source,
             # Подтверждён — значит назван явно (`--project`) или выбран
@@ -4156,6 +4332,99 @@ class McpServer:
         self.log(f"запрошена отмена запроса {request_id}: фоновая переиндексация не начнётся")
         return None
 
+    # ---------------- выбор корпуса на один вызов ----------------
+
+    def _corpus_config(self, name: str) -> tuple[str, str]:
+        """Имя разработки, путь к конфигу или каталогу → (путь конфига, имя)."""
+        from .catalog import Catalog
+
+        catalog = Catalog()
+        candidate = Path(name).expanduser()
+        if candidate.is_file() and candidate.suffix.lower() in (".yaml", ".yml"):
+            return str(candidate), candidate.stem
+        if candidate.is_dir():
+            category = catalog.category_for_root(str(candidate))
+            if category:
+                entry = catalog.get(category)
+                if entry is not None and entry.config and Path(entry.config).is_file():
+                    return str(entry.config), str(entry.category)
+        entry = catalog.get(name)
+        if entry is None or not entry.config:
+            known = sorted(catalog.entries().keys())[:12]
+            raise _CorpusRefusal(
+                f"корпус «{name}» не найден в реестре. Известные: {', '.join(known)}… "
+                "(полный список — инструмент ragraf_catalog)"
+            )
+        if not Path(entry.config).is_file():
+            raise _CorpusRefusal(
+                f"у корпуса «{name}» нет файла конфигурации: {entry.config}")
+        return str(entry.config), str(entry.category)
+
+    def _context_members(self, name: str) -> list[str]:
+        """Состав именованного набора `contexts` — одним способом с fan-out."""
+        from . import fanout as fanout_mod
+
+        if not self.config_path:
+            raise _CorpusRefusal(
+                "корпус процесса не выбран: набор `context` неоткуда взять; "
+                "назовите корпус аргументом `corpus`")
+        try:
+            return fanout_mod.context_members(self.config_path, name)
+        except KeyError as exc:
+            raise _CorpusRefusal(str(exc).strip("'\"")) from exc
+
+    def _corpus_selection(self, args: dict) -> tuple[dict, dict | None]:
+        """Выбор корпуса из аргументов вызова: `corpora` → `corpus` → `context`.
+
+        Без этих аргументов возвращается исходный словарь и `None`: сессионное
+        поведение не меняется вовсе. С аргументом — фасад берётся из пула, а
+        выбор живёт ровно на время обработчика: `use_project` другого агента
+        (если он когда-нибудь появится) этого выбора не видит и не меняет.
+        """
+        raw_corpus = args.get("corpus")
+        raw_list = args.get("corpora")
+        raw_context = args.get("context")
+        has_list = isinstance(raw_list, (list, tuple)) and len(raw_list) > 0
+        if not (raw_corpus or has_list or raw_context):
+            return args, None
+        cleaned = {key: value for key, value in args.items()
+                   if key not in ("corpus", "corpora", "context")}
+        if has_list and len(raw_list) == 1:
+            raw_corpus, source = str(raw_list[0]), "corpora"
+        elif has_list:
+            raise _CorpusRefusal(
+                f"в одном вызове названо корпусов: {len(raw_list)}, а операция "
+                "обслуживает ОДИН корпус. Несколько за раз — отдельная операция "
+                "search_corpora (этап 2 задания); здесь назовите один корпус "
+                "или вызывайте инструмент по разу.")
+        elif raw_corpus:
+            source = "corpus"
+        else:
+            members = self._context_members(str(raw_context))
+            if len(members) != 1:
+                raise _CorpusRefusal(
+                    f"набор «{raw_context}» содержит {len(members)} корпусов, а "
+                    "операция обслуживает ОДИН. Состав набора: "
+                    f"{', '.join(members)[:300]}")
+            raw_corpus, source = members[0], "context"
+        cfg_path, category = self._corpus_config(str(raw_corpus))
+        facade = self.pool.facade(cfg_path)
+        block: dict[str, Any] = {
+            "config": cfg_path,
+            "root": str(facade.cfg.root),
+            "category": category,
+        }
+        try:
+            block["index_rev"] = facade.current_rev()
+        except Exception:  # noqa: BLE001 — ревизия не обязана быть у пустого корпуса
+            block["index_rev"] = ""
+        return cleaned, {
+            "facade": facade,
+            "source": source,
+            "requested": [str(raw_corpus)],
+            "block": block,
+        }
+
     def _call_tool(self, req_id: Any, params: dict) -> dict:
         name = params.get("name")
         args = params.get("arguments") or {}
@@ -4211,6 +4480,26 @@ class McpServer:
         progress_id = (params.get("_meta") or {}).get(PROGRESS_FIELD)
         if progress_id is not None:
             self._notify_progress(progress_id, 0.0, f"начато: {name}")
+        # Корпус может быть назван аргументами вызова (этап 1): выбор живёт до
+        # конца обработчика и сессионный выбор не меняет.
+        try:
+            if name in CORPUS_SELF_MANAGED:
+                selection = None
+            else:
+                args, selection = self._corpus_selection(args)
+        except _CorpusRefusal as exc:
+            return self._ok(req_id, {
+                "isError": True,
+                "content": [{"type": "text", "text": str(exc)}],
+                "structuredContent": {"tool": str(name or ""), "refused": True,
+                                      "reason": "corpus_selection",
+                                      "detail": str(exc)},
+            })
+        if selection is not None:
+            self._call_corpus.set(selection)
+        # Блок корпуса считается ЗДЕСЬ, пока выбор в силе: в `finally` контекст
+        # уже снят, и ответ назвал бы сессионный корпус вместо запрошенного.
+        selected_block = self._corpus_block() if selection is not None else None
         try:
             result = handler(args)
         except ConfigError as exc:
@@ -4249,12 +4538,20 @@ class McpServer:
                                  "text": f"ошибка операции {name}: {type(exc).__name__}: {exc}"}],
                 },
             )
+        finally:
+            # Выбор корпуса снимается ВСЕГДА: иначе следующий вызов этого же
+            # потока унаследовал бы чужой корпус через контекст.
+            if selection is not None:
+                self._call_corpus.set(None)
         if progress_id is not None:
             self._notify_progress(progress_id, 1.0, f"готово: {name}")
         if isinstance(result, dict):
             # Корпус идёт в КАЖДЫЙ ответ: при источнике "auto" он не
             # подтверждён, и агент обязан это видеть, а не догадываться,
-            # о каком проекте ему ответили (B1).
+            # о каком проекте ему ответили (B1). При выборе на вызов блок
+            # ЗАМЕНЯЕТСЯ — иначе ответ назвал бы не тот корпус.
+            if selected_block is not None:
+                result["corpus"] = selected_block
             result.setdefault("corpus", self._corpus_block())
             # Единая точка: если свежесть говорит «устарел», предупреждение
             # обязано попасть в `stale_warnings`, а оттуда — в ТЕКСТ ответа.
@@ -4565,6 +4862,20 @@ class McpServer:
                 scope=a.get("scope"), regex=bool(a.get("regex")),
                 answer=bool(a.get("answer")),
             ),
+            "ragraf_corpora_map": lambda a: f().op_corpora_map(
+                context=a.get("context", "") or "",
+                check_stale=bool(a.get("check_stale", False)),
+                detail=bool(a.get("detail", False)),
+            ),
+            "ragraf_search_corpora": lambda a: f().op_search_corpora(
+                a.get("query", ""),
+                corpora=list(a.get("corpora") or []),
+                context=a.get("context", "") or "",
+                limit_per_corpus=int(a.get("limit_per_corpus") or 3),
+                workers=int(a.get("workers") or 8),
+                budget_ms=int(a.get("budget_ms") or 4000),
+                check_stale=bool(a.get("check_stale", True)),
+            ),
             "ragraf_duplicates": lambda a: f().op_duplicates(
                 scope=a.get("scope"), limit=a.get("limit", 100)
             ),
@@ -4767,6 +5078,10 @@ class McpServer:
                 tags=str(a.get("tags") or ""),
                 path=str(a.get("path") or ""),
                 task=str(a.get("task") or ""),
+                source_kind=str(a.get("source_kind") or ""),
+                source_ref=str(a.get("source_ref") or ""),
+                stated_at=float(a.get("stated_at") or 0.0),
+                author=str(a.get("author") or ""),
             ),
             "ragraf_fact_recall": lambda a: f().op_fact_recall(
                 query=str(a.get("query") or ""),
@@ -4783,10 +5098,14 @@ class McpServer:
                             else float(a.get("confidence"))),
                 ttl_days=(None if a.get("ttl_days") is None
                           else int(a.get("ttl_days"))),
+                expected_version=(None if a.get("expected_version") is None
+                                  else int(a.get("expected_version"))),
             ),
             "ragraf_fact_forget": lambda a: f().op_fact_forget(
                 fact_id=str(a.get("fact_id") or ""),
                 reason=str(a.get("reason") or ""),
+                expected_version=(None if a.get("expected_version") is None
+                                  else int(a.get("expected_version"))),
             ),
             "ragraf_fact_history": lambda a: f().op_fact_history(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5470,6 +5789,89 @@ def main(argv: list[str] | None = None) -> int:
                 server_control.unregister(registered_cfg, os.getpid())
             except Exception:  # noqa: BLE001
                 pass
+
+
+# ---------------- корпус как параметр операции чтения (этап 1) ----------------
+
+class _CorpusRefusal(Exception):
+    """Выбор корпуса невозможен; причина называется в ответе, а не глотается."""
+
+
+#: Аргументы выбора корпуса — одни на все операции чтения.
+CORPUS_ARG_KEYS = ("corpus", "corpora", "context")
+
+CORPUS_ARG_SCHEMA = {
+    "corpus": {
+        "type": "string",
+        "description": (
+            "корпус ОДНОГО вызова: имя разработки из реестра, путь к конфигу "
+            "или каталог корпуса. Сессионный выбор не меняет; источник выбора "
+            "называется в ответе полем corpus.source"
+        ),
+    },
+    "corpora": {
+        "type": "array", "items": {"type": "string"},
+        "description": (
+            "список корпусов; операция чтения обслуживает один — несколько "
+            "за раз делает отдельная операция search_corpora (этап 2)"
+        ),
+    },
+    "context": {
+        "type": "string",
+        "description": "имя набора `contexts` из конфигурации корпуса",
+    },
+}
+
+#: Операции, которые ЧИТАЮТ индекс. Только им добавляется выбор корпуса:
+#: записывающие и служебные операции (ensure, use_project, compact, secret_*,
+#: invariant_*) корпус на вызов НЕ принимают — иначе один агент мог бы менять
+#: чужой индекс, назвав его в аргументе.
+CORPUS_AWARE_TOOLS = frozenset({
+    "ragraf_search", "ragraf_search_multi", "ragraf_symbol", "ragraf_references",
+    "ragraf_callers", "ragraf_callees", "ragraf_edge_evidence", "ragraf_impact",
+    "ragraf_slice", "ragraf_code", "ragraf_repo_map", "ragraf_grep",
+    "ragraf_schema", "ragraf_table_usage", "ragraf_policy_trace",
+    "ragraf_class_usage", "ragraf_index_status", "ragraf_freshness",
+    "ragraf_entity_card", "ragraf_entity_neighbors", "ragraf_doc_relations",
+    "ragraf_themes", "ragraf_global_overview", "ragraf_doc_search",
+    "ragraf_doc_asof", "ragraf_doc_search_levels", "ragraf_doc_get",
+    "ragraf_doc_status", "ragraf_db_schema", "ragraf_db_table",
+    "ragraf_db_relations", "ragraf_db_sample", "ragraf_db_drift",
+    "ragraf_db_cross", "ragraf_contract_drift", "ragraf_communities",
+    "ragraf_duplicates", "ragraf_entrypoints", "ragraf_dead_code",
+    "ragraf_diff", "ragraf_excludes", "ragraf_route_question",
+    "ragraf_answer", "ragraf_neighbors", "ragraf_preflight",
+})
+
+
+#: Операции, которые сами управляют аргументами корпуса: общий выбор
+#: `corpus`/`corpora`/`context` для них НЕ применяется (иначе `search_corpora`
+#: с двумя корпусами получил бы отказ от той самой проверки, ради обхода
+#: которой он и существует).
+CORPUS_SELF_MANAGED = frozenset({"ragraf_search_corpora", "ragraf_corpora_map"})
+
+
+def _inject_corpus_args() -> list[str]:
+    """Добавить выбор корпуса в схемы операций чтения — одной точной.
+
+    Схема — контракт: аргумент, который сервер принимает, но не объявляет,
+    клиент не пришлёт. Правка сорока схем руками разошлась бы с набором
+    `CORPUS_AWARE_TOOLS` молча, поэтому список один, а вставка — цикл.
+    """
+    touched: list[str] = []
+    for tool in TOOLS:
+        tool_name = str(tool.get("name"))
+        if tool_name not in CORPUS_AWARE_TOOLS:
+            continue
+        schema = tool.setdefault("inputSchema", {})
+        properties = schema.setdefault("properties", {})
+        for key, value in CORPUS_ARG_SCHEMA.items():
+            properties[key] = dict(value)
+        touched.append(tool_name)
+    return touched
+
+
+INJECTED_CORPUS_ARGS = _inject_corpus_args()
 
 
 if __name__ == "__main__":

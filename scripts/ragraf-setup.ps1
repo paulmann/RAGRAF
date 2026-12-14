@@ -484,8 +484,11 @@ if ($sameVersion -and -not $Upgrade) {
     # Служебные каталоги живого дерева в установку НЕ переносятся: состояние (.ragraf),
     # песочницы (.staging, .work, .zwork), окружение (.venv) принадлежат разработке, а не
     # продукту (измерено 23.11.2026: копия с .ragraf делала каталог «чужим корпусом»).
+    # `catalog` — тоже состояние ЭТОЙ машины (реестр, лицензия, хранилище секретов)
+    # и живой замок индексации: копирование переносило чужие секреты в установку и
+    # падало `Copy-Item` на залокированном `catalog/locks/*.lock` (замер 13.12.2026).
     $skipNames = @('.git', '.ragraf', '.venv', '.work', '.zwork', '.staging', '.tools',
-                   'node_modules', '__pycache__', '.pytest_cache', '.mypy_cache')
+                   'catalog', 'node_modules', '__pycache__', '.pytest_cache', '.mypy_cache')
     foreach ($item in Get-ChildItem -LiteralPath $Source -Force) {
         if ($skipNames -contains $item.Name) { continue }
         Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force

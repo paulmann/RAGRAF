@@ -42,6 +42,12 @@ disagree, `docs/02_architecture/INSTALL.md` wins and the recipe is the bug.
    files: an error is retried through the other channel and named, and only an
    unavailable RAGRAF (no python, no permission, server down) allows a file
    fallback with the reason stated.
+9. **`-p` is a config FILE, not a project directory.** Pass `config/<name>.yaml`.
+   A corpus directory is now resolved through the registry, but do not rely on
+   guessing: read the config path from `catalog`. A directory passed where a
+   file was expected reports `Permission denied` on Windows (opening a directory
+   as a file is Errno 13), which is an argument error, not an ACL problem — do
+   not ask for wider permissions and do not replace `ensure` with `index`.
 
 ## When something refuses
 
@@ -55,4 +61,5 @@ disagree, `docs/02_architecture/INSTALL.md` wins and the recipe is the bug.
 | `stale` in an answer | index behind the code | `ensure <project dir>` (or `query ... --reindex-on-stale`) |
 | `crypto_missing` | PyNaCl missing | `pip install -e ".[secrets]"`, then restart the server |
 | `ConfigError: не установлен PyYAML …` on every corpus | the process runs on an interpreter without the dependencies | start it with `<RAGRAF>\.venv\Scripts\python.exe`, run `pip install -r requirements.txt`, or set `RAGRAF_PYTHON`; the build after 0.22.0 re-runs itself when a working interpreter is nearby (`HARNESS-INTEGRATION.md` §0) |
+| `ConfigError: … Permission denied` on a config path | `-p` received a DIRECTORY: on Windows opening a directory as a file is `Errno 13` | pass `-p config/<name>.yaml`, or the corpus directory (it now resolves via the registry); this is not an ACL problem — do not widen permissions, do not swap `ensure` for `index` |
 | `code_stale: true` in an answer | process older than disk | restart the server, or use the CLI |

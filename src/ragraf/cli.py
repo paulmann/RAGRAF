@@ -36,7 +36,7 @@ EXIT_UNAVAILABLE = 3
 EXIT_NOT_FOUND = EXIT_UNAVAILABLE
 
 OPS = [
-    "search", "search_multi", "symbol", "references", "callers", "callees",
+    "search", "search_multi", "search_corpora", "corpora_map", "symbol", "references", "callers", "callees",
     # W6: исчерпывающий перебор по тексту индекса (`путь:строка:текст`).
     "grep",
     "impact", "slice",
@@ -813,6 +813,46 @@ def _attempted_op(argv: list[str]) -> str:
     return words[0]
 
 
+def _resolve_project_arg(value: str | None) -> str | None:
+    """Путь конфига из `-p`, если вместо конфига передан КАТАЛОГ корпуса.
+
+    Зачем. На Windows открытие каталога как файла даёт `Permission denied`, и
+    `config.load(<каталог>)` сообщает «не удалось разобрать YAML … Permission
+    denied». Замер 13.12.2026 (отчёт клиента MultiTool): ошибка читается как
+    проблема прав, хотя это неверный аргумент. Порядок разрешения: реестр по
+    совпадению корня, затем `config/<имя>.yaml` рядом с деревом инструмента.
+    Не найден — отказ, который называет оба способа задать корпус.
+    """
+    if not value:
+        return value
+    path = Path(value)
+    if not path.is_dir():
+        return value
+    target = path.resolve()
+    candidates: list[Path] = []
+    try:
+        from . import catalog as catalog_mod
+
+        for entry in catalog_mod.Catalog().summary().get("entries") or []:
+            root = str(entry.get("root") or "")
+            config = str(entry.get("config") or "")
+            if root and config and Path(root).resolve() == target:
+                candidates.append(Path(config))
+    except Exception:  # noqa: BLE001 — реестр недоступен: пробуем рядом с деревом
+        pass
+    candidates.append(Path(__file__).resolve().parents[2] / "config" / f"{target.name}.yaml")
+    for candidate in candidates:
+        if candidate.is_file():
+            print(f"подсказка: «-p» указывает на каталог; использую конфиг {candidate}",
+                  file=sys.stderr)
+            return str(candidate)
+    raise ConfigError(
+        f"«-p» указывает на каталог {target}, а конфиг для него не найден; "
+        "передайте файл YAML (config/<имя>.yaml) или каталог, зарегистрированный "
+        "в реестре (`ensure <каталог>`)"
+    )
+
+
 def _config_from_argv(argv: list[str]) -> str | None:
     """Путь конфига из argv: разбор не удался, а журнал найти где-то надо."""
     for index, item in enumerate(argv):
@@ -843,6 +883,27 @@ def _note_bad_arguments(argv: list[str]) -> None:
                     detail="аргументы вызова не разобраны")
 
 
+def _corpus_cfg(name: str):
+    """Корпус по имени реестра или пути — конфигурация и подпись.
+
+    Зачем отдельная точка. CLI до 12.12.2026 знал ровно один корпус — тот,
+    что в `-p`. Имя из реестра или путь к конфигу теперь принимаются
+    флагами `--corpus`/`--corpora` (этап 1 много-корпусного режима), и
+    разрешение обязано быть одно: две копии разошлись бы молча.
+    """
+    from .catalog import Catalog
+    from .config import load as _load
+
+    candidate = Path(name).expanduser()
+    if candidate.is_file() and candidate.suffix.lower() in (".yaml", ".yml"):
+        return _load(str(candidate)), candidate.stem, str(candidate)
+    entry = Catalog().get(name)
+    if entry is None or not entry.config:
+        raise ConfigError(
+            f"корпус «{name}» не найден в реестре; список даёт `ragraf corpora`")
+    return _load(entry.config), str(entry.category), str(entry.config)
+
+
 def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
     from .facade import Facade
 
@@ -851,6 +912,28 @@ def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         print(f"неизвестная операция: {op}. Доступно: {', '.join(OPS)}", file=sys.stderr)
         _note_pin_break(cfg, op)
         return EXIT_USAGE
+    # Корпус ОДНОГО вызова: `--corpus` (накопительный) и `--corpora a,b,c`.
+    # Несколько корпусов за раз — отдельная операция (этап 2 задания), и это
+    # отказ с причиной, а не тихий выбор первого.
+    chosen: list[str] = list(getattr(args, "corpus", []) or [])
+    raw_corpora = str(getattr(args, "corpora", "") or "")
+    if raw_corpora:
+        chosen.extend([item.strip() for item in raw_corpora.split(",") if item.strip()])
+    corpus_label = ""
+    corpus_config = ""
+    if chosen and op != "search_corpora":
+        if len(chosen) > 1:
+            print(
+                f"ОТКАЗ: названо корпусов: {len(chosen)}, а операция обслуживает ОДИН. "
+                "Федеративный поиск по нескольким корпусам — отдельная операция "
+                "(этап 2); назовите один корпус или вызовите команду по разу.",
+                file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            cfg, corpus_label, corpus_config = _corpus_cfg(chosen[0])
+        except ConfigError as exc:
+            print(f"корпус: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     # ФТ-15: свободный язык запросов не принимается.
     if args.op in {"cypher", "cpgql", "gremlin", "sql"} or (args.text and _looks_like_graph_query(args.text)):
         print("ОТКАЗ: язык запросов к графу не поддерживается. Используйте фиксированные операции.",
@@ -873,6 +956,11 @@ def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         return EXIT_USAGE
     finally:
         fc.close()
+    # Источник выбора назван в ответе: без этого агент не отличит факт своего
+    # корпуса от факта запрошенного (инвариант 1 задания).
+    if corpus_label and op != "search_corpora":
+        data["corpus"] = {"source": "corpus", "category": corpus_label,
+                          "config": corpus_config}
     # W6: компактная форма `путь:строка:текст` печатается как есть: она же
     # сверяется с `rg -n` множествами, а не глазами.
     if op == "grep" and getattr(args, "lines_format", False) and not args.json:
@@ -883,6 +971,41 @@ def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         return _exit_code(op, data)
     _print(data, args.json)
     return _exit_code(op, data)
+
+
+def cmd_corpora(args: argparse.Namespace) -> int:
+    """Список корпусов с метаданными — без открытия фасадов.
+
+    Цена: чтение реестра, ни одного SQLite корпуса и ни одной модели. Именно
+    поэтому команда годится как первый шаг выбора корпуса для `--corpus`.
+    """
+    from .catalog import Catalog
+
+    catalog = Catalog()
+    rows = []
+    for name in sorted(catalog.entries().keys()):
+        entry = catalog.get(name)
+        if entry is None:
+            continue
+        rows.append({
+            "corpus": name,
+            "root": entry.root,
+            "config": entry.config,
+            "index_rev": entry.rev_id,
+            "capability": entry.capability,
+            "files": int(entry.file_count or 0),
+            "indexed_at": entry.indexed_at,
+            "state": entry.state,
+        })
+    if getattr(args, "json", False):
+        _print({"corpora": rows, "count": len(rows)}, True)
+        return EXIT_OK
+    print(f"корпусов в реестре: {len(rows)}")
+    print(f"  {'имя':<28} {'ревизия':<10} {'файлов':>7}  {'capability':<10} корень")
+    for row in rows:
+        print(f"  {row['corpus'][:28]:<28} {row['index_rev'] or '—':<10} "
+              f"{row['files']:>7}  {row['capability'] or '—':<10} {row['root']}")
+    return EXIT_OK
 
 
 def _index_not_built(exc: Exception) -> int:
@@ -995,6 +1118,29 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
                             with_text=bool(getattr(args, "with_text", False)),
                             text_width=int(getattr(args, "text_width", 160)),
                             answer=answer, mode=resolve_mode(op, args.mode))
+    if op == "corpora_map":
+        return fc.op_corpora_map(
+            context=str(getattr(args, "context", "") or ""),
+            check_stale=bool(getattr(args, "check_stale", False)),
+            detail=bool(getattr(args, "with_snapshot", False)),
+        )
+    if op == "search_corpora":
+        # Один запрос — много корпусов: имена из `--corpus`/`--corpora`, либо
+        # именованный набор `--context`. Каждый хит придёт со своим корпусом и
+        # его ревизией; непрошенные названы в `not_consulted`.
+        corpora = list(getattr(args, "corpus", []) or [])
+        raw_names = str(getattr(args, "corpora", "") or "")
+        if raw_names:
+            corpora.extend([item.strip() for item in raw_names.split(",") if item.strip()])
+        return fc.op_search_corpora(
+            args.text or "",
+            corpora=corpora,
+            context=str(getattr(args, "context", "") or ""),
+            limit_per_corpus=int(getattr(args, "limit", 3) or 3),
+            workers=int(getattr(args, "workers", 8) or 8),
+            budget_ms=int(getattr(args, "budget_ms", 4000) or 4000),
+            check_stale=not bool(getattr(args, "no_stale_check", False)),
+        )
     if op == "search_multi":
         # Несколько запросов одним вызовом: разделитель `|`, чтобы не
         # добавлять в CLI формат, зависящий от оболочки (кавычки, запятые).
@@ -1153,9 +1299,10 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_task_set(args.name or args.text or "",
                               clear=bool(getattr(args, "clear", False)))
     if op == "excludes":
-        # Профиль «шумных» каталогов: show/impact/apply/disable. Действие
-        # передаётся --action, список имён — --target, осознанное решение —
-        # --force.
+        # Профиль «шумных» каталогов: show/impact/apply/add/remove/disable.
+        # Действие передаётся --action, список имён — --target, осознанное
+        # решение — --force. `add .tmp` — повседневный путь агента: исключить
+        # служебный каталог, чтобы он не ломал свежесть индекса.
         return fc.op_excludes(
             action=getattr(args, "action", "show") or "show",
             dirs=getattr(args, "target", "") or "",
@@ -1447,6 +1594,10 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             tags=getattr(args, "tags", "") or "",
             path=getattr(args, "path", None) or "",
             task=getattr(args, "task", "") or "",
+            source_kind=getattr(args, "fact_source_kind", "") or "",
+            source_ref=getattr(args, "fact_source_ref", "") or "",
+            stated_at=float(getattr(args, "fact_stated_at", None) or 0.0),
+            author=getattr(args, "fact_author", "") or "",
         )
     if op == "fact_recall":
         return fc.op_fact_recall(
@@ -1465,11 +1616,13 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             # None — параметр не указан: достоверность и срок жизни НЕ меняются.
             confidence=None if confidence is None else float(confidence),
             ttl_days=getattr(args, "ttl_days", None),
+            expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
         )
     if op == "fact_forget":
         return fc.op_fact_forget(
             fact_id=getattr(args, "fact_id", "") or "",
             reason=getattr(args, "reason", "") or "",
+            expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
         )
     if op == "fact_history":
         return fc.op_fact_history(fact_id=getattr(args, "fact_id", "") or "")
@@ -2390,6 +2543,21 @@ def cmd_ensure(args: argparse.Namespace) -> int:
     """
     from . import ensure as ensure_mod
 
+    if getattr(args, "all", False):
+        # `ensure --all [--stale-only]` (этап 4 задания 11.12.2026): обойти
+        # ВСЕ корпуса реестра. `--stale-only` берёт только те, чью свежесть не
+        # удалось доказать дешёвой сверкой отпечатка; счётчик прогонов держит
+        # очередь индексации (не больше двух на машину).
+        results = ensure_mod.ensure_all(stale_only=bool(getattr(args, "stale_only", False)))
+        if args.json:
+            _print({"all": results}, True)
+            return EXIT_OK
+        print(f"корпусов в реестре: {len(results)}")
+        for item in results:
+            mark = "обновлён" if item.get("indexed") else "пропущен"
+            print(f"  {item['corpus'][:32]:<32} {mark:<9} {item['status']:<10} {item.get('reason','')[:70]}")
+        return EXIT_OK
+
     outcome = ensure_mod.ensure(
         Path(args.root),
         create=not args.no_create,
@@ -3055,6 +3223,25 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--phase", default="", help="метка фазы замера (W7)")
     pq.add_argument("--query-id", dest="query_id", default="",
                     help="метка вопроса замера (W7)")
+    # Корпус ОДНОГО вызова (этап 1 много-корпусного режима): имя из реестра или
+    # путь к конфигу. Сессионный корпус (`-p`) при этом не меняется.
+    pq.add_argument("--corpus", action="append", default=[],
+                    help="корпус вызова: имя разработки из реестра или путь к конфигу "
+                         "(можно повторить — но операция обслуживает один)")
+    pq.add_argument("--corpora", default="",
+                    help="то же списком через запятую; для `search_corpora` — полный список")
+    pq.add_argument("--context", default="",
+                    help="search_corpora: имя набора `contexts` из конфигурации корпуса")
+    pq.add_argument("--workers", type=int, default=8,
+                    help="search_corpora: потолок потоков (не больше 8)")
+    pq.add_argument("--budget-ms", dest="budget_ms", type=int, default=4000,
+                    help="search_corpora: бюджет времени на весь обход")
+    pq.add_argument("--no-stale-check", dest="no_stale_check", action="store_true",
+                    help="search_corpora: не проверять свежесть (только поиск)")
+    pq.add_argument("--check-stale", dest="check_stale", action="store_true",
+                    help="corpora_map: сверить отпечатки входа (дорого, обход деревьев)")
+    pq.add_argument("--with-snapshot", dest="with_snapshot", action="store_true",
+                    help="corpora_map: прочитать снимки статуса (файл на корпус)")
     # W6: исчерпывающий перебор. Регулярное выражение по индексу, ВСЕ
     # совпадения с адресами `путь:строка:текст` — то, чего не давал `search`
     # (топ выдачи) и ради чего писался внешний `survey.py` (42 адреса вне индекса).
@@ -3093,6 +3280,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="уровень иерархии сообществ (0 — нижний)")
     pq.add_argument("--max-passages", dest="max_passages", type=int, default=0,
                     help="сколько пассажей видит модель в answer (0 — 8)")
+    # Провенанс факта (fact_store): вид источника, ссылка, время, автор.
+    pq.add_argument("--fact-source-kind", dest="fact_source_kind", default="",
+                    choices=["stated", "derived", "document", "system", ""],
+                    help="вид источника факта (без него — legacy с предупреждением)")
+    pq.add_argument("--fact-source-ref", dest="fact_source_ref", default="",
+                    help="URL, путь или идентификатор источника")
+    pq.add_argument("--fact-stated-at", dest="fact_stated_at", type=float, default=0.0,
+                    help="когда утверждено (unix-время)")
+    pq.add_argument("--fact-author", dest="fact_author", default="",
+                    help="кто утверждает")
     pq.add_argument("--min-size", dest="min_size", type=int, default=0,
                     help="минимум файлов в сообществе (0 — 1)")
     pq.add_argument("--action", default=None,
@@ -3155,6 +3352,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="fact_recall: показать истёкшие")
     pq.add_argument("--reason", default="",
                     help="fact_replace/fact_forget: причина действия")
+    pq.add_argument("--expected-version", dest="expected_version", type=int, default=0,
+                    help="факты: версия, на которой основано решение; изменилась — отказ")
     # Каталог навыков. Отдельные `--chars` и `--offset`, а не общий `--limit`:
     # у `--limit` умолчание 50 (его ждут операции чтения), и страница навыка по
     # умолчанию в 50 символов — тихая обрезка вместо явного выбора.
@@ -3533,6 +3732,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="только проверить состояние, не индексировать")
     pens.add_argument("--force", action="store_true",
                       help="проверить свежесть минуя кэш")
+    pens.add_argument("--all", action="store_true",
+                    help="обойти все корпуса реестра (с --stale-only — только отставшие)")
+    pens.add_argument("--stale-only", dest="stale_only", action="store_true",
+                    help="с --all: пересобирать только те, чью свежесть не доказать дёшево")
     pens.add_argument("--json", action="store_true", help="машиночитаемый вывод")
     pens.add_argument("--no-vectors", action="store_true",
                       help="индексировать без векторного слоя (нет загрузки модели)")
@@ -3540,6 +3743,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     pcat = sub.add_parser("catalog", help="реестр разработок: что индексировано и с какими суммами")
     pcat.set_defaults(func=cmd_catalog, needs_config=False)
+
+    # Список корпусов с метаданными — первый шаг выбора для `--corpus`
+    # (этап 1). Фасады не открываются: только реестр.
+    pcorp = sub.add_parser("corpora", help="корпусов в реестре: ревизия, файлы, корень")
+    pcorp.set_defaults(func=cmd_corpora, needs_config=False)
 
     # Замки: состояние и уборка брошенных. Существует потому, что брошенный
     # замок — невидимый в работе сбой: корпус просто отвечает «уже идёт»,
@@ -3861,7 +4069,7 @@ def main(argv: list[str] | None = None) -> int:
         return _run_without_config(args, func)
 
     try:
-        cfg = load_config(args.project)
+        cfg = load_config(_resolve_project_arg(args.project))
     except ConfigError as exc:
         print(f"ошибка конфигурации: {exc}", file=sys.stderr)
         if args.project is None:

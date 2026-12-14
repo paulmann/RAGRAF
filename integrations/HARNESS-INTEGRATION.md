@@ -215,6 +215,11 @@ Server options: `--project/-p <corpus config>` (or `RAGRAF_PROJECT` / `RAGRAF_CO
 `--agent` (statistics), `--agent-kind autoclaw|external|internal`, `--access-label`,
 `--debug`. Diagnostics go to stderr and never corrupt the protocol stream.
 
+`--project/-p` takes the YAML config FILE. A corpus directory is resolved through
+the registry; a directory passed where a file was expected surfaces as
+`Permission denied` — Windows reports Errno 13 when a directory is opened as a
+file, so this is an argument error, not an ACL problem.
+
 ## 6. Prove it works, then report
 
 ```powershell
@@ -231,6 +236,11 @@ First line of every answer is the envelope:
 
 Report back: version, corpus revision, the three commands, whether each returned
 `found=True`, and every `path:line` you cite. A claim without `path:line` is a guess.
+
+`found=False` on a symbol you can see in the file is a PARSE gap, not a healthy
+corpus: the usual cause is a foreign interpreter (no `tree-sitter-language-pack`)
+— rerun with `<repo>\.venv\Scripts\python.exe` and `ensure` again, and say what
+you observed rather than "the index does not parse this language".
 
 ## 7. Daily use: CLI first, MCP second
 

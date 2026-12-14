@@ -158,55 +158,34 @@ class Embedder:
         if self._model is not None:
             return self._model
         key = self._model_key()
-        # Готовую модель отдаём ДО проверки кэша на диске: она уже проверена
-        # этим процессом (загрузка и размерность), а чтение не должно зависеть
-        # от того, что успел увидеть `cached()`.
-        with _MODELS_LOCK:
-            shared = _MODELS.get(key)
-        if shared is not None:
-            self._model = shared
-            return shared
-
-        # Загрузка — один раз на ключ: кто первый, тот строит, остальные ждут
-        # события. Ожидание ограничено: чужой сбой не должен вешать корпус.
-        with _MODELS_LOCK:
-            pending = _LOADING.get(key)
-            owner = pending is None
-            if owner:
-                pending = threading.Event()
-                _LOADING[key] = pending
-        if not owner:
-            pending.wait(timeout=_LOADING_WAIT_SEC)
+        # Цикл вместо двух вложенных веток: после пробуждения состояние могло
+        # измениться (модель появилась, владелец упал, идёт другой владелец),
+        # и решение принимается заново по факту, а не по догадке.
+        while True:
             with _MODELS_LOCK:
                 shared = _MODELS.get(key)
-            if shared is not None:
-                self._model = shared
-                return shared
-            # Загрузка не удалась или вышла за предел — пробуем сами, но уже
-            # как владелец, чтобы не ждать того, чего не будет.
-            with _MODELS_LOCK:
+                if shared is not None:
+                    self._model = shared
+                    return shared
                 pending = _LOADING.get(key)
                 owner = pending is None
                 if owner:
                     pending = threading.Event()
                     _LOADING[key] = pending
-            if not owner:
-                pending.wait(timeout=_LOADING_WAIT_SEC)
-                with _MODELS_LOCK:
-                    shared = _MODELS.get(key)
-                if shared is not None:
-                    self._model = shared
-                    return shared
-        try:
-            return self._build_and_publish(key, pending)
-        finally:
-            # Событие снимается ВСЕГДА: отказ не должен оставлять ожидающих
-            # в вечном ожидании, а кэш — впечатление занятого места.
-            with _MODELS_LOCK:
-                _LOADING.pop(key, None)
-            pending.set()
+            if owner:
+                try:
+                    return self._build_and_publish(key)
+                finally:
+                    # Событие снимается ВСЕГДА и только СВОИМ владельцем:
+                    # отказ не должен оставлять ожидающих в вечном ожидании,
+                    # а чужая отметка не должна сниматься чужой рукой.
+                    with _MODELS_LOCK:
+                        if _LOADING.get(key) is pending:
+                            _LOADING.pop(key, None)
+                    pending.set()
+            pending.wait(timeout=_LOADING_WAIT_SEC)
 
-    def _build_and_publish(self, key: tuple[str, str], pending: threading.Event):
+    def _build_and_publish(self, key: tuple[str, str]):
         """Создать модель, проверить размерность и опубликовать в общем кэше."""
         self._model = None
         if not self.allow_download and not self.cached():

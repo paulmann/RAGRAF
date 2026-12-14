@@ -47,14 +47,14 @@ def _paths(result: dict) -> list[tuple[str, int]]:
     return out
 
 
-def _run(cfg_path: str, questions: list[dict], top: int) -> dict:
+def _run(cfg_path: str, questions: list[dict], top: int, mode: str = "auto") -> dict:
     cfg = load_config(cfg_path)
     facade = Facade(cfg, watch=False)
     started = time.time()
     rows: list[dict] = []
     for q in questions:
         t0 = time.perf_counter()
-        res = facade.op_search(q["query"], limit=top)
+        res = facade.op_search(q["query"], limit=top, mode=mode)
         ms = int((time.perf_counter() - t0) * 1000)
         hits = _paths(res)
         best = 0
@@ -95,9 +95,11 @@ def main() -> int:
     ap.add_argument("--out", default="")
     ap.add_argument("--label", default="")
     ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--mode", default="auto", choices=["auto", "code", "docs", "themes"],
+                    help="режим поиска: базовая таблица меряет auto и code")
     args = ap.parse_args()
     payload = json.loads(Path(args.questions).read_text(encoding="utf-8"))
-    data = _run(args.project, payload.get("questions") or [], args.top)
+    data = _run(args.project, payload.get("questions") or [], args.top, args.mode)
     data["label"] = args.label
     data["corpus_note"] = payload.get("corpus", "")
     text = json.dumps(data, ensure_ascii=False, indent=2)

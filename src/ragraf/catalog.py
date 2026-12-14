@@ -211,6 +211,13 @@ class Catalog:
         # Реестр — файл состояния: путь выбирает `paths` (см. этап 7).
         self.path = Path(path) if path else paths.state_file("catalog.json")
         self.lock_path = self.path.with_suffix(".lock")
+        #: Замки МАШИНЫ (а не корпуса): `catalog/locks/`.
+        #:
+        #: Зачем отдельное место. Ограничение одновременных JVM и очередь
+        #: индексации — свойства машины: сто корпусов в своих каталогах иначе
+        #: подняли бы сто JVM и не знали бы друг о друге (этап 4 задания 11.12.2026,
+        #: §4). Замок корпуса при этом остаётся свой — он про «кто пишет этот
+        #: индекс», а не про «сколько работы идёт на этой машине».
         self._data: dict[str, Any] | None = None
         # Какие записи ЭТОТ экземпляр менял: только они идут в файл поверх
         # свежего содержимого (см. `_save_unlocked`).
@@ -393,6 +400,16 @@ class Catalog:
         self._holds_lock = False
 
     # ---------------- замок по корпусу ----------------
+    def machine_lock_path(self, name: str) -> Path:
+        """Замок МАШИНЫ с заданным именем (JVM-слот, слот очереди индексации).
+
+        Один каталог на все корпуса: `catalog/locks/`. Имя санитаризуется так же,
+        как у замка корпуса — по одному правилу, иначе два разных замка могли бы
+        оказаться одним файлом.
+        """
+        safe = re.sub(r"[^0-9A-Za-z._-]+", "_", str(name or "machine"))[:80]
+        return self.lock_path.parent / "locks" / f"{safe or 'machine'}.lock"
+
     def corpus_lock_path(self, category: str) -> Path:
         """Файл замка индексации КОНКРЕТНОГО корпуса.
 
@@ -540,15 +557,22 @@ class Catalog:
             info = _read_lock(path)
             verdict, why = lock_verdict(info, path)
             heartbeat = float(info.get("ts") or 0.0)
+            # Замки МАШИНЫ (JVM-слот, слот очереди индексации) — не корпуса:
+            # имя файла `index-slot-<N>` не разработка, и показывать его как
+            # «корпус с неизвестным состоянием» значило бы пугать читателя
+            # числом несуществующих корпусов.
+            machine = path.stem == "jvm-limit" or path.stem.startswith("index-slot-")
             items.append({
                 "path": str(path),
                 "file": path.name,
-                "kind": "registry" if path.parent == base else "corpus",
-                "category": str(info.get("category") or path.stem),
+                "kind": ("machine" if machine else
+                         ("registry" if path.parent == base else "corpus")),
+                "category": ("—" if machine else
+                             str(info.get("category") or path.stem)),
                 "pid": int(info.get("pid") or 0),
                 "alive": _pid_alive(int(info.get("pid") or 0)),
                 "idle_seconds": round(time.time() - heartbeat, 1) if heartbeat else None,
-                "verdict": verdict,
+                "verdict": ("machine-free" if machine and verdict != "alive" else verdict),
                 "reason": why,
             })
         return items
