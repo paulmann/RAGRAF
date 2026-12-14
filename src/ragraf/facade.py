@@ -12301,3 +12301,58 @@ class Facade:
         env.extra["counts"] = result["counts"]
         self.attach_stale(env, [str(identity.get("path") or "")])
         return env.to_dict()
+
+    def op_recheck(self, paths: str = "", claims: str = "") -> dict:
+        """Recheck перед записью: живой ФАЙЛ против активной ревизии индекса.
+
+        Зачем. Проверка записи против запроса подтверждает запись, но если сам
+        запрос построен на устаревшем снимке, она подтверждает устаревшее — и
+        выглядит двойной проверкой. Здесь перед действием читается файл с диска
+        (sha256 байтов, без кэша) и сравнивается с `file.sha256` активной
+        ревизии; заявки `путь:строка|иголка` проверяются по живому тексту.
+
+        `paths` — пути через запятую или с новой строки. `claims` — заявки по
+        строке: `путь:строка` или `путь:строка|иголка` (иголка сравнивается
+        без учёта регистра). Вердикты пути: fresh | stale | missing |
+        not_indexed | unreadable. Заявки: ok | stale_source | line_missing |
+        needle_absent | missing | not_indexed | unreadable | bad_claim.
+        `verified=true` только если все пути fresh и все заявки ok; при stale
+        заявка НЕ подтверждается даже при совпавшей игле. Операция ничего не
+        пишет и не переиндексирует: совет — ensure или reindex, затем
+        перечитать источник. Возможность издания enterprise (`recheck-source`).
+        """
+        env = self.make_env("recheck")
+        module, refusal = self._feature_module("recheck", "recheck", "recheck-source")
+        if refusal is not None:
+            return refusal
+        rev = self.current_rev()
+        if not rev:
+            return self._no_index(env)
+        path_list = module.parse_paths(paths)
+        claim_list = module.parse_claims(claims)
+        if not path_list and not claim_list:
+            env.found = False
+            env.error = ("пусто: нужны paths (через запятую или строки) или claims "
+                         "(путь:строка или путь:строка|иголка)")
+            return env.to_dict()
+        indexed = {str(row["path"]): str(row["sha256"] or "")
+                   for row in self.graph.execute(
+                       "SELECT path, sha256 FROM file WHERE rev_id = ?", (rev,))}
+        try:
+            data = module.check(Path(self.cfg.root), indexed, path_list, claim_list)
+        except Exception as exc:  # noqa: BLE001 — причина названа, не трассировка
+            env.found = False
+            env.error = f"recheck не выполнен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        data["rev"] = rev
+        env.result = data
+        env.found = True
+        env.extra["verified"] = bool(data.get("verified"))
+        if not data.get("verified"):
+            stale = list(data.get("not_fresh") or [])
+            bad_claims = [row["raw"] for row in data.get("claims") or []
+                          if row.get("verdict") != "ok"]
+            env.limits.append(
+                "не подтверждено: " + ", ".join((stale + bad_claims)[:10]) +
+                "; сначала ensure или reindex, затем перечитайте источник и постройте запрос заново")
+        return env.to_dict()

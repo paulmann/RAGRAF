@@ -360,6 +360,16 @@
       "note": "Бандл без подписи помечается signed=false и проверенным не называется; ключ вне поставки."
     },
     {
+      "name": "recheck-source",
+      "title": "recheck перед записью: живой файл против активной ревизии (fresh/stale/missing/not_indexed), заявки путь:строка|иголка по живому тексту",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 8,
+      "operations": [
+        "recheck"
+      ]
+    },
+    {
       "name": "query-router",
       "title": "маршрут вопроса: режим local/global/hybrid/naive, ключи двух уровней и план операций с причинами",
       "edition": "enterprise",

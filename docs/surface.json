@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 107,
-    "tools": 114,
+    "ops": 108,
+    "tools": 115,
     "cli": 28,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 30,
+    "caps": 31,
     "caps_pro": 19,
-    "caps_enterprise": 30
+    "caps_enterprise": 31
   },
   "ops": [
     {
@@ -2031,6 +2031,23 @@
       "returns_from": "variable"
     },
     {
+      "name": "recheck",
+      "params": [
+        {
+          "name": "paths",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "claims",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
       "name": "references",
       "params": [
         {
@@ -2949,6 +2966,7 @@
     "ragraf_quality_prune",
     "ragraf_quality_suite",
     "ragraf_quality_trace",
+    "ragraf_recheck",
     "ragraf_references",
     "ragraf_repo_map",
     "ragraf_route",
@@ -3315,6 +3333,14 @@
       ]
     },
     {
+      "name": "recheck-source",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "recheck"
+      ]
+    },
+    {
       "name": "query-router",
       "edition": "enterprise",
       "status": "shipped",
@@ -3363,13 +3389,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "2002e502d929a0c88a1b784ab9bbe66222e68e027d4e26c4484862317cc5cdd6",
+  "digest": "2f57a2d7e1f6ce0ca0df12bb925bce8dd5c89e45424795c34d49eff9c9fe550c",
   "revision": {
-    "rev_id": "rev-1939",
-    "files": 1149,
-    "nodes": 8845,
-    "edges": 132786,
-    "sealed_at": "2026-12-13T23:14:14+03:00",
+    "rev_id": "rev-1952",
+    "files": 1151,
+    "nodes": 8870,
+    "edges": 133269,
+    "sealed_at": "2026-12-14T15:18:48+03:00",
     "source": "graph",
     "notes": []
   }

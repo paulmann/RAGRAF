@@ -106,6 +106,9 @@ OPS = [
     # Маршрут вопроса (идея query-modes-router): режим, ключи и план операций.
     # Возможность `query-router` — enterprise.
     "route_question",
+    # Recheck перед записью (идея recheck-against-source): живой файл против
+    # активной ревизии. Возможность `recheck-source` — enterprise.
+    "recheck",
     # Трасса подтверждённого сбоя (X7): запись, список и повтор с вердиктом.
     # Возможность `quality-loop` (Pro): журнал сбоев — часть контура.
     "quality_trace",
@@ -507,6 +510,12 @@ def _print_human(data: dict) -> None:
             print("ключи (понятия): " + ", ".join(high))
         for reason in (res or {}).get("reasons") or []:
             print(f"  причина: {reason}")
+    elif op == "recheck":
+        print(f"подтверждено: {bool((res or {}).get('verified'))}")
+        for item in (res or {}).get("paths") or []:
+            print(f"  {item.get('verdict'):<12} {item.get('path')}  {item.get('reason') or ''}")
+        for row in (res or {}).get("claims") or []:
+            print(f"  {row.get('verdict'):<14} {row.get('raw')}  {row.get('reason') or ''}")
     elif op == "answer":
         body = str((res or {}).get("answer") or (res or {}).get("text") or "")
         print(body)
@@ -1478,6 +1487,11 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_quality_diff(
             from_run=int(getattr(args, "from_run", 0) or 0),
             to_run=int(getattr(args, "to_run", 0) or 0),
+        )
+    if op == "recheck":
+        return fc.op_recheck(
+            paths=str(getattr(args, "recheck_paths", "") or "") or (args.text or ""),
+            claims=str(getattr(args, "claims", "") or ""),
         )
     if op == "route_question":
         return fc.op_route_question(args.text or "")
@@ -3290,6 +3304,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="когда утверждено (unix-время)")
     pq.add_argument("--fact-author", dest="fact_author", default="",
                     help="кто утверждает")
+    # Recheck: пути и заявки (по строке на элемент). Имена с префиксом
+    # recheck-: `--paths` уже занят invariant_mutation.
+    pq.add_argument("--recheck-paths", dest="recheck_paths", default="",
+                    help="recheck: пути через запятую или с новой строки")
+    pq.add_argument("--claims", dest="claims", default="",
+                    help="recheck: заявки путь:строка или путь:строка|иголка (по строке)")
     pq.add_argument("--min-size", dest="min_size", type=int, default=0,
                     help="минимум файлов в сообществе (0 — 1)")
     pq.add_argument("--action", default=None,

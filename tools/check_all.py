@@ -88,6 +88,8 @@ CORE = [
     # Провенанс факта (fact-provenance): вид источника, отказ без ссылки,
     # аддитивная миграция. Набор герметичен (sqlite в памяти).
     "test_fact_provenance.py",
+    # Recheck перед записью (recheck-against-source): живой файл против ревизии.
+    "test_recheck.py",
     # Запись с предусловием версии (toctou): compare-and-swap на replace и
     # forget, отказ гонки за ключ от индекса. Набор герметичен.
     "test_fact_cas.py",
@@ -554,6 +556,31 @@ def failure_excerpt(out: str, marks: int = 40, tail: int = 40) -> str:
     return body
 
 
+def _kill_suite_tree(proc: subprocess.Popen) -> dict:
+    """Убить дерево зависшего набора; вернуть отчёт (кто убит, кто выжил).
+
+    Через `ragraf.proc_lifecycle.kill_tree`: он снимает потомков ДО убийства
+    родителя и проверяет результат (`taskkill` там только запасной путь).
+    Импорт ленивый: обычный путь раннера не платит за загрузку `ragraf`.
+    """
+    try:
+        src = str(ROOT / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from ragraf import proc_lifecycle
+
+        return proc_lifecycle.kill_tree(int(proc.pid or 0))
+    except Exception as exc:  # noqa: BLE001 — убийство не должно ронять раннер
+        report = {"killed": 0, "survivors": [],
+                  "error": f"{type(exc).__name__}: {exc}"}
+        try:
+            proc.kill()
+            report["killed"] = 1
+        except Exception:  # noqa: BLE001
+            pass
+        return report
+
+
 def run_one(name: str, timeout: int) -> dict:
     started = time.perf_counter()
     # Предел для МЕДЛЕННОГО набора: он запускает четыре десятка процессов CLI,
@@ -569,16 +596,49 @@ def run_one(name: str, timeout: int) -> dict:
     env = dict(os.environ, RAGRAF_CATALOG_DIR=str(state_dir),
                TEMP=temp, TMP=temp, TMPDIR=temp)
     try:
-        proc = subprocess.run([PYTHON, str(ROOT / "tests" / name)], cwd=str(ROOT),
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, env=env)
-        out = (proc.stdout or "") + (proc.stderr or "")
-        code = proc.returncode
-        timed_out = False
-    except subprocess.TimeoutExpired as exc:
-        out = str(exc.stdout or "") + str(exc.stderr or "")
+        # Свой запуск вместо `subprocess.run(timeout=…)`: на Windows при таймауте
+        # `subprocess.run` убивает ТОЛЬКО непосредственного ребёнка и навсегда
+        # остаётся в `communicate()`, если набор успел породить потомка, который
+        # унаследовал stdout/stderr. Замер 14.12.2026: синтетический ребёнок с
+        # внуком — `subprocess.run(timeout=3)` не вернулся за 14 с; `cpg.py:119-123`
+        # описывает тот же механизм для JVM. Здесь по таймауту убивается ВСЁ
+        # дерево, поэтому раннер не может зависнуть молча.
+        proc = subprocess.Popen(
+            [PYTHON, str(ROOT / "tests" / name)], cwd=str(ROOT),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf-8", errors="replace", env=env)
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+            out = (stdout or "") + (stderr or "")
+            code = proc.returncode
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            report = _kill_suite_tree(proc)
+            try:
+                stdout, stderr = proc.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                # Потомки всё ещё держат трубу (или их не удалось убить) —
+                # не ждём вечно: закрываем трубы и идём дальше с вердиктом.
+                stdout, stderr = "", ""
+                for pipe in (proc.stdout, proc.stderr):
+                    try:
+                        if pipe is not None:
+                            pipe.close()
+                    except OSError:
+                        pass
+            out = (stdout or "") + (stderr or "")
+            survivors = report.get("survivors") or []
+            out += (f"\n[раннер] предел {timeout} с: дерево процесса убито "
+                    f"(убито {report.get('killed', 0)}, выжили "
+                    f"{', '.join(str(p) for p in survivors) or 'нет'}"
+                    + (f", причина: {report['error']}" if report.get("error") else "")
+                    + ")")
+            code = -1
+            timed_out = True
+    except OSError as exc:
+        out = f"[раннер] не удалось запустить набор: {type(exc).__name__}: {exc}"
         code = -1
-        timed_out = True
+        timed_out = False
     seconds = time.perf_counter() - started
     # Пауза перед снимком: дочерний сервер набора может дописать состояние
     # через секунду после выхода процесса, и без паузы запись приписывалась
@@ -613,9 +673,12 @@ def run_one(name: str, timeout: int) -> dict:
         # Её печатают наборы ранних этапов (bench-harness, communities,
         # ci_health_sha). Раньше такая строка считалась «набор молчит»: тест
         # ПРОШЁЛ, а в сводке стояло «0 пройдено, 0 провалено». Форм две, обе
-        # названы в контракте раннера.
+        # названы в контракте раннера. Слово после «успешно» бывает и
+        # «провалено» (так печатает test_project_arg: «ИТОГО: проверок 11,
+        # успешно 11, провалено 0») — до 14.12.2026 такой набор считался
+        # молчащим при 11/11 пройденных.
         alt = re.search(r"проверок[:\s]+(\d+)[^\n]*?успешно[:\s]+(\d+)"
-                        r"[^\n]*?провалов[:\s]+(\d+)", out)
+                        r"[^\n]*?провал(?:ов|ено)[:\s]+(\d+)", out)
         if alt:
             total = int(alt.group(1))
             good = int(alt.group(2))

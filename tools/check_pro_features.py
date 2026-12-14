@@ -83,6 +83,11 @@ FEATURES: dict[str, dict[str, str]] = {
         "module": "src/ragraf/routing.py",
         "test": "tests/test_routing.py",
     },
+    "recheck-source": {
+        "edition": "enterprise",
+        "module": "src/ragraf/recheck.py",
+        "test": "tests/test_recheck.py",
+    },
     # Обмен навыками (0.16.0). Модуль бандла закрыт: без него импорт не работает,
     # а объявление возможности без кода выглядело бы работающим.
     "skill-exchange": {

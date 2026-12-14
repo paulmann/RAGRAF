@@ -562,6 +562,16 @@ pattern = "tests/test_routing.py"
 state = "active"
 why = "проверка закрытого модуля: импортирует ragraf.routing, которого в Community нет"
 
+[[exclude]]
+pattern = "src/ragraf/recheck.py"
+state = "active"
+why = "закрытый модуль Enterprise: recheck перед записью (возможность recheck-source). Операция op_recheck в facade.py на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module"
+
+[[exclude]]
+pattern = "tests/test_recheck.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.recheck, которого в Community нет"
+
 # ---------------------------------------------------------------------------
 # Слой ответа (answer-generation, 11.12.2026).
 #

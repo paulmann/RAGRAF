@@ -863,6 +863,28 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_recheck",
+        "description": (
+            "RECHECK ПЕРЕД ЗАПИСЬЮ: сверяет ЖИВОЙ файл на диске (sha256 байтов, без кэша) "
+            "с file.sha256 активной ревизии индекса; заявки `путь:строка|иголка` проверяет "
+            "по живому тексту. Вердикты пути: fresh | stale | missing | not_indexed | "
+            "unreadable; заявки: ok | stale_source | line_missing | needle_absent | ... . "
+            "verified=true только когда все пути fresh и все заявки ok; при stale заявка "
+            "НЕ подтверждается даже при совпавшей игле. Ничего не пишет и не "
+            "переиндексирует: совет — ensure/reindex, затем перечитать источник. "
+            "Возможность enterprise (recheck-source)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {"type": "string", "description": "пути через запятую или строки"},
+                "claims": {"type": "string",
+                           "description": "заявки путь:строка или путь:строка|иголка, по строке"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_route_question",
         "description": (
             "МАРШРУТ ВОПРОСА: режим поиска, два уровня ключей и план операций, без "
@@ -2824,6 +2846,10 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "title": "Расхождения между двумя прогонами качества",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
+    "ragraf_recheck": {
+        "title": "Recheck перед записью: живой файл против ревизии индекса",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
     "ragraf_route_question": {
         "title": "Маршрут вопроса: режим, ключи и план операций (с причинами)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -4775,6 +4801,10 @@ class McpServer:
             # Прореживание журнала прогонов (ПРОМТ-И10). Инструмент помечен
             # destructiveHint: удаление записей необратимо, и клиент обязан
             # спросить человека хотя бы за счёт этой пометки.
+            "ragraf_recheck": lambda a: f().op_recheck(
+                paths=str(a.get("paths") or ""),
+                claims=str(a.get("claims") or ""),
+            ),
             "ragraf_route_question": lambda a: f().op_route_question(
                 str(a.get("question") or ""),
             ),
@@ -5840,7 +5870,7 @@ CORPUS_AWARE_TOOLS = frozenset({
     "ragraf_db_cross", "ragraf_contract_drift", "ragraf_communities",
     "ragraf_duplicates", "ragraf_entrypoints", "ragraf_dead_code",
     "ragraf_diff", "ragraf_excludes", "ragraf_route_question",
-    "ragraf_answer", "ragraf_neighbors", "ragraf_preflight",
+    "ragraf_recheck", "ragraf_answer", "ragraf_neighbors", "ragraf_preflight",
 })
 
 

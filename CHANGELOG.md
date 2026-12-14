@@ -2829,6 +2829,14 @@ changes below belong to stage 11, not to 0.5.6-original.
 
 ## [Unreleased]
 
+- **Recheck перед записью: живой файл против активной ревизии.** Операция
+  `recheck` (инструмент `ragraf_recheck`, возможность `recheck-source`, enterprise,
+  8/10): sha256 файла на диске (без кэша) сравнивается с `file.sha256` активной
+  ревизии; заявки `путь:строка|иголка` проверяются по живому тексту. На stale
+  заявка не подтверждается даже при совпавшей игле (`stale_source`); `verified`
+  истинно только когда все пути fresh и все заявки ok; путь через `..` за корень не
+  читается. Проверка — 20 свойств.
+
 ### Added — pinning the operation signature (stage X6, 2026-11-09)
 - **Capability `contract-pin`** (enterprise): the canonical hash of the operation
   description (name, parameters with defaults, response keys) is taken from
