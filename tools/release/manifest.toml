@@ -36,6 +36,12 @@ from = "community/CHANGELOG.md"
 to = "CHANGELOG.md"
 kind = "wrapper"
 
+# Русский перевод журнала изменений: основной CHANGELOG.md — на английском.
+[[include]]
+from = "community/CHANGELOG.ru.md"
+to = "CHANGELOG.ru.md"
+kind = "wrapper"
+
 [[include]]
 from = "community/EULA.md"
 to = "EULA.md"

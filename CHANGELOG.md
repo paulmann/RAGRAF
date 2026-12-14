@@ -5,2746 +5,2899 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [0.24.0] — 2026-12-13
 
-### Добавлено
+### Added
 
-- **Провенанс факта: сказано, выведено, из документа, служебное.** У `fact` и
-  `fact_history` четыре аддитивные колонки — `source_kind`, `source_ref`,
-  `stated_at`, `author`; миграция догоняющая, старые строки получают `legacy` и
-  не блокируются. `fact_store` принимает провенанс, `fact_recall` его отдаёт, а
-  история замены и забвения хранит провенанс версии.
-- Правила: `stated`/`document` без `source_ref` — отказ `provenance_required`
-  с перечнем недостающих полей; `derived` не выше 0.7 (`confidence_too_high`);
-  уверенность ≥ 0.8 при объявленном виде требует `stated`/`document`; `system`
-  только в namespace `system*`/`service*`; «inferred» нормализуется в `derived`
-  — словарь один с документным слоем. Проверка — 21 свойство.
-- **Запись памяти фактов несёт ожидаемую версию: проверка и запись — один шаг.**
-  `fact_replace` и `fact_forget` принимают `expected_version` и применяются
-  атомарно (`UPDATE ... WHERE version = ?`): если факт изменился после чтения,
-  приходит отказ `version_conflict` с текущей версией, а значение и история не
-  меняются — вместо молчаливой перезаписи чужой правки. Гонка за ключ в
-  `fact_store` теперь отдаёт тот же машинный `fact_exists` (флаг `race`), а не
-  сырое `IntegrityError`: решает частичный уникальный индекс, а не проверка в
-  коде. Отказ говорит, повторим ли он (`retryable`), поэтому цикл «перечитал —
-  повторил» ограничен одним шагом. Без `expected_version` поведение прежнее.
-  Проверка — `tests/test_fact_cas.py` (23 свойства).
-- **Исключения корпуса стали управляемой командой, а не правкой конфига**
-  руками. Причина измерена 13.12.2026: два черновика в `.tmp/` собственного
-  корпуса RAGRAF попали в ревизию — доктрина дала три ошибки «файлов без
-  места» и расхождение ревизии со сканом. Теперь `**/.tmp/**` в статическом
-  списке корпуса, а произвольный служебный каталог убирается командой:
-  `query excludes --action add|remove|show|impact` (MCP `ragraf_excludes`
-  с теми же действиями), в панели — вкладка «Исключения» с кнопкой «Проверить
-  эффект». Принимается простое имя каталога, включая скрытые (`.tmp`):
-  валидатор научен ведущей точке и по-прежнему отклоняет шаблоны, слэши, `..`
-  и `.ragraf`, а также имена с точкой на конце (Windows такую точку отбрасывает,
-  и исключение перестало бы совпадать со сканом). Запись идёт через ОДНУ
-  функцию `excludes.apply` — и для CLI/MCP, и для панели: иначе панель
-  разрешала бы то, в чём CLI отказывает. Отказ при потере файлов кода и `force`
-  сохранены; `remove` отсутствующего имени — факт ответа, а не ошибка.
-  Документ: `docs/03_implementation/EXCLUDES.md`; правило для агентов —
-  `AGENTS.md` §4.6. Число операций и инструментов не изменилось: расширены
-  действия существующей операции.
+- **Fact provenance: stated, derived, from a document, system.** `fact` and
+  `fact_history` have four additive columns — `source_kind`, `source_ref`,
+  `stated_at`, `author`; the migration is catch-up, old rows get `legacy` and
+  are not blocked. `fact_store` accepts provenance, `fact_recall` returns it,
+  and the history of replacement and forgetting stores the provenance of the
+  version.
+- Rules: `stated`/`document` without `source_ref` — refusal `provenance_required`
+  with the list of missing fields; `derived` no higher than 0.7
+  (`confidence_too_high`); confidence ≥ 0.8 with a declared kind requires
+  `stated`/`document`; `system` only in namespace `system*`/`service*`;
+  "inferred" is normalized to `derived` — the dictionary is the same as in the
+  document layer. Check — 21 properties.
+- **Fact memory writes carry the expected version: check and write in one
+  step.** `fact_replace` and `fact_forget` accept `expected_version` and are
+  applied atomically (`UPDATE ... WHERE version = ?`): if the fact changed
+  after the read, a `version_conflict` refusal arrives with the current version,
+  and the value and history do not change — instead of silently overwriting
+  someone else's edit. A race for the key in `fact_store` now returns the same
+  machine-readable `fact_exists` (flag `race`), not a raw `IntegrityError`: the
+  partial unique index decides, not a check in code. The refusal says whether
+  it is retryable (`retryable`), so the "re-read — retried" loop is limited to
+  one step. Without `expected_version` the behavior is as before. Check —
+  `tests/test_fact_cas.py` (23 properties).
+- **Corpus exclusions became a managed command instead of manual config
+  edits.** The reason was measured on 13.12.2026: two drafts in `.tmp/` of
+  RAGRAF's own corpus made it into the revision — the doctrine gave three
+  "files without a place" errors and a revision/scan mismatch. Now `**/.tmp/**`
+  is in the static list of the corpus, and an arbitrary service directory is
+  removed by a command: `query excludes --action add|remove|show|impact` (MCP
+  `ragraf_excludes` with the same actions), in the panel — the "Exclusions" tab
+  with a "Check effect" button. A simple directory name is accepted, including
+  hidden ones (`.tmp`): the validator has been taught about the leading dot
+  and still rejects templates, slashes, `..` and `.ragraf`, as well as names
+  ending in a dot (Windows discards such a dot, and the exclusion would stop
+  matching the scan). Writing goes through ONE function `excludes.apply` —
+  both for CLI/MCP and for the panel: otherwise the panel would allow what the
+  CLI refuses. The refusal on loss of code files and `force` are preserved;
+  `remove` of a missing name is a fact of the answer, not an error. Document:
+  `docs/03_implementation/EXCLUDES.md`; agent rule — `AGENTS.md` §4.6. The
+  number of operations and tools did not change: the actions of an existing
+  operation were extended.
 
-- **Код перестал проигрывать документам: поправка по роли доведена до дела.**
-  Замер 12.12.2026: на базовой таблице RAGRAF (десять вопросов о коде) выдача
-  состояла из документа контекста проекта, `community/CHANGELOG.md`, `PROMPT-*.md`
-  и `docs/skills/**`: auto 5/10, code 7/10 против базы 7/8. Причина разобрана
-  по ролям: правила агента (`agent_rules`) не штрафовались вовсе (1,0), а план,
-  отчёт и changelog штрафовались 0,6–0,65 — этого не хватало, потому что
-  описание работы длиннее кода и выигрывает по объёму. Теперь `agent_rules`
-  — 0,7, план/отчёт/заметки/readme — 0,5, changelog — 0,55, справка — 0,75,
-  а данные сборки (`.yaml/.toml/.json/.ini`) — тоже 0,7 (раньше `bench/eval.yaml`
-  и `tools/release/manifest.toml` выходили первыми на вопросы о коде).
-  После правки: **RAGRAF auto 7/10, code 9/10** (было 5/7), **C# 10/10**,
-  `@1` 5 → 7, `@3` 7 → 9, средний ранг 2,2 → 1,6, Q05 — со 3-го места на первое.
-  Сработавшие роли по-прежнему видны в `doc_role_prior`, документ не исчезает
-  из выдачи. Правило `AGENTS.md` §4.35 приведено к новым значениям.
+- **Code no longer loses to documents: the role adjustment has been brought
+  home.** Measurement on 12.12.2026: on the RAGRAF baseline table (ten
+  questions about code), the results consisted of the project context document,
+  `community/CHANGELOG.md`, `PROMPT-*.md` and `docs/skills/**`: auto 5/10,
+  code 7/10 against the baseline 7/8. The cause was analyzed by role: agent
+  rules (`agent_rules`) were not penalized at all (1.0), while plan, report and
+  changelog were penalized 0.6–0.65 — that was not enough, because a
+  description of the work is longer than code and wins by volume. Now
+  `agent_rules` — 0.7, plan/report/notes/readme — 0.5, changelog — 0.55,
+  reference — 0.75, and build data (`.yaml/.toml/.json/.ini`) — also 0.7
+  (previously `bench/eval.yaml` and `tools/release/manifest.toml` came first
+  on code questions). After the fix: **RAGRAF auto 7/10, code 9/10** (was
+  5/7), **C# 10/10**, `@1` 5 → 7, `@3` 7 → 9, average rank 2.2 → 1.6, Q05 —
+  from 3rd place to first. Triggered roles are still visible in
+  `doc_role_prior`, the document does not disappear from the results. The rule
+  `AGENTS.md` §4.35 is aligned with the new values.
 
-- **Очередь индексации и машинный JVM-гейт, пул потоков диспетчера (этап 4
-  много-корпусного режима).** Новый модуль `src/ragraf/indexqueue.py`: не
-  больше `RAGRAF_INDEX_SLOTS` (по умолчанию 2) одновременных прогонов НА
-  МАШИНЕ; слоты — файловые замки в `catalog/locks/index-slot-<N>.lock`, pid
-  владельца — в соседнем `<slot>.pid` (на Windows прочитать заблокированный
-  байт нельзя, и владелец не назывался бы именно тогда, когда нужен).
-  `Indexer.run` теперь обёрнут в слот — все пути (ensure, сторож, панель, CLI)
-  подчиняются одному пределу; отказ называет занятые слоты. Замок JVM переехал
-  из каталога корпуса в МАШИННЫЙ `catalog/locks/jvm-limit.lock`
-  (`joern_server._machine_gate_path`): раньше два разных корпуса его не видели
-  и поднимали две JVM рядом, а сто корпусов — сто JVM. `ensure --all
-  --stale-only` обходит реестр и пересобирает только те корпуса, чью свежесть
-  не удалось доказать отпечатком входа. Диспетчер MCP читает stdin одним
-  циклом, а запросы обслуживает пулом потоков (`RAGRAF_MCP_WORKERS`, по
-  умолчанию 4) с замком вывода; фасад теперь ВСЕГДА из пула — иначе sqlite
-  отказывал бы на чужом потоке. Замер: пока fan-out по 57 корпусам шёл
-  4 636 мс, параллельный `symbol` ответил 192 раза, медиана **11,9 мс**,
-  худший **109,6 мс** (порог задания 300 мс). Проверки —
-  `tests/test_index_queue.py` (20 свойств) и `tests/test_mcp_concurrent.py`
-  (15 свойств).
+- **Indexing queue and a machine-wide JVM gate, dispatcher thread pool (stage
+  4 of the multi-corpus mode).** New module `src/ragraf/indexqueue.py`: no more
+  than `RAGRAF_INDEX_SLOTS` (2 by default) concurrent runs PER MACHINE; slots
+  are file locks in `catalog/locks/index-slot-<N>.lock`, the owner's pid in
+  the adjacent `<slot>.pid` (on Windows a locked byte cannot be read, and the
+  owner would not be named exactly when needed). `Indexer.run` is now wrapped
+  in a slot — all paths (ensure, watcher, panel, CLI) obey one limit; a refusal
+  names the occupied slots. The JVM lock moved from the corpus directory to the
+  MACHINE-WIDE `catalog/locks/jvm-limit.lock` (`joern_server._machine_gate_path`):
+  previously two different corpora did not see it and started two JVMs side by
+  side, and a hundred corpora — a hundred JVMs. `ensure --all --stale-only`
+  walks the registry and rebuilds only those corpora whose freshness could not
+  be proven by the input fingerprint. The MCP dispatcher reads stdin in a
+  single loop and serves requests with a thread pool (`RAGRAF_MCP_WORKERS`,
+  4 by default) with an output lock; the facade now ALWAYS comes from the pool
+  — otherwise sqlite would refuse on a foreign thread. Measurement: while the
+  fan-out over 57 corpora took 4,636 ms, a parallel `symbol` answered 192
+  times, median **11.9 ms**, worst **109.6 ms** (task threshold 300 ms). Checks
+  — `tests/test_index_queue.py` (20 properties) and
+  `tests/test_mcp_concurrent.py` (15 properties).
 
-- **Карта корпусов `corpora_map` (этап 3 много-корпусного режима).** Новый модуль
-  `src/ragraf/corporamap.py` и операция `corpora_map` (MCP `ragraf_corpora_map`,
-  CLI `query corpora_map`): имя, корень, ревизия, режим, файлы, узлы, рёбра,
-  время индексации, идёт ли индексация. Цена — часть контракта: только реестр и
-  `stat`, ни одного открытия фасада, ни SQLite корпуса, ни обхода дерева:
-  **медиана 2,95 мс на 100 корпусов** (цель задания 50 мс), живой реестр
-  (72 корпуса) — 3,4 мс. Свежесть честно названа: по умолчанию `stale: null` с
-  причиной, потому что сверка отпечатка входа — обход дерева и другой режим
-  (`check_stale=true`); снимки статуса читаются только при `detail`. Битый
-  снимок не ломает карту: у строки `error` с причиной, остальные на месте.
-  Именованные наборы видны в `available_contexts`, фильтр — `context`.
-  Проверка — `tests/test_corpora_map.py`, 24 свойства.
+- **Corpus map `corpora_map` (stage 3 of the multi-corpus mode).** New module
+  `src/ragraf/corporamap.py` and operation `corpora_map` (MCP
+  `ragraf_corpora_map`, CLI `query corpora_map`): name, root, revision, mode,
+  files, nodes, edges, indexing time, whether indexing is running. Cost is part
+  of the contract: only the registry and `stat`, not a single facade opened, no
+  corpus SQLite, no tree walk: **median 2.95 ms for 100 corpora** (task target
+  50 ms), live registry (72 corpora) — 3.4 ms. Freshness is honestly named: by
+  default `stale: null` with a reason, because fingerprint comparison is a tree
+  walk and a different mode (`check_stale=true`); status snapshots are read
+  only with `detail`. A corrupted snapshot does not break the map: the row has
+  `error` with a reason, the rest stay in place. Named sets are visible in
+  `available_contexts`, the filter is `context`. Check —
+  `tests/test_corpora_map.py`, 24 properties.
 
-- **Федеративный поиск по нескольким корпусам (этап 2 много-корпусного режима).**
-  Новый модуль `src/ragraf/fanout.py` и операция `search_corpora` (MCP
-  `ragraf_search_corpora`, CLI `query search_corpora`): один запрос — до 100
-  корпусов, ответ по каждому с ЕГО `index_rev`, слияние по РАНГАМ (RRF, k=60),
-  потому что score разных корпусов несравнимы, и бюджет времени на весь обход.
-  Корпус, который не ответил, назван в `not_consulted` с причиной (`no_index`,
-  `unknown_corpus`, `no_config`, `budget_exhausted`, `error`), а отказ порога
-  доказательства — честное «не найдено», а не отказ корпуса. Чтение НЕ
-  пересобирает чужое: `stale` называется, индекс не трогается. Потоки — восемь
-  долгоживущих с ПРИВЯЗКОЙ корпуса к потоку (crc32): без неё корпус каждый раз
-  попадал в новый поток и платил открытие заново — замер на 54 корпусах:
-  4 283 мс медиана ДО привязки и **1 398 мс после** (порог задания 2 500 мс);
-  108 обращений по корпусам — **2,87 с** (порог 5 с), RSS 866 МБ, ошибок 0.
-  Проверка — `tests/test_fanout.py`, 32 свойства (приманки: корпус без индекса,
-  корпус с расхождением суммы, падающий исключением корпус, бюджет, неизвестное
-  имя, детерминизм повтора).
+- **Federated search across several corpora (stage 2 of the multi-corpus
+  mode).** New module `src/ragraf/fanout.py` and operation `search_corpora`
+  (MCP `ragraf_search_corpora`, CLI `query search_corpora`): one query — up to
+  100 corpora, a response for each with ITS `index_rev`, merging by RANKS (RRF,
+  k=60), because scores of different corpora are incomparable, and a time
+  budget for the whole walk. A corpus that did not answer is named in
+  `not_consulted` with a reason (`no_index`, `unknown_corpus`, `no_config`,
+  `budget_exhausted`, `error`), and a refusal of the evidence threshold is an
+  honest "not found", not a corpus failure. Reading does NOT rebuild someone
+  else's: `stale` is named, the index is untouched. Threads — eight
+  long-lived ones with corpus-to-thread PINNING (crc32): without it a corpus
+  landed in a new thread every time and paid for opening again — measurement
+  on 54 corpora: 4,283 ms median BEFORE pinning and **1,398 ms after**
+  (task threshold 2,500 ms); 108 requests across corpora — **2.87 s**
+  (threshold 5 s), RSS 866 MB, errors 0. Check — `tests/test_fanout.py`,
+  32 properties (canaries: a corpus without an index, a corpus with a checksum
+  mismatch, a corpus failing with an exception, budget, unknown name,
+  repeat determinism).
 
-- **Корпус как аргумент операции чтения и пул фасадов (этап 1
-  много-корпусного режима).** Задание 11.12.2026, §3–§4. Модуль
-  `src/ragraf/pool.py`: фасад принадлежит **потоку**, который его открыл
-  (`threading.local` + LRU/TTL/потолок), потому что передача фасада в другой
-  поток даёт 53 ошибки из 54 (`src/ragraf/store.py:52`, `check_same_thread`
-  отключать нельзя). В MCP любая из 45 операций чтения принимает `corpus`,
-  `corpora` или `context`: выбор живёт ровно на время обработчика и сессионный
-  не меняет; ответ называет запрошенный корпус и ЕГО `index_rev` (инварианты 1–2
-  задания). Записывающие операции (`ensure`, `compact`, `secret_*`,
-  `invariant_*`) выбор корпуса НЕ принимают: один агент не должен менять чужой
-  индекс, назвав его в аргументе. Отказы называют причину: неизвестный корпус —
-  со списком реестра, набор из нескольких корпусов и `corpora` из двух имён —
-  с указанием, что федеративный поиск — отдельная операция `search_corpora`.
-  Проверки — `tests/test_facade_pool.py` (26 свойств) и
-  `tests/test_corpus_param.py` (31 свойство: два временных корпуса, два потока и командная строка).
+- **Corpus as an argument of a read operation and a facade pool (stage 1 of
+  the multi-corpus mode).** Task of 11.12.2026, §3–§4. Module
+  `src/ragraf/pool.py`: a facade belongs to the **thread** that opened it
+  (`threading.local` + LRU/TTL/cap), because passing a facade to another thread
+  gives 53 errors out of 54 (`src/ragraf/store.py:52`, `check_same_thread`
+  must not be disabled). In MCP any of the 45 read operations accepts
+  `corpus`, `corpora` or `context`: the choice lives exactly for the duration
+  of the handler and does not change the session one; the response names the
+  requested corpus and ITS `index_rev` (invariants 1–2 of the task). Write
+  operations (`ensure`, `compact`, `secret_*`, `invariant_*`) do NOT accept
+  a corpus choice: one agent must not change someone else's index by naming it
+  in an argument. Refusals name the reason: unknown corpus — with the registry
+  list, a set of several corpora and `corpora` of two names — stating that
+  federated search is a separate operation `search_corpora`. Checks —
+  `tests/test_facade_pool.py` (26 properties) and
+  `tests/test_corpus_param.py` (31 properties: two temporary corpora, two
+  threads and the command line).
 
-- **Одна модель эмбеддингов на процесс и дешёвый `index_status` (этап 0
-  много-корпусного режима).** Замер 11.12.2026: первый поиск по корпусу стоил
-  0,85–1,5 с и +550 МБ, потому что `Facade.__init__` создаёт `Embedder`, а тот
-  поднимал свою `TextEmbedding` на каждый экземпляр: десять корпусов — 2,2 ГБ,
-  восемь потоков — 6,9 ГБ. Теперь модель одна на процесс (`_MODELS` в
-  `src/ragraf/embeddings.py`, ключ — имя модели и каталог кэша), загрузку строит
-  ОДИН поток, остальные ждут события, а не создают по копии; ошибка загрузки и
-  неверная размерность в кэш не попадают. Второй блокер: отпечаток снимка
-  `index_status` включал `control.sqlite`, куда телеметрия пишет на каждый вызов,
-  и снимок не признавался годным ни разу (второй вызов — 3 660 мс). Отпечаток
-  сужен до `graph` + `lexvec` с их `-wal`, а изменчивая часть `control` (размер,
-  журнал качества, сводка расхождений) считается живьём: медиана второго вызова
-  **1,65 мс** (песочный корпус) и **1,8 мс** (боевой; разброс 1,7–3,2 мс) вместо 3 660 мс.
-  Измерено на 10 корпусах последовательно: **3,11 с**, RSS 642 МБ, 0 ошибок,
-  моделей в кэше — 1; на 40 корпусах — 7,17 с и RSS 654 МБ (плато).
-  Проверки — `tests/test_embedder_shared.py` (19 свойств) и
-  `tests/test_status_snapshot_cheap.py` (20 свойств); свойство «control не в
-  отпечатке, но размер свежий» перенесено в `tests/test_storage_policy.py`.
+- **One embedding model per process and a cheap `index_status` (stage 0 of the
+  multi-corpus mode).** Measurement on 11.12.2026: the first search over a
+  corpus cost 0.85–1.5 s and +550 MB, because `Facade.__init__` creates an
+  `Embedder`, and that raised its own `TextEmbedding` for every instance: ten
+  corpora — 2.2 GB, eight threads — 6.9 GB. Now the model is one per process
+  (`_MODELS` in `src/ragraf/embeddings.py`, key — model name and cache
+  directory), ONE thread builds the load, the others wait on an event instead
+  of creating a copy; a load error and a wrong dimension do not go into the
+  cache. Second blocker: the `index_status` snapshot fingerprint included
+  `control.sqlite`, where telemetry writes on every call, and the snapshot was
+  never recognized as valid once (second call — 3,660 ms). The fingerprint is
+  narrowed to `graph` + `lexvec` with their `-wal`, and the volatile part of
+  `control` (size, quality journal, drift summary) is computed live: median of
+  the second call **1.65 ms** (sandbox corpus) and **1.8 ms** (production;
+  spread 1.7–3.2 ms) instead of 3,660 ms. Measured on 10 corpora sequentially:
+  **3.11 s**, RSS 642 MB, 0 errors, models in cache — 1; on 40 corpora —
+  7.17 s and RSS 654 MB (plateau). Checks — `tests/test_embedder_shared.py`
+  (19 properties) and `tests/test_status_snapshot_cheap.py` (20 properties);
+  the property "control is not in the fingerprint, but the size is fresh" was
+  moved to `tests/test_storage_policy.py`.
 
-- **Телеметрия стадии CPG: журнал, снимки процесса и признак зависания.**
-  Замер 11.12.2026: «молчание 13 минут при живом процессе» было принято за
-  зависание, хотя полный прогон этого корпуса идёт 935 с и около 14 минут из них —
-  стадия CPG (`stage_timing`, rev-1830). Причина невидимости измерима: консоль
-  Joern при уровне `WARN` (умолчание `conf/log4j2.xml`) не печатает НИЧЕГО, вывод
-  забирался `communicate()` только после выхода, а серверный режим отправлял
-  stdout/stderr в `DEVNULL`. Модуль `src/ragraf/cpg_telemetry.py`: журнал
-  `.ragraf/cpg/logs/cpg-<ревизия>-<режим>-<метка>.log` с построчным чтением
-  вывода, снимок дерева процессов каждые 5 с (CPU, рабочий набор, потоки,
-  дескрипторы, число JVM) в `cpg-heartbeat.json` и живая строка в прогрессе,
-  признак зависания `[stall]` с числами и снимком потоков JVM (`jcmd`),
-  прореживание журналов. Уровень Joern поднимается до `INFO` только для этого
-  процесса (`SL_LOGGING_LEVEL`), поэтому в журнале видны настоящие шаги:
-  `Start of pass`, `Pass … completed in N ms`, `closing graph`. Признак живости
-  ревизии обновляется снимком, а не только после стадии: прогон длиннее порога
-  брошенности больше не выглядит брошенным. По умолчанию зависание только
-  называется; `RAGRAF_CPG_STALL_ACTION=kill` превращает признак в отказ дерева.
-  Проверка — `tests/test_cpg_telemetry.py`, 65 свойств. Разбор —
-  `docs/03_implementation/CPG-TELEMETRY.md`.
+- **CPG stage telemetry: journal, process snapshots and a hang indicator.**
+  Measurement on 11.12.2026: "silence for 13 minutes with a live process" was
+  taken for a hang, although a full run of this corpus takes 935 s and about
+  14 minutes of them are the CPG stage (`stage_timing`, rev-1830). The cause
+  of the invisibility is measurable: the Joern console at level `WARN`
+  (default `conf/log4j2.xml`) prints NOTHING, the output was taken by
+  `communicate()` only after exit, and the server mode sent stdout/stderr to
+  `DEVNULL`. Module `src/ragraf/cpg_telemetry.py`: journal
+  `.ragraf/cpg/logs/cpg-<ревизия>-<режим>-<метка>.log` with line-by-line
+  reading of output, a process tree snapshot every 5 s (CPU, working set,
+  threads, handles, JVM count) in `cpg-heartbeat.json` and a live line in the
+  progress, a hang indicator `[stall]` with numbers and a JVM thread dump
+  (`jcmd`), journal thinning. The Joern level is raised to `INFO` only for
+  this process (`SL_LOGGING_LEVEL`), so the journal shows real steps:
+  `Start of pass`, `Pass … completed in N ms`, `closing graph`. The revision
+  liveness indicator is updated by the snapshot, not only after the stage: a
+  run longer than the abandonment threshold no longer looks abandoned. By
+  default a hang is only named; `RAGRAF_CPG_STALL_ACTION=kill` turns the
+  indicator into a tree failure. Check — `tests/test_cpg_telemetry.py`,
+  65 properties. Analysis — `docs/03_implementation/CPG-TELEMETRY.md`.
 
-- **Резервные копии хранилища секретов.** Владелец 11.12.2026: хранилище — единственная
-  копия значений доступа, и при утрате восстановиться было нечем. Модуль
-  `src/ragraf/backups.py`: копия — один архив (база хранилища, её мастер-ключ
-  и манифест с sha256), снимок базы через SQLite backup API (копия файла при
-  живом WAL теряет записи). Структура `тип/год[/месяц]`: `daily`, `weekly`,
-  `monthly` — с месяцем, `yearly` — без. Копия пишется только когда сменился период И содержимое
-  отличается от прошлой копии того же типа (архив детерминирован, сравнение по
-  sha256). Восстановление сверяет хэши, сохраняет прежнее состояние рядом и не
-  затирает ключ без `--force`. Настройки — новая вкладка «Резервные копии»: путь
-  (пусто — `%HOME%/Backups.RAGRAF`) и четыре включателя (все включены по умолчанию).
-  Запуск: поток панели (старт и каждые 30 минут), кнопка «Сделать копию сейчас» и
-  `ragraf backup run` для планировщика. Проверка — `tests/test_backups.py`, 28 свойств.
+- **Backups of the secrets storage.** Owner 11.12.2026: the storage is the
+  only copy of access values, and if lost there was nothing to restore from.
+  Module `src/ragraf/backups.py`: a copy is one archive (the storage database,
+  its master key and a manifest with sha256), a database snapshot through the
+  SQLite backup API (copying the file with a live WAL loses records). Structure
+  `тип/год[/месяц]`: `daily`, `weekly`, `monthly` — with a month, `yearly` —
+  without. A copy is written only when the period has changed AND the content
+  differs from the previous copy of the same type (the archive is
+  deterministic, comparison by sha256). Restore verifies hashes, keeps the
+  previous state alongside and does not overwrite the key without `--force`.
+  Settings — a new "Backups" tab: path (empty — `%HOME%/Backups.RAGRAF`) and
+  four toggles (all enabled by default). Runs: panel thread (at start and every
+  30 minutes), the "Make a backup now" button and `ragraf backup run` for the
+  scheduler. Check — `tests/test_backups.py`, 28 properties.
 
-### Исправлено
+### Fixed
 
-- **`-p` с КАТАЛОГОМ корпуса больше не выглядит как проблема прав.** Замер
-  13.12.2026 по отчёту клиента MultiTool: `-p <каталог корпуса>` давал
-  «не удалось разобрать YAML … Permission denied». Причина не в ACL: на Windows
-  открытие каталога как файла само даёт `PermissionError [Errno 13]` (проверено
-  напрямую), то есть сообщение описывало тип аргумента, а читалось как права
-  доступа — агент обходил `ensure` и собирал индекс вручную через `index`.
-  Теперь CLI разрешает каталог в конфиг: по реестру (совпадение корня) или по
-  `config/<имя>.yaml` рядом с деревом, с явной подсказкой в stderr; если конфига
-  нет — отказ называет оба способа (файл YAML или `ensure <каталог>`).
-  `config.load(<каталог>)` отвечает «каталог, а не файл конфигурации» и больше
-  не упоминает YAML и права. Проверка — `tests/test_project_arg.py`, 11 свойств
-  (в наборе `core`). Инструкции агентам обновлены тем же изменением:
-  `integrations/AGENTS.md` (правило 9 и строка в таблице отказов),
-  `integrations/CLI-FIRST.md` (блоки EN и RU), `integrations/HARNESS-INTEGRATION.md`
-  (семантика `--project`).
+- **`-p` with a corpus DIRECTORY no longer looks like a permissions problem.**
+  Measurement on 13.12.2026 from the MultiTool client report: `-p <corpus dir>`
+  gave "could not parse YAML … Permission denied". The cause is not ACL: on
+  Windows opening a directory as a file itself gives `PermissionError [Errno 13]`
+  (verified directly), that is, the message described the argument type but was
+  read as access rights — the agent bypassed `ensure` and built the index
+  manually via `index`. Now the CLI resolves a directory to a config: via the
+  registry (root match) or via `config/<имя>.yaml` next to the tree, with an
+  explicit hint on stderr; if there is no config — the refusal names both ways
+  (a YAML file or `ensure <каталог>`). `config.load(<каталог>)` answers
+  "a directory, not a configuration file" and no longer mentions YAML or
+  permissions. Check — `tests/test_project_arg.py`, 11 properties (in the
+  `core` group). Agent instructions were updated by the same change:
+  `integrations/AGENTS.md` (rule 9 and a row in the refusal table),
+  `integrations/CLI-FIRST.md` (EN and RU blocks),
+  `integrations/HARNESS-INTEGRATION.md` (semantics of `--project`).
 
-- **Вкладка «Знания агентов» больше не возвращается на «Обзор».** Замер 11.12.2026:
-  панель перерисовывает разметку на каждом опросе состояния, `render()` заново создавал
-  `<iframe>`, страница внутри загружалась с нуля и теряла выбранную вкладку (например
-  Research). Теперь рамка создаётся один раз и переносится в новую разметку (перенос
-  узла не перезагружает документ), страница знаний сообщает выбранную вкладку
-  сообщением родителю, а `?tab=` возвращает выбор после перезагрузки самой панели.
+- **The "Agent knowledge" tab no longer returns to "Overview".** Measurement
+  on 11.12.2026: the panel redraws the markup on every state poll, `render()`
+  recreated the `<iframe>`, the page inside loaded from scratch and lost the
+  selected tab (for example Research). Now the frame is created once and moved
+  into the new markup (moving a node does not reload the document), the
+  knowledge page reports the selected tab to the parent by a message, and
+  `?tab=` restores the choice after the panel itself reloads.
 
 ## [0.23.0] — 2026-12-11
 
-### Добавлено
+### Added
 
-- **Маршрут вопроса: режим, ключи и план операций.** Операция `route_question`
-  (инструмент `ragraf_route_question`, возможность `query-router`, enterprise,
-  важность 9/10): правила без модели — `naive` (литерал в кавычках), `local`
-  (код-идентификатор, «где / в каком файле», «кто вызывает»), `global`
-  (устройство, «подсистема», «сквозь»), `hybrid` (остальное). В ответе: режим,
-  режим для `search`, ключи двух уровней, план из реальных операций фасада
-  (каждая проверяется) и причины — какое слово решило режим. Маршрут не
-  выполняет операции: он называет план.
+- **Question routing: mode, keys and operation plan.** Operation
+  `route_question` (tool `ragraf_route_question`, feature `query-router`,
+  enterprise, importance 9/10): rules without a model — `naive` (a literal in
+  quotes), `local` (a code identifier, "where / in which file", "who calls"),
+  `global` (design, "subsystem", "across"), `hybrid` (the rest). The response
+  has: mode, mode for `search`, keys of two levels, a plan of real facade
+  operations (each one verified) and reasons — which word decided the mode.
+  The route does not execute operations: it names the plan.
 
-### Измерено
+### Measured
 
-- RAGRAF (10 вопросов): auto — найдено 7, @3 0, @5 3, средний ранг 7,43;
-  маршрут — 7, @3 4, @5 7, ранг 3,14. Лучше 7 вопросов, хуже — ни одного.
-- CONBAT (10 вопросов): auto — 10/10, @1 5, @3 7, @5 10, ранг 2,20; маршрут —
-  те же попадания, @3 10, ранг 1,60. Лучше 3, хуже — ни одного.
+- RAGRAF (10 questions): auto — found 7, @3 0, @5 3, average rank 7.43;
+  route — 7, @3 4, @5 7, rank 3.14. Better on 7 questions, worse — on none.
+- CONBAT (10 questions): auto — 10/10, @1 5, @3 7, @5 10, rank 2.20; route —
+  the same hits, @3 10, rank 1.60. Better on 3, worse — on none.
 
 ## [0.22.1] — 2026-12-11
 
-### Исправлено
+### Fixed
 
-- **Запуск «не тем» интерпретатором больше не даёт непонятную ошибку.** Панель,
-  запущенная интерпретатором без PyYAML (`C:\Program Files\Python314\python.exe`),
-  показала «проверить не удалось: ConfigError» у 62 разработок из 70: `config.load`
-  падал на каждом корпусе, а в ответ уходило только имя класса исключения, и
-  причину приходилось искать вручную. Теперь точки входа (CLI, MCP-сервер,
-  панель) первой строкой проверяют PyYAML — единственную зависимость, без которой
-  не читается ни один конфиг корпуса — и при нехватке перезапускаются рабочим
-  интерпретатором: маркер `.interpreter` (его пишет сам RAGRAF после успешного
-  запуска), затем `.venv` рабочей копии, затем `~/.ragraf/venv`, либо явный
-  `RAGRAF_PYTHON`. Если перезапускаться некуда, печатается причина, имя
-  интерпретатора, чего не хватает и точная команда установки — код выхода 3;
-  справка и `--version` не блокируются. `check_error` панели и реестра теперь
-  несёт тип И текст причины. Проверка — `tests/test_bootstrap.py`, 27 свойств,
-  приманки: `--version` без зависимостей, `RAGRAF_NO_BOOTSTRAP=1`, отсутствие
-  кандидатов, маркер в никуда.
-- **Установка из исходников описана там, где её ищут.** Новый раздел
-  «Запуск из исходников: интерпретатор обязан иметь зависимости» в
-  `docs/02_architecture/INSTALL.md`; правило и строка в таблице отказов в
-  `integrations/HARNESS-INTEGRATION.md` и `integrations/AGENTS.md`; раздел
-  «Интерпретатор и зависимости» в README каждого harness (13 каталогов); абзац в
-  README на семи языках.
+- **Starting with the "wrong" interpreter no longer gives an obscure error.**
+  The panel, started by an interpreter without PyYAML
+  (`C:\Program Files\Python314\python.exe`), showed "check failed: ConfigError"
+  for 62 developments out of 70: `config.load` failed on every corpus, and only
+  the exception class name went into the response, so the cause had to be
+  looked for manually. Now the entry points (CLI, MCP server, panel) check
+  PyYAML on the first line — the only dependency without which no corpus
+  config can be read — and if it is missing they restart with a working
+  interpreter: the `.interpreter` marker (written by RAGRAF itself after a
+  successful start), then the working copy's `.venv`, then `~/.ragraf/venv`,
+  or an explicit `RAGRAF_PYTHON`. If there is nowhere to restart, the reason,
+  the interpreter name, what is missing and the exact install command are
+  printed — exit code 3; help and `--version` are not blocked. The panel and
+  registry `check_error` now carries the type AND text of the reason. Check —
+  `tests/test_bootstrap.py`, 27 properties, canaries: `--version` without
+  dependencies, `RAGRAF_NO_BOOTSTRAP=1`, absence of candidates, a marker
+  pointing nowhere.
+- **Installing from source is described where it is looked for.** New section
+  "Running from source: the interpreter must have dependencies" in
+  `docs/02_architecture/INSTALL.md`; a rule and a row in the refusal table in
+  `integrations/HARNESS-INTEGRATION.md` and `integrations/AGENTS.md`; section
+  "Interpreter and dependencies" in the README of each harness (13 directories);
+  a paragraph in the README in seven languages.
 
 ## [0.22.0] — 2026-12-11
 
-### Добавлено
+### Added
 
-- **Ответ по контексту с проверкой цитат.** Операция `answer` (инструмент
-  `ragraf_answer`, возможность `answer-generation`, enterprise, важность 9/10):
-  вопрос → поиск → пассажи с адресами `путь:строка` → модель отвечает только по
-  ним → каждая её ссылка сверяется с выдачей. Ответ без ссылок отвергается, а
-  ссылка на адрес вне выдачи — тоже, со списком придуманных. Явное «в пассажах
-  этого нет» — законный ответ без ссылки. Без модели — код причины, не пустой
-  ответ и не исключение. Проверка — 22 свойства.
+- **Context answer with citation verification.** Operation `answer` (tool
+  `ragraf_answer`, feature `answer-generation`, enterprise, importance 9/10):
+  question → search → passages with `путь:строка` addresses → the model answers
+  only from them → each of its references is checked against the results. An
+  answer without references is rejected, and a reference to an address outside
+  the results is rejected too, with the list of invented ones. An explicit
+  "this is not in the passages" is a legitimate answer without a reference.
+  Without a model — a reason code, not an empty answer and not an exception.
+  Check — 22 properties.
 
-### Измерено
+### Measured
 
-- Живые ответы (rev-1830, DeepSeek): «где определена функция stable_id» →
-  `src/ragraf/util.py:199` — верно; «как считается контрольная сумма корпуса» →
-  `src/ragraf/watch.py:318` (в диапазоне пассажа); вопрос вне корпуса («рецепт
-  борща») получил честный отказ со ссылками на места, где фраза встречается как
-  тестовый запрос. Проверка цитат подтверждает адрес В ПАССАЖЕ, а не точную
-  строку утверждения — это названо в лимитах ответа.
+- Live answers (rev-1830, DeepSeek): "where is the function stable_id defined"
+  → `src/ragraf/util.py:199` — correct; "how is the corpus checksum computed"
+  → `src/ragraf/watch.py:318` (within the passage range); a question outside
+  the corpus ("borscht recipe") got an honest refusal with references to
+  places where the phrase occurs as a test query. Citation verification
+  confirms the address IN THE PASSAGE, not the exact statement line — this is
+  named in the answer's limits.
 
 ## [0.21.1] — 2026-12-10
 
-### Исправлено
+### Fixed
 
-- **Межфайловые вызовы в Python и других языках больше не невидимы.**
-  Резолвер разбирал только строковые заглушки `@ext:method:%` (PHP-путь), а
-  вызов, который порождает УЗЕЛ `external`, не разрешался вовсе: 80 794 ребра
-  в заглушки, доказанных межфайловых — 6 на 1 100 файлов. Второй проход
-  разрешает заглушку по УНИКАЛЬНОМУ имени (символ объявлен ровно в одном
-  файле); ничьё имя остаётся неразрешённым, потому что выбор был бы догадкой.
-  Ребро — `calls_heuristic` с `evidence_kind=name_inference` и достоверностью
-  0.6; исходное ребро в заглушку сохраняется как доказательство «цель не
-  найдена». Проверка — 15 свойств, приманки: ничье имя и ребро `overrides`.
+- **Inter-file calls in Python and other languages are no longer invisible.**
+  The resolver only parsed string stubs `@ext:method:%` (the PHP path), and a
+  call that produces an `external` NODE was not resolved at all: 80,794 edges
+  into stubs, proven inter-file ones — 6 per 1,100 files. A second pass
+  resolves a stub by UNIQUE name (the symbol is declared in exactly one file);
+  an ambiguous name stays unresolved, because choosing would be a guess. The
+  edge — `calls_heuristic` with `evidence_kind=name_inference` and confidence
+  0.6; the original edge into the stub is kept as evidence "target not found".
+  Check — 15 properties, canaries: an ambiguous name and an `overrides` edge.
 
-### Измерено
+### Measured
 
-- Разрешено **17 682** межфайловых связей (было 6 доказанных, выведенных 0);
-  `callers` для `src/ragraf/util.py:stable_id` отдаёт 42 связи вместо пустого
-  списка, `proven` по-прежнему false. Иерархия сообществ: `mode=graph` включён,
-  уровни 127 → 122 → 121 (крупнейшие 364 / 236 / 81 файл, сцепление 0.64–0.74),
-  все кластеры помечены `basis=derived`.
-- Базовая таблица не изменилась: C# 10 вопросов — 10/10, recall@1 5, @3 7,
-  @5 10, средний ранг 2.10; пять A/B-запросов те же; RAGRAF — 6/10, @5 4,
-  средний ранг 5.83.
+- **17,682** inter-file links resolved (was 6 proven, 0 derived); `callers` for
+  `src/ragraf/util.py:stable_id` returns 42 links instead of an empty list,
+  `proven` is still false. Community hierarchy: `mode=graph` enabled, levels
+  127 → 122 → 121 (largest 364 / 236 / 81 files, cohesion 0.64–0.74), all
+  clusters marked `basis=derived`.
+- The baseline table did not change: C# 10 questions — 10/10, recall@1 5,
+  @3 7, @5 10, average rank 2.10; the five A/B queries are the same; RAGRAF —
+  6/10, @5 4, average rank 5.83.
 
 ## [0.21.0] — 2026-12-09
 
-### Добавлено
+### Added
 
-- **Инструмент `ragraf_grep` в MCP.** Исчерпывающий перебор по тексту индекса
-  (`op_grep`) был доступен только из CLI: в списке инструментов его не было.
-  Теперь он объявлен во всех трёх местах (список, описание, обработчик) —
-  поверхность 103 операции / 110 инструментов. Повод измеренный: обзор
-  множества («где встречается X») в MCP построить было нечем.
-- **Флаг `--brief` в CLI.** Краткий вид ответа (без книжки учёта, с сохранением
-  фактов и поля `brief_omitted`) был аргументом каждого MCP-инструмента и
-  отсутствовал в командной строке. Правило одно и живёт в `src/ragraf/brief.py`;
-  оба канала вызывают его же.
-- **Проверка на других корпусах.** `tools/bench_corpus_questions.py` прогоняет
-  набор вопросов из JSON против любого корпуса: recall@1/3/5/10, средний ранг,
-  доля не-кода. Замеры и разбор — §17 отчёта.
+- **`ragraf_grep` tool in MCP.** An exhaustive text scan of the index
+  (`op_grep`) was available only from the CLI: it was not in the tool list.
+  Now it is declared in all three places (list, description, handler) —
+  a surface of 103 operations / 110 tools. The trigger was measured: an
+  overview of a set ("where does X occur") could not be built in MCP.
+- **`--brief` flag in the CLI.** The compact response view (without the
+  ledger, keeping facts and the `brief_omitted` field) was an argument of
+  every MCP tool and was missing from the command line. One rule lives in
+  `src/ragraf/brief.py`; both channels call the same one.
+- **Check on other corpora.** `tools/bench_corpus_questions.py` runs a set of
+  questions from JSON against any corpus: recall@1/3/5/10, mean rank,
+  non-code share. Measurements and analysis — §17 of the report.
 
-### Изменено
+### Changed
 
-- **Тест — код, но не реализация** (`pathclass.is_test`, множитель 0,55). На
-  корпусе самого RAGRAF первым на вопрос «где считается контрольная сумма
-  корпуса» стоял `tests/test_evidence_floor.py`. На C#-корпусе правило не только
-  не мешает, но и подтягивает порядок: recall@1 4 → 5, @3 6 → 7, средний ранг
-  2,50 → 2,10.
-- **Имя символа — самостоятельная улика.** Порог доказательства (0.20.1)
-  выбрасывал хиты канала имён: `ComLimitPolicy.cs` не содержит слов вопроса
-  «пределы измерений». С правкой десять вопросов C# снова дают 10/10 (без неё —
-  7/10).
+- **Test code is code, but not implementation** (`pathclass.is_test`,
+  factor 0.55). On RAGRAF's own corpus, first place for the question "where
+  is the corpus checksum computed" was held by `tests/test_evidence_floor.py`.
+  On the C# corpus the rule not only does not hurt but also improves
+  ordering: recall@1 4 → 5, @3 6 → 7, mean rank 2.50 → 2.10.
+- **A symbol name is independent evidence.** The evidence threshold (0.20.1)
+  was discarding hits from the name channel: `ComLimitPolicy.cs` does not
+  contain the words of the question "measurement limits". With the fix, ten
+  C# questions again give 10/10 (without it — 7/10).
 
-### Измерено
+### Measured
 
-- **Перенос правил:** C#-корпус 10/10 (recall@5 10, средний ранг 2,10); RAGRAF
-  (Python) 7/10 при `mode=auto` и 8/10 при `mode=code` (recall@5 8, ранг 2,88);
-  MD.Scribe (PHP) 2/10 и 3/10. Причины названы: русский вопрос против английских
-  идентификаторов, README сильнее кода, порог `share` зависит от языка корпуса
-  (RAGRAF: @5 1 → 4 с порогом; MD.Scribe: 4 → 2 с порогом).
+- **Porting the rules:** C# corpus 10/10 (recall@5 10, mean rank 2.10);
+  RAGRAF (Python) 7/10 with `mode=auto` and 8/10 with `mode=code` (recall@5
+  8, rank 2.88); MD.Scribe (PHP) 2/10 and 3/10. The causes are named: a
+  Russian question against English identifiers, README stronger than code,
+  the `share` threshold depends on the corpus language (RAGRAF: @5 1 → 4
+  with the threshold; MD.Scribe: 4 → 2 with the threshold).
 
-### Исправлено
+### Fixed
 
-- **Пометка правила в манифесте поставки.** Правило `**/.ragraf/**` перенесено
-  выше `**/*.tmp`: временные файлы фикстурного индекса засчитывались правилу
-  «`*.tmp`», и его пометка «guard» расходилась с фактом.
-- **Счётчик разовых инструментов** в манифесте (355 → 356) — иначе две проверки
-  чекера падали на собственном объявлении.
+- **Rule label in the delivery manifest.** The `**/.ragraf/**` rule was moved
+  above `**/*.tmp`: temporary files of the fixture index were counted by
+  the "`*.tmp`" rule, and its "guard" label disagreed with fact.
+- **One-off tools counter** in the manifest (355 → 356) — otherwise two
+  checker checks failed on their own declaration.
 
 ## [0.20.1] — 2026-12-09
 
-### Добавлено
+### Added
 
-- **Порог доказательства на пассаж.** Ранжирование отвечает «что раньше в
-  списке», но не «есть ли ответ в корпусе»: первое место доставалось любому
-  запросу. Теперь пассаж остаётся только с уликой — идентификатор из вопроса,
-  имя файла из вопроса или доля значимых слов в тексте не ниже порога.
-  Пусто после порога — это `found=false` с причиной, а не топ-5 мусора; блок
-  `evidence` называет, сколько отсечено и чем доказан каждый оставшийся.
+- **Evidence threshold per passage.** Ranking answers "what comes earlier in
+  the list" but not "is there an answer in the corpus": first place went to
+  any query. Now a passage remains only with evidence — an identifier from
+  the question, a file name from the question, or a share of significant
+  words in the text not below the threshold. Empty after the threshold is
+  `found=false` with a reason, not a top-5 of garbage; the `evidence` block
+  names how many were cut and what proves each remaining one.
 
-### Измерено
+### Measured
 
-- **Косинус не разделяет релевантное и пустое на этой модели**: пустой запрос
-  дал 0.627, реальный — 0.658. Поэтому близость оставлена выключенной
-  (`search_evidence_floor = 0`) и работает только как явная дополнительная
-  улика. Доля слов делит чисто: пустые 0.00–0.33, реальные 0.50–1.00 — отсюда
-  умолчание `search_evidence_share = 0.5`. Проверка на живом корпусе: реальные
-  вопросы 6 из 6 сохранили выдачу, пустые 4 из 4 получили отказ.
+- **Cosine does not separate relevant from empty on this model**: an empty
+  query gave 0.627, a real one — 0.658. So proximity is left disabled
+  (`search_evidence_floor = 0`) and works only as explicit additional
+  evidence. The word share separates cleanly: empty 0.00–0.33, real
+  0.50–1.00 — hence the default `search_evidence_share = 0.5`. Check on the
+  live corpus: real questions 6 of 6 kept their output, empty ones 4 of 4
+  got a refusal.
 
 ## [0.20.0] — 2026-12-09
 
-### Исправлено
+### Fixed
 
-- **Канон выбирался по короткому пути — и каноном становилась копия из корня.**
-  На корпусе замера рядом с деревом проекта лежала побайтово равная копия
-  `Sources/Transposition.cs`, её путь короче, и правило объявляло каноном её, а
-  рабочий файл — копией. Отсюда `symbol` ставил копию выше канона, а канал имён
-  не мог взять файл: слово встречалось в четырёх именах. Правило
-  (`canon.canon_order`) теперь: шаблон `canon:` из конфига → не артефакт
-  прогона → больше файлов у родителя (у `Source.15/` их 113, у `Sources/` —
-  11) → короче путь → лексикографически. Ничья по-прежнему не решается
-  порядком обхода каталога.
-- **Точные идентификаторы словаря не доходили до поиска.** Запись
-  «прошивка → `firmware`, `fw`, ids: [`VER_label`]» существовала, но
-  идентификатор падал в общий список слов и фильтровался словарём СЛОВ имён:
-  `ver_label` разбивается на `ver` и `label`, и имя отбрасывалось. Запрос
-  «версия прошивки» уходил в документацию — ровно провал замера A/B
-  30.11.2026. Теперь `ids` отделены от слов и проверяются как **точное имя
-  символа** в канале имён, с каноном выше копии.
-- **Вид файла вынесен в один модуль** (`src/ragraf/pathclass.py`): его
-  используют и выбор канона, и вес в поиске. Каталог `decompiled` добавлен к
-  артефактам; код внутри артефакта в поиске по-прежнему не штрафуется — на
-  вопрос «чем 1.62 отличается от 1.93» ответ лежит именно там.
+- **Canon was chosen by short path — and the copy from the root became the
+  canon.** On the measurement corpus, next to the project tree lay a
+  byte-identical copy `Sources/Transposition.cs`; its path is shorter, and
+  the rule declared it the canon and the working file a copy. Hence `symbol`
+  put the copy above the canon, and the name channel could not take the
+  file: the word occurred in four names. The rule (`canon.canon_order`) is
+  now: `canon:` pattern from config → not a run artifact → more files under
+  the parent (113 in `Source.15/`, 11 in `Sources/`) → shorter path →
+  lexicographically. A tie is still not resolved by directory traversal
+  order.
+- **Exact dictionary identifiers did not reach search.** The entry
+  "firmware → `firmware`, `fw`, ids: [`VER_label`]" existed, but the
+  identifier fell into the common word list and was filtered by the
+  dictionary of name WORDS: `ver_label` splits into `ver` and `label`, and
+  the name was discarded. The query "firmware version" went to
+  documentation — exactly the failure of the A/B measurement of 30.11.2026.
+  Now `ids` are separated from words and checked as an **exact symbol name**
+  in the name channel, with the canon above the copy.
+- **File kind moved into a single module** (`src/ragraf/pathclass.py`): both
+  canon selection and search weight use it. The `decompiled` directory was
+  added to the artifacts; code inside an artifact is still not penalized in
+  search — the answer to "how does 1.62 differ from 1.93" lies exactly
+  there.
 
-### Добавлено
+### Added
 
-- **Второй набор замера** — `tools/bench_ab_queries.py`: пять запросов, на
-  которых индекс провалился 30.11.2026, и свойства, которыми эти провалы
-  описывались (канон в выдаче, доля копий, `VER_label`, выдуманные связи).
+- **Second measurement set** — `tools/bench_ab_queries.py`: five queries on
+  which the index failed on 30.11.2026, and the properties by which those
+  failures were described (canon in output, copy share, `VER_label`,
+  invented links).
 
-### Изменено
+### Changed
 
-- **Итог на десяти вопросах:** `search` 9/10 → **10/10**, recall@1 4 → 5,
-  @3 5 → 6, @5 9 → **10**, @10 9 → **10**, средний ранг 2,67 → **2,50**;
-  ни один вопрос не стал хуже.
-- **На пяти запросах A/B:** `search "версия прошивки"` даёт `VER_label`
-  рангом 1 вместо документации; остальные четыре свойства подтверждены
-  (канон первым, выдуманных связей 0).
+- **Result on ten questions:** `search` 9/10 → **10/10**, recall@1 4 → 5,
+  @3 5 → 6, @5 9 → **10**, @10 9 → **10**, mean rank 2.67 → **2.50**; not a
+  single question got worse.
+- **On five A/B queries:** `search "версия прошивки"` gives `VER_label` at
+  rank 1 instead of documentation; the other four properties are confirmed
+  (canon first, invented links 0).
 
 ## [0.19.0] — 2026-12-09
 
-### Добавлено
+### Added
 
-- **Канал имён в поиске.** Слияние RRF шло между лексикой, вектором и
-  терминами, а имена символов в нём не участвовали — поэтому два вопроса из
-  десяти промахивались только в `search`, хотя `symbol` отдавал тот же файл
-  первым. Теперь слова запроса и перевода сверяются с именами в графе
-  (`_name_channel`), узлы превращаются в обычные хиты (`hits_for_nodes`) и
-  входят в то же слияние четвёртым списком. Улика сильная только тогда, когда
-  слово есть в имени файла и такой файл один: `limit` → `ComLimitPolicy.cs`,
-  `licence` → `LicencePolicy.cs`. В ответе раздел `name_channel` называет
-  слова, узлы и причины отказа (`report` есть в десятке имён — не улика).
-- **Вес вида файла.** Журнал прогона, дамп и заметка в каталоге артефактов
-  больше не вытесняют код: `lexvec.path_class_penalty` даёт множитель
-  (журнал 0,35; Markdown/JSON/TXT/XML в каталоге прогона 0,45; JSON/TXT вне
-  прогона 0,7) и называет причину в `why`. Код внутри `_work` не штрафуется:
-  там лежат распакованные исходники старых версий, и на вопрос «чем 1.62
-  отличается от 1.93» ответ именно там.
-- **Recall@k и соседство в бенчмарке.** `tools/bench_csharp_queries.py`
-  считает `recall_at` (1/3/5/10), средний ранг и два счётчика не-кода: в
-  топ-10 и выше правильного ответа. Одна цифра «попаданий в топ-10» скрывала
-  и промахи, и регрессию порядка.
-- **Пересбор по правкам кода, а не по всем файлам.** Порог полного пересбора
-  считается по правкам, которые могут изменить граф (`pending_changes`,
-  `count_code_changes`); правка документов больше не запускает CPG. Если
-  журнал расхождений пуст или не читается, число считается неизвестным и
-  работает прежнее правило — полный пересбор.
-- **Обновление без ложной тревоги.** Артефакты клиентов MCP (`.gigatool/**`,
-  `.opencode/**`, `opencode.json(c)`) исключены из корпуса, токены MEDIA API
-  (`.media-api/**`) — из индекса как секрет.
+- **Name channel in search.** RRF fusion ran between lexicon, vector and
+  terms, and symbol names did not take part in it — that is why two of ten
+  questions missed only in `search`, although `symbol` returned the same
+  file first. Now query words and their translation are matched against
+  names in the graph (`_name_channel`), nodes become ordinary hits
+  (`hits_for_nodes`) and enter the same fusion as a fourth list. Evidence is
+  strong only when the word is in the file name and such a file is unique:
+  `limit` → `ComLimitPolicy.cs`, `licence` → `LicencePolicy.cs`. In the
+  response, the `name_channel` section names the words, nodes and refusal
+  reasons (`report` is among ten names — not evidence).
+- **File kind weight.** A run log, a dump and a note in the artifact
+  directory no longer displace code: `lexvec.path_class_penalty` gives a
+  factor (log 0.35; Markdown/JSON/TXT/XML in the run directory 0.45;
+  JSON/TXT outside a run 0.7) and names the reason in `why`. Code inside
+  `_work` is not penalized: the unpacked sources of old versions lie there,
+  and the answer to "how does 1.62 differ from 1.93" is exactly there.
+- **Recall@k and neighbourhood in the benchmark.** `tools/bench_csharp_queries.py`
+  computes `recall_at` (1/3/5/10), mean rank and two non-code counters: in
+  top-10 and above the right answer. A single "top-10 hits" figure hid both
+  the misses and the rank regression.
+- **Rebuild on code edits, not on all files.** The full rebuild threshold is
+  counted by edits that can change the graph (`pending_changes`,
+  `count_code_changes`); editing documents no longer triggers CPG. If the
+  drift journal is empty or unreadable, the number is considered unknown and
+  the previous rule applies — full rebuild.
+- **Update without a false alarm.** MCP client artifacts (`.gigatool/**`,
+  `.opencode/**`, `opencode.json(c)`) are excluded from the corpus, MEDIA
+  API tokens (`.media-api/**`) — from the index as a secret.
 
-### Изменено
+### Changed
 
-- **Перевод векторного запроса словарём.** В модель уходит текст с словами
-  глоссария: на десяти вопросах CONBAT это 7/10 → 8/10 попаданий. Выученные
-  пары в текст не идут — они тянут лишние термины (средний ранг 4,1 против
-  3,2). В ответе признак `vector_query_expanded`.
-- **Итог этапа на десяти вопросах CONBAT:** recall@1 2 → 4, recall@3 4 → 5,
-  recall@5 6 → 9, recall@10 8 → 9, средний ранг 3,62 → 2,67; слотов не-кода
-  выше правильного ответа 14 → 10.
-- **Раннер наборов разбирает третью форму итога** («N проверок пройдено,
-  M провалено»). До этого набор C#-семантики со всеми пройденными свойствами
-  попадал в «провал: не назвал проверок».
+- **Vector query translation by dictionary.** Text with glossary words goes
+  to the model: on ten CONBAT questions this is 7/10 → 8/10 hits. Learned
+  pairs do not go into the text — they pull extra terms (mean rank 4.1
+  against 3.2). The response carries the `vector_query_expanded` flag.
+- **Stage result on ten CONBAT questions:** recall@1 2 → 4, recall@3 4 → 5,
+  recall@5 6 → 9, recall@10 8 → 9, mean rank 3.62 → 2.67; non-code slots
+  above the right answer 14 → 10.
+- **The set runner parses the third result form** ("N checks passed, M
+  failed"). Before that, the C# semantics set with all properties passed
+  fell into "failure: named no checks".
 
-### Исправлено
+### Fixed
 
-- Вставка в `facade.py` и `watch.py` сдвигала адреса документов: 34 ссылки
-  `файл:строка` в восьми документах обновлены по признаку из кода, а не на
-  глаз; сокращённые ссылки вида `:3231` проверены вручную (правило ремонта
-  их путает, это записано в ловушках).
-- `tests/test_inheritance.py` ждал имя базы без служебного префикса: цель
-  ребра `extends` у C# несёт `cs:t:` (семантический слой 0.17.0), и свойство
-  падало на правильном коде.
+- An insertion in `facade.py` and `watch.py` shifted document addresses: 34
+  `файл:строка` links in eight documents were updated by a code-derived cue,
+  not by eye; shortened links of the form `:3231` were checked manually (the
+  repair rule confuses them, this is recorded in the traps).
+- `tests/test_inheritance.py` expected a database name without the service
+  prefix: the target of an `extends` edge in C# carries `cs:t:` (semantic
+  layer 0.17.0), and the property failed on correct code.
 
 ## [0.18.0] — 2026-12-09
 
-### Добавлено
+### Added
 
-- **Термины: глоссарий и выученные пары.** Русская формулировка теперь может
-  найти английский идентификатор тремя слоями: общее ядро технической лексики,
-  языковые разделы (C#, PHP, JS/TS, CSS, HTML, Perl, Python, SQL) и пары,
-  выученные из doc-комментариев самого корпуса (`termlearn.py`, таблица
-  `term_map`). Расширение фильтруется словарём идентификаторов корпуса: слово,
-  которого в коде нет, не добавляется.
-- **Прогресс переиндексации.** `status`, `locks` и `index_status` показывают
-  стадию, файлов «сделано/всего», процент и оценку остатка: `идёт: ast
-  1677/1698 файлов 98.8% осталось ~1 с`. Прогон закрывает прогресс и при
-  отказе — с причиной.
+- **Terms: glossary and learned pairs.** A Russian phrasing can now find an
+  English identifier through three layers: the common core of technical
+  lexicon, language sections (C#, PHP, JS/TS, CSS, HTML, Perl, Python, SQL)
+  and pairs learned from doc comments of the corpus itself (`termlearn.py`,
+  table `term_map`). Expansion is filtered by the corpus identifier
+  dictionary: a word absent from the code is not added.
+- **Reindexing progress.** `status`, `locks` and `index_status` show the
+  stage, files "done/total", percent and remaining estimate: `идёт: ast
+  1677/1698 файлов 98.8% осталось ~1 с`. A run closes progress on refusal
+  too — with a reason.
 
-### Изменено
+### Changed
 
-- **Вес канала терминов выбран замером, а не на глаз.** С векторами он равен
-  нулю (вектор уже несёт перевод, словарь рядом только размывает точное
-  совпадение: средний ранг 3,4 против 4,9 при весе 0,8), без векторов — 0,8
-  (средний ранг 5,3 → 3,3). Решение применяется автоматически и называется в
-  ответе.
+- **Term channel weight chosen by measurement, not by eye.** With vectors it
+  equals zero (the vector already carries the translation, the dictionary
+  next to it only blurs an exact match: mean rank 3.4 against 4.9 at weight
+  0.8); without vectors — 0.8 (mean rank 5.3 → 3.3). The decision is applied
+  automatically and named in the response.
 
-### Документация
+### Documentation
 
-- `docs/03_implementation/TERMS-AND-GLOSSARY.md` — три слоя словаря, стемминг,
-  ограничитель точности, как расширять.
-- `docs/03_implementation/INDEX-PROGRESS.md` — контракт прогресса.
-- В отчёт добавлены разделы о терминах и прогрессе и **отрицательный
-  результат**: структурная связность выдачи (рёбра между хитами) на этом
-  корпусе не переранжировала ничего (7/10 до и после) — сигнал не внедрён.
+- `docs/03_implementation/TERMS-AND-GLOSSARY.md` — three dictionary layers,
+  stemming, precision limiter, how to extend.
+- `docs/03_implementation/INDEX-PROGRESS.md` — progress contract.
+- The report gained sections on terms and progress and a **negative result**:
+  structural connectivity of output (edges between hits) reranked nothing on
+  this corpus (7/10 before and after) — the signal was not implemented.
 
 ## [0.17.0] — 2026-12-09
 
-### Добавлено
+### Added
 
-- **Семантический слой C#** (`extract/csharp_sem.py`): таблица типов и членов,
-  разрешение ПОЛУЧАТЕЛЯ вызова по типу (`this.M()`, `local.M()`, `field.M()`,
-  `Type.M()`, `new T().M()`), наследование и реализация интерфейсов,
-  переопределения, создание объектов, обращение к полям с видом доступа
-  (`read`/`write`), сводка потока управления (`cf` — счётчики, не блок-схема) и
-  doc-описание сущности. Измерено на корпусе CONBAT: доказанные вызовы
-  `calls` 7 832 → 50 485, эвристика `calls_heuristic` 51 621 → 7 057.
-- **Межфайловая привязка по полному имени** (`indexer._resolve_csharp_members`):
-  цель ищется по `Пространство.Тип.Член`; приоритет — объявление в том же файле,
-  затем единственный кандидат, затем единственный НЕ-копия. При равноправных
-  кандидатах цель не выбирается вовсе — заглушка вместо выдуманной связи.
-- **Операция `entity_card`** (community, возможность `graph`): одним вызовом —
-  кто сущность, кто над ней (владелец, базы, переопределения), кто под ней
-  (члены, наследники), кто её использует (вызовы, создание объектов, чтение и
-  запись полей) — с `provenance` и `confidence` у каждой связи. Поверхность:
-  103 операции, 109 инструментов MCP.
-- **Смысловой ключ чанка** (`semkey.py`): вектор кодирует вид, имя, СЛОВА имени,
-  слова имени файла и описание, а не тело функции; лексический поиск по-прежнему
-  читает полный текст.
-- **Doc-комментарий в чанке**: описание над объявлением попадает в заголовок
-  чанка, в `props["doc"]` и в `text_chunk` вида `docblock`.
+- **C# semantic layer** (`extract/csharp_sem.py`): a table of types and
+  members, resolution of the call RECEIVER by type (`this.M()`,
+  `local.M()`, `field.M()`, `Type.M()`, `new T().M()`), inheritance and
+  interface implementation, overrides, object creation, field access with
+  access kind (`read`/`write`), control-flow summary (`cf` — counters, not a
+  flowchart) and doc description of the entity. Measured on the CONBAT
+  corpus: proven `calls` 7 832 → 50 485, heuristic `calls_heuristic`
+  51 621 → 7 057.
+- **Cross-file binding by full name** (`indexer._resolve_csharp_members`):
+  the target is looked up by `Пространство.Тип.Член`; priority — declaration
+  in the same file, then a single candidate, then a single NON-copy. With
+  equally valid candidates the target is not chosen at all — a stub instead
+  of an invented link.
+- **`entity_card` operation** (community, `graph` capability): in one call —
+  what the entity is, who is above it (owner, bases, overrides), who is
+  below it (members, inheritors), who uses it (calls, object creation, field
+  reads and writes) — with `provenance` and `confidence` on each link.
+  Surface: 103 operations, 109 MCP tools.
+- **Chunk semantic key** (`semkey.py`): the vector encodes kind, name, name
+  WORDS, file name words and description, not the function body; lexical
+  search still reads the full text.
+- **Doc comment in the chunk**: the description above the declaration enters
+  the chunk header, `props["doc"]` and `text_chunk` of kind `docblock`.
 
-### Исправлено
+### Fixed
 
-- **Утечка процессов JVM Joern.** Замер 09.12.2026: 38 живых `java.exe`,
-  33 ГБ заявки на память, исчерпание commit на машине и разрушение репозитория
-  WMI. Причина — у дочернего процесса на Windows нет жизненного цикла родителя,
-  а уборка зависела от WMI, который ломается ровно этим же исчерпанием. Теперь:
-  задание Windows с `KILL_ON_JOB_CLOSE` (`KILL_ON_JOB_CLOSE` убивает JVM при
-  любом завершении родителя), дерево читается Toolhelp32 и убивается
-  `TerminateProcess` (без `taskkill`, который на этой машине отвечает
-  «Out of memory»), `TerminateJobObject` добивает распавшееся дерево, у каждого
-  запуска свой `java.io.tmpdir` (JNA и zstd больше не делят каталог), `prune`
-  не трогает занятые библиотеки, одновременных JVM не больше одной (`JvmGate`),
-  размер кучи по умолчанию — четверть памяти машины (2–8 ГБ), а индексация
-  пишет в отчёт `живых JVM после прогона: N`. Разбор —
-  `docs/03_implementation/JVM-LIFECYCLE.md`, проверка — `tests/test_jvm_lifecycle.py`
-  (27 свойств, включая живой сервер): после прогона `java.exe` — 0.
+- **JVM process leak in Joern.** Measurement 09.12.2026: 38 live `java.exe`,
+  33 GB of memory reservations, commit exhaustion on the machine and
+  destruction of the WMI repository. The cause — a child process on Windows
+  has no parent lifecycle, and cleanup depended on WMI, which breaks by
+  exactly the same exhaustion. Now: a Windows job with `KILL_ON_JOB_CLOSE`
+  (`KILL_ON_JOB_CLOSE` kills the JVM on any termination of the parent), the
+  tree is read by Toolhelp32 and killed by `TerminateProcess` (without
+  `taskkill`, which answers "Out of memory" on this machine),
+  `TerminateJobObject` finishes off a broken tree, every run has its own
+  `java.io.tmpdir` (JNA and zstd no longer share a directory), `prune` does
+  not touch busy libraries, no more than one JVM at a time (`JvmGate`), the
+  default heap size is a quarter of the machine's memory (2–8 GB), and
+  indexing writes to the report `живых JVM после прогона: N`. Analysis —
+  `docs/03_implementation/JVM-LIFECYCLE.md`, check —
+  `tests/test_jvm_lifecycle.py` (27 properties, including the live server):
+  after a run `java.exe` — 0.
 
-### Изменено
+### Changed
 
-- **Слияние каналов поиска**: вес вектора 0,6 → 1,0 (ключ стал смысловым, и
-  приглушать канал больше не за что) и поправка по РОЛИ документа: план, отчёт,
-  changelog и заметки идут ниже кода, документ из выдачи не исчезает.
-  Измерено на десяти опорных вопросах CONBAT: `search` 4 → 7 попаданий из 10,
-  вместе с карточкой — 10 из 10.
-- `LangProfile.semantic_types`: у языка с семантическим слоем общий путь больше
-  не строит вызовы и наследование — иначе одно ребро попадало бы в граф дважды.
+- **Search channel fusion**: vector weight 0.6 → 1.0 (the key became
+  semantic, and there is no longer a reason to muffle the channel) and a
+  document ROLE correction: plan, report, changelog and notes rank below
+  code, a document from the output does not disappear. Measured on ten
+  CONBAT reference questions: `search` 4 → 7 hits of 10, with the card —
+  10 of 10.
+- `LangProfile.semantic_types`: for a language with a semantic layer the
+  common path no longer builds calls and inheritance — otherwise one edge
+  would enter the graph twice.
 
-### Документация
+### Documentation
 
-- `docs/03_implementation/ADDING-LANGUAGES.md` — как добавить язык так, чтобы он
-  давал точные факты, а не «файл виден, структуры нет».
-- `docs/03_implementation/CSHARP-SEMANTICS.md` — контракт слоя.
-- `docs/03_implementation/REPORT-CSHARP-SEARCH-UPGRADE.md` — отчёт с тремя
-  вариантами замера (без RAGRAF, текущая версия, новая).
+- `docs/03_implementation/ADDING-LANGUAGES.md` — how to add a language so
+  that it yields exact facts, not "the file is visible, there is no
+  structure".
+- `docs/03_implementation/CSHARP-SEMANTICS.md` — the layer contract.
+- `docs/03_implementation/REPORT-CSHARP-SEARCH-UPGRADE.md` — a report with
+  three measurement variants (without RAGRAF, current version, new one).
 
 ## [0.16.0] — 2026-12-09
 
-### Добавлено
+### Added
 
-- **Навыки поверх MCP (SEP-2640).** Сервер объявляет расширение
-  `io.modelcontextprotocol/skills` и отдаёт `skills/list`, `skills/get`,
-  `skill://`-ресурсы и `resources/directory/read`. Каждая запись несёт дословный
-  frontmatter и ВСЕ файлы навыка с `sha256` и размером; лимиты 512 файлов / 16 МиБ
-  проверяются до чтения. Чтение файла не выдаёт себя за активацию навыка.
-  Возможность `skills-mcp` (community): `skill_sources`, `skill_entry`.
-- **Обмен навыками между харнессами** (`skill-exchange`, pro): бандл с навыками,
-  профилем агента, инструкциями и манифестом хэшей; импорт в целевой клиент
-  планом (форму агента выбирает по `config-schema.json` сборки — V1 `agent` или
-  V2 `agents`), с резервной копией, идемпотентностью и откатом по `operation_id`;
-  сверка целостности (`skill_verify`), включая отпечаток содержимого.
-- **HTTP-каталог навыков** рядом с бандлом: форма opencode (`index.json`,
-  `version` как метка содержимого) и discovery `agent-skills` 0.2.0
-  (`/.well-known/agent-skills/index.json`). Клиент со `skills.urls` обновляет
-  навыки без повторного импорта.
-- **Подпись бандла Ed25519** (`skill-attestation`, enterprise): подпись лежит в
-  манифесте, проверяется `skill_verify`; без ключа — отказ, а не «выглядит как
-  подписано».
-- Пять наборов проверок в группе `core`: `test_skill_pack`, `test_skill_mcp`,
-  `test_skill_exchange`, `test_skill_http`, `test_skill_sign` (172 свойства,
-  все герметичны).
+- **Skills over MCP (SEP-2640).** The server declares the
+  `io.modelcontextprotocol/skills` extension and serves `skills/list`,
+  `skills/get`, `skill://` resources and `resources/directory/read`. Each
+  record carries verbatim frontmatter and ALL files of the skill with
+  `sha256` and size; limits of 512 files / 16 MiB are checked before reading.
+  Reading a file does not pass itself off as skill activation. Capability
+  `skills-mcp` (community): `skill_sources`, `skill_entry`.
+- **Skill exchange between harnesses** (`skill-exchange`, pro): a bundle with
+  skills, agent profile, instructions and a hash manifest; import into the
+  target client as a plan (it picks the agent form from the build's
+  `config-schema.json` — V1 `agent` or V2 `agents`), with backup,
+  idempotency and rollback by `operation_id`; integrity check
+  (`skill_verify`), including the content fingerprint.
+- **HTTP skill catalog** next to the bundle: opencode form (`index.json`,
+  `version` as a content label) and `agent-skills` 0.2.0 discovery
+  (`/.well-known/agent-skills/index.json`). A client with `skills.urls`
+  updates skills without re-importing.
+- **Ed25519 bundle signature** (`skill-attestation`, enterprise): the
+  signature lies in the manifest and is checked by `skill_verify`; without a
+  key — refusal, not "looks like signed".
+- Five check sets in the `core` group: `test_skill_pack`, `test_skill_mcp`,
+  `test_skill_exchange`, `test_skill_http`, `test_skill_sign` (172
+  properties, all hermetic).
 
-### Изменено
+### Changed
 
-- Поверхность: 102 операции фасада, 108 инструментов MCP, 28 возможностей
-  (18 в Pro). Чекер конвенций — 56 проверок.
-- `integrations/index.json` получил блок `skills` у каждого продукта: корни
-  навыков, форма конфигурации, нужен ли перезапуск. Это единственное место, где
-  объявлены источники — второй список в коде не заводится.
+- Surface: 102 facade operations, 108 MCP tools, 28 capabilities (18 in
+  Pro). Convention checker — 56 checks.
+- `integrations/index.json` gained a `skills` block on each product: skill
+  roots, configuration form, whether a restart is needed. This is the only
+  place where sources are declared — a second list is not created in code.
 
-### Исправлено (найдено при реализации)
+### Fixed (found during implementation)
 
-- `--project` у `query` совпадал по `dest` с глобальным `--project <конфиг>` и
-  обнулял выбор корпуса: переименован в `--project-dir`.
-- Относительный путь бандла попадал в `skills.paths`; `~` в пути конфигурации
-  склеивался с корнем корпуса; политика `skip` применялась к слиянию
-  конфигурации (навыки регистрировались, ключ не записывался).
+- `--project` on `query` matched by `dest` with the global `--project
+  <config>` and nulled the corpus selection: renamed to `--project-dir`.
+- A relative bundle path got into `skills.paths`; `~` in the configuration
+  path was glued to the corpus root; the `skip` policy was applied to the
+  configuration merge (skills registered, key not written).
 
 
 ## [0.15.1] — 2026-12-08
 
-### Исправлено
+### Fixed
 
-- **Закрытый модуль больше не уезжает в Community-сборку.** Без исключения в
-  общем манифесте `src/ragraf/communities.py` и его проверка попадали в
-  публикуемое дерево, хотя объявлены закрытыми в Enterprise — то есть граница
-  издания была только на бумаге. Проверяльщик поставки поймал это на своей
-  же сборке. Заодно возможность `community-hierarchy` названа в инвентаре
-  цепочки изданий и в лицензии — без этого проверки отказывали: возможность
-  есть, а в документах её нет.
-- **Числа поверхности в документах приведены к коду**: 96 операций фасада и
-  102 инструмента MCP — в статье, руководствах интеграции, паспорте и
-  альт-текстах социального превью шести README. Прежние 95 и 101 остались от
-  предыдущего выпуска.
-- **Контракт операций подтверждён целиком**: новые `communities` и
-  `ragraf_communities` приняты человеком (`contract_pin_approve`), иначе вы-
-  пуск останавливался на расхождении контракта.
+- **A closed module no longer rides into the Community build.** Without an
+  exclusion in the common manifest, `src/ragraf/communities.py` and its
+  check got into the published tree, although declared closed in
+  Enterprise — that is, the edition boundary existed only on paper. The
+  delivery verifier caught it on its own build. Along the way, the
+  `community-hierarchy` capability is named in the edition chain inventory
+  and in the license — without that, checks refused: the capability exists,
+  but it is not in the documents.
+- **Surface numbers in documents brought in line with the code**: 96 facade
+  operations and 102 MCP tools — in the article, integration guides, the
+  passport and alt texts of social previews of six READMEs. The old 95 and
+  101 remained from the previous release.
+- **The operations contract confirmed in full**: the new `communities` and
+  `ragraf_communities` were accepted by a human (`contract_pin_approve`),
+  otherwise the release stopped at contract divergence.
 
 ## [0.15.0] — 2026-12-07
 
-### Добавлено
+### Added
 
-- **Иерархия сообществ: подсистемы корпуса и отчёт на сообщество.** Операция
-  `communities` (инструмент `ragraf_communities`, возможность `community-hierarchy`,
-  издание enterprise, важность 10/10). Два режима: `paths` — группа = каталог,
-  уровень = число отрезанных сегментов пути (работает на любом корпусе); `graph` —
-  кластеры по связям файлов детерминированным распространением меток (не случайный
-  Leiden) с отказом, когда доказанных межфайловых рёбер меньше порога. У сообщества:
-  файлы, внутренние и внешние рёбра с разделением `proven`/`derived`, сцепление,
-  центральный файл, находки и детерминированная сводка; `llm=true` добавляет отчёт
-  моделью, негодный ответ отвергается с причиной. Проверка — 24 свойства.
-- **Оценочный прогон набора вопросов против индекса.** Операция `bench_run`
-  (инструмент `ragraf_bench_run`, возможность `bench-harness`, enterprise,
-  важность 10/10): закрытая схема набора, четыре судьи без модели (определение
-  символа, путь вызовов, устройство возможности, достаточность контекста),
-  `unknown` не входит в знаменатель, уехавший эталон виден как `truth=drift`.
-  Адаптер GraphRAG-Bench — `tools/bench/run_ragraf.py` (шаги prepare/run/report).
+- **Community hierarchy: corpus subsystems and a per-community report.**
+  Operation `communities` (tool `ragraf_communities`, capability
+  `community-hierarchy`, enterprise edition, importance 10/10). Two modes:
+  `paths` — group = directory, level = number of trimmed path segments
+  (works on any corpus); `graph` — clusters by file links by deterministic
+  label propagation (not random Leiden) with refusal when proven cross-file
+  edges are below the threshold. A community has: files, internal and
+  external edges with a `proven`/`derived` split, coupling, central file,
+  findings and a deterministic summary; `llm=true` adds a model report, and
+  an unfit answer is rejected with a reason. Check — 24 properties.
+- **Evaluation run of the question set against the index.** Operation
+  `bench_run` (tool `ragraf_bench_run`, capability `bench-harness`,
+  enterprise, importance 10/10): a closed set schema, four judges without a
+  model (symbol definition, call path, capability arrangement, context
+  sufficiency), `unknown` is not included in the denominator, a drifted
+  reference is visible as `truth=drift`. GraphRAG-Bench adapter —
+  `tools/bench/run_ragraf.py` (prepare/run/report steps).
 
-### Измерено
+### Measured
 
-- **Межфайловые вызовы в индексе почти не разрешены**: 6 доказанных рёбер вида
-  `calls` на 1062 файла. Причина в коде: резолвер разбирает только строковые
-  заглушки `@ext:method:%`, а языки, где вызов даёт узел `external`, не
-  разбираются вовсе (83 305 таких рёбер, 68 189 имён неоднозначны). Поэтому
-  кластеризация по вызовам на этом корпусе отказывает с причиной, а иерархия
-  строится по раскладке; ремонт резолвера — отдельная работа.
+- **Cross-file calls in the index are almost unresolved**: 6 proven edges of
+  kind `calls` per 1062 files. The cause is in the code: the resolver parses
+  only string stubs `@ext:method:%`, and languages where a call yields an
+  `external` node are not parsed at all (83 305 such edges, 68 189 names
+  ambiguous). Therefore call clustering on this corpus refuses with a
+  reason, and the hierarchy is built by layout; repairing the resolver is
+  separate work.
 
 ## [0.14.2] — 2026-12-01
 
-### Исправлено
+### Fixed
 
-- **Статус больше не объявляет вектор недоступным при живых векторах.**
-  `op_index_status` читал ключ `vectors`, которого `lexvec.counts()` не возвращает
-  никогда (там `vec_chunk`). Ответ говорил «вектор: НЕДОСТУПЕН» при 22 406 живых
-  векторах в собственном корпусе и 31 154 в CONBAT `rev-0013`, а проверка качества
-  на том же состоянии печатала `ok` с тем же числом — отчёт расходился сам с
-  собой. Проверка — `tests/test_vector_layer.py` (14 свойств, три приманки).
-- **Векторный поиск не отдаёт пусто, если ближайшие соседи чужие.** `search_vector`
-  брал `limit*3` соседей из `vec0`, где лежат векторы ВСЕХ ревизий: замер 30.11.2026
-  на CONBAT `rev-0014` — из 15 соседей ревизии принадлежал 0, из 100 — 14. Теперь
-  выборка расширяется шагами до `VECTOR_NEIGHBOUR_CAP = 4096`; выдача проверяется
-  приманкой из 60 мёртвых векторов ровно в точке запроса.
+- **Status no longer declares the vector unavailable with live vectors.**
+  `op_index_status` read key `vectors`, which `lexvec.counts()` never
+  returns (there it is `vec_chunk`). The answer said "vector: UNAVAILABLE"
+  with 22 406 live vectors in its own corpus and 31 154 in CONBAT `rev-0013`,
+  while the quality check on the same state printed `ok` with the same
+  number — the report disagreed with itself. Check —
+  `tests/test_vector_layer.py` (14 properties, three canaries).
+- **Vector search does not return empty if the nearest neighbours are
+  foreign.** `search_vector` took `limit*3` neighbours from `vec0`, where
+  vectors of ALL revisions lie: measurement 30.11.2026 on CONBAT `rev-0014`
+  — of 15 neighbours 0 belonged to the revision, of 100 — 14. Now the sample
+  expands in steps up to `VECTOR_NEIGHBOUR_CAP = 4096`; the output is checked
+  by a canary of 60 dead vectors at exactly the query point.
 
-### Добавлено
+### Added
 
-- **Пакет доработок по замеру A/B (W1–W9).** Чтение больше не пересобирает индекс
-  (`index.read_reindex: false`, устаревание приходит полем `stale` с причиной;
-  `tests/test_read_no_reindex.py` — 14 свойств); `_ab` и копии рабочих каталогов
-  объявлены исключениями, а `ensure` называет долю путей-копий (21 свойство);
-  модуль `canon.py` различает копию и канон и отдаёт это в хите (`copy_of`,
-  `copy_kind`, `rank_penalty`) — 17; `synonyms.yaml` добавляет слова к запросу и
-  печатает сработавшие понятия — 10; `callers`/`callees` несут
-  `proven`/`cpg`/`proven_reason`, без CPG `proven` ложно всегда — 20;
-  `query grep --grep <regex>` даёт исчерпывающий перебор, а не топ — 11;
-  `RAGRAF_MEASURE=<jsonl>` пишет замер каждой операции — 18. Сводка раздела —
-  внутренний паспорт проекта, §19; прогон 01.12.2026: 111 свойств, 0 провалов.
-- **Замер стоимости ответа — три числа вместо формулировки.**
-  `tools/measure_token_economy.py` считает токены (`tiktoken`, `o200k_base`)
-  вывода четырёх каналов (`rg`, векторный чанк, гибридный `search`, `symbol`) на
-  фиксированном наборе вопросов (`tools/data/token_economy_conbat.json`) и рядом
-  печатает попадание в ожидаемый путь. Условия, числа и границы —
-  `docs/03_implementation/TOKEN-ECONOMY.md`. Замер на CONBAT `rev-0014`: `rg`
-  18 995 токенов на вопрос (7 из 7), векторный чанк 275 (0 из 7), гибридный `search`
-  878 (4 из 7), `symbol` 1 458 (7 из 7); с фильтром «только код» — 118 (2 из 7),
-  237 (1 из 7). Инструмент отказывает, если канал вернул пустой вывод: нулевая
-  стоимость без ответа — несостоявшийся замер, а не экономия.
+- **Bundle of improvements from the A/B measurement (W1–W9).** Reading no
+  longer rebuilds the index (`index.read_reindex: false`, staleness arrives
+  as the `stale` field with a reason; `tests/test_read_no_reindex.py` — 14
+  properties); `_ab` and copies of working directories are declared as
+  exclusions, and `ensure` names the share of copy paths (21 properties);
+  module `canon.py` distinguishes copy and canon and returns this in the hit
+  (`copy_of`, `copy_kind`, `rank_penalty`) — 17; `synonyms.yaml` adds words
+  to the query and prints the matched concepts — 10; `callers`/`callees`
+  carry `proven`/`cpg`/`proven_reason`, without CPG `proven` is always false
+  — 20; `query grep --grep <regex>` gives an exhaustive scan, not a top — 11;
+  `RAGRAF_MEASURE=<jsonl>` records the measurement of each operation — 18.
+  Section summary — internal project passport, §19; run 01.12.2026: 111
+  properties, 0 failures.
+- **Answer cost measurement — three numbers instead of a phrase.**
+  `tools/measure_token_economy.py` counts tokens (`tiktoken`, `o200k_base`)
+  of the output of four channels (`rg`, vector chunk, hybrid `search`,
+  `symbol`) on a fixed question set (`tools/data/token_economy_conbat.json`)
+  and next to it prints the hit of the expected path. Conditions, numbers
+  and boundaries — `docs/03_implementation/TOKEN-ECONOMY.md`. Measurement on
+  CONBAT `rev-0014`: `rg` 18 995 tokens per question (7 of 7), vector chunk
+  275 (0 of 7), hybrid `search` 878 (4 of 7), `symbol` 1 458 (7 of 7); with
+  the "code only" filter — 118 (2 of 7), 237 (1 of 7). The tool refuses if a
+  channel returned empty output: zero cost without an answer is a failed
+  measurement, not a saving.
 
 ## [0.14.1] — 2026-11-30
 
-### Добавлено
+### Added
 
-- **Правило уровня лицензии: важность доработки решает издание.** Указание владельца
-  30.11.2026: новые доработки делаются только для Pro и Enterprise; в Pro работают
-  важностью до 7/10 включительно, в Enterprise — все. Порог объявлен ДАННЫМИ
-  (`importance_policy.pro_max` в `src/ragraf/edition_baseline.json`), а не условием в
-  коде; у возможности может быть поле `importance` (1..10). `baseline_problems`
-  отказывает в загрузке, если возможность важнее порога объявлена в `pro`, а отказ на
-  Pro называет важность причиной (`importance_note`). Проверка —
-  `tests/test_editions.py`: 132 свойства, три приманки (9/10 в pro, 11, важность без
-  объявленного порога).
-- **Автопилот очереди идей и проверка git-бота.** `tools/release/check_ci_health.py`
-  читает СОСТОЯНИЕ репозитория, а не лог: прогоны CI по коммиту, Dependabot, CodeQL,
-  сканирование секретов; коды 0/1/2, «прогон ещё идёт» успехом не считается,
-  недоступное по тарифу помечается `[N/A]` и за проверенное не выдаётся. Регламент
-  суточного цикла — `docs/03_implementation/IDEAS-AUTOPILOT.md`.
+- **License-level rule: the importance of a change is decided by the edition.** Owner's
+  instruction of 30.11.2026: new changes are made only for Pro and Enterprise; in Pro
+  those with importance up to 7/10 inclusive work, in Enterprise — all. The threshold is
+  declared as DATA (`importance_policy.pro_max` in `src/ragraf/edition_baseline.json`),
+  not as a condition in code; a feature may carry an `importance` field (1..10).
+  `baseline_problems` refuses to load if a feature more important than the threshold is
+  declared in `pro`, and the refusal on Pro names importance as the reason
+  (`importance_note`). Check — `tests/test_editions.py`: 132 properties, three bait cases
+  (9/10 in pro, 11, importance without a declared threshold).
+- **Ideas queue autopilot and git-bot check.** `tools/release/check_ci_health.py`
+  reads the REPOSITORY STATE, not a log: CI runs for the commit, Dependabot, CodeQL,
+  secret scanning; codes 0/1/2, "a run is still in progress" is not treated as success,
+  something unavailable on the plan is marked `[N/A]` and is not passed off as verified.
+  The daily-cycle procedure — `docs/03_implementation/IDEAS-AUTOPILOT.md`.
 
-### Изменено
+### Changed
 
-- В приватном репозитории включены Dependabot alerts и automated security fixes
-  (30.11.2026); открытых алертов 0. CodeQL и сканирование секретов на приватном
-  тарифе недоступны — это названо, а не выдано за «чисто».
+- In the private repository Dependabot alerts and automated security fixes were enabled
+  (30.11.2026); 0 open alerts. CodeQL and secret scanning are unavailable on the private
+  plan — this is stated, not passed off as "clean".
 
 ## [0.14.0] — 2026-11-29
 
-### Добавлено
+### Added
 
-- **Возможность `invariant-pin` (Pro): инварианты как факты первого класса.** Ограничение
-  теперь записывается ключом, утверждением, машинной пробой и адресом происхождения
-  `путь:строка`, который обязан существовать в корпусе. Набор append-only — правка и
-  удаление строки падают на триггере базы, а второй пин на тот же ключ отвергается.
-  Снятие — две части: `invariant_release` (ограничение убрано из системы, названы причина
-  и место), затем `invariant_unpin`; второй без первого отвергается, как и второй при
-  ЖИВОМ ограничении (`constraint_present`), и при недоказанном отсутствии
-  (`unverifiable_constraint`). `retire` — отдельный факт «это не было инвариантом»:
-  запись остаётся в журнале. Проверка `invariant_verify` читает ВЕСЬ набор по текущему
-  состоянию (символ, связь с проверкой направления, контрольная сумма, объявленный скрипт,
-  честное `manual`), списка изменённых файлов у неё нет; вердикты `hold` / `partial` /
-  `broken` / `empty`; два прогона на неизменённом состоянии дают один `digest`. Мутация
-  `invariant_mutation` объявляет область шаблонами, снимает копию в `.ragraf/mutations/`
-  и на нарушении возвращает ВСЮ область, а не чинит место; файлы вне области называются
-  (`outside_scope`), статус становится `partial_rollback`. Шесть операций фасада, шесть
-  инструментов MCP, проверка `tests/test_invariants.py` (61 свойство); документ —
+- **Feature `invariant-pin` (Pro): invariants as first-class facts.** A constraint is
+  now recorded with a key, a statement, a machine probe and a provenance address
+  `path:line` that must exist in the corpus. The set is append-only — updating and deleting a row fail
+  on a database trigger, and a second pin on the same key is rejected.
+  Release is in two parts: `invariant_release` (the constraint has been removed from the system;
+  reason and place are named), then `invariant_unpin`; the second without the first is rejected, as is
+  the second with a LIVE constraint (`constraint_present`), and with an unproven absence
+  (`unverifiable_constraint`). `retire` is a separate fact "this was not an invariant":
+  the record stays in the journal. The `invariant_verify` check reads the ENTIRE set against the current
+  state (symbol, link to a direction check, checksum, declared script, honest `manual`);
+  it has no list of changed files; verdicts `hold` / `partial` / `broken` / `empty`; two runs on
+  unchanged state produce the same `digest`. The `invariant_mutation` mutation declares the scope as patterns, takes a copy in `.ragraf/mutations/`
+  and on violation restores the WHOLE scope instead of fixing the place; files outside the scope are named
+  (`outside_scope`), the status becomes `partial_rollback`. Six facade operations, six
+  MCP tools, check `tests/test_invariants.py` (61 properties); document —
   `docs/03_implementation/INVARIANTS.md`.
 
-### Исправлено
+### Fixed
 
-- **Фасад читал прежний файл хранилища после переиндексации.** Переиндексация заменяет
-  `graph.sqlite`, и соединение, открытое до неё, продолжало читать старый файл: проба
-  видела `rev-0001` при активной `rev-0004`, объявляла живую связь нарушенной, и здоровая
-  мутация откатывалась. Теперь после пересбора хранилища переоткрываются.
-- **`rev_info` не сверял паспорт ревизии на первом чтении после сброса кэша.** Ветка
-  холодного кэша отдавала указатель `rev.json` без сверки с запечатанной ревизией, а
-  следующий вызов — ещё и прежний `_rev_guard`; это тот же класс, что замер 31.10.2026
-  (указатель на удалённую ротацией ревизию), но другая ветка. Сверка применяется и там.
-- **Узлы-заглушки удовлетворяли инвариант «символ существует».** Индекс создаёт узел без
-  файла и строки для цели, которой в корпусе нет; после удаления символа заглушка
-  оставалась, и проверка говорила `hold`. Узлы без `path` отбрасываются: факт без
-  `path:line` здесь не факт.
+- **The facade read the previous storage file after reindexing.** Reindexing replaces
+  `graph.sqlite`, and a connection opened before it kept reading the old file: the probe
+  saw `rev-0001` while `rev-0004` was active, declared the live link broken, and a healthy
+  mutation was rolled back. Now storage is reopened after rebuilding.
+- **`rev_info` did not verify the revision passport on the first read after cache reset.** The
+  cold-cache branch returned the `rev.json` pointer without checking it against the sealed revision, and the
+  next call — also the previous `_rev_guard`; this is the same class as the measurement of 31.10.2026
+  (a pointer to a revision deleted by rotation), but a different branch. The check is applied there too.
+- **Stub nodes satisfied the "symbol exists" invariant.** The index creates a node without
+  a file and line for a target that is not in the corpus; after the symbol was deleted the stub
+  remained, and the check said `hold`. Nodes without `path` are dropped: a fact without
+  `path:line` is not a fact here.
 
 ## [0.13.20] — 2026-11-24
 
-### Исправлено
+### Fixed
 
-- **Публикация без архива больше не уходит наружу.** Измерено на 0.13.19: `--publish` без
-  `--archive` сделал коммит `83b6e75`, поставил и запушил тег `v0.13.19`, и только после этого
-  оказалось, что выкладывать нечего — выгрузка релиза пропускалась молча. Теперь архив
-  проверяется ПЕРВЫМ шагом публикации: нет архива или файла по указанному пути — отказ
-  окружения (код 2), и ни коммит, ни тег не трогаются; режим `--check` архива не требует, потому что ничего не меняет. Проверка — `tests/test_publish_archive.py`
-  (8 свойств) в наборе ядра.
-- **Блок «Что нового» на /editions перестал быть рукописью.** Он называл 0.13.11 при шапке
-  v0.13.19, и ни один гейт этого не видел: версия стояла литералом в коде (`0.3.1` — значение
-  по умолчанию) и в семи переводах. Теперь версия, тег, адрес релиза и число пунктов берутся
-  из снимка `content/release-notes.php`, который собирает `tools/sync-release-notes.py` из
-  верхнего раздела `community/CHANGELOG.md` и `__version__`; страница подставляет версию
-  через `%s`, поэтому набрать её в переводе больше нельзя. Расхождение ловит
-  `tools/check-release-notes.php` (три негативных прогона: подмена версии, пропавший пункт,
-  литерал версии в переводе).
-- **Отчёт о поставке 0.13.19 сверен с живым деревом числами и байтами.** Числа совпали:
-  тройка README (1 022 файла / 7 596 узлов / 107 099 рёбер), поверхность (87 операций,
-  94 инструмента, 26 подкоманд, 29 + 41 язык, 87 форматов, 22 возможности) и вердикт
-  `RELEASE-REPORT.md`. Побайтово: из 963 файлов архива 940 совпали с живым деревом, 5
-  разошлись и у каждого есть причина (поднятая версия в трёх местах, список наборов раннера
-  и защита архива в публикации — правки этого выпуска), 18 лежат только в архиве: это
-  обвязка поставки, которую сборка кладёт в корень из `community/`. Различий без причины —
-  ноль.
+- **A publication without an archive no longer goes out.** Measured on 0.13.19: `--publish` without
+  `--archive` made commit `83b6e75`, set and pushed tag `v0.13.19`, and only after that
+  it turned out there was nothing to upload — the release upload was skipped silently. Now the archive
+  is checked as the FIRST publishing step: no archive or no file at the specified path — environment
+  refusal (code 2), and neither the commit nor the tag is touched; `--check` mode does not require an archive because it changes nothing. Check — `tests/test_publish_archive.py`
+  (8 properties) in the core suite.
+- **The "What's New" block on /editions stopped being hand-written.** It named 0.13.11 while the header
+  said v0.13.19, and no gate saw it: the version stood as a literal in the code (`0.3.1` — the default
+  value) and in seven translations. Now the version, tag, release URL and item count are taken
+  from the snapshot `content/release-notes.php`, which `tools/sync-release-notes.py` builds from
+  the top section of `community/CHANGELOG.md` and `__version__`; the page substitutes the version
+  via `%s`, so it can no longer be typed in a translation. A mismatch is caught by
+  `tools/check-release-notes.php` (three negative runs: version substitution, a missing item,
+  a version literal in a translation).
+- **The 0.13.19 delivery report was reconciled with the live tree by numbers and bytes.** The numbers matched:
+  the README triple (1 022 files / 7 596 nodes / 107 099 edges), the surface (87 operations,
+  94 tools, 26 subcommands, 29 + 41 languages, 87 formats, 22 features) and the verdict
+  in `RELEASE-REPORT.md`. Byte-wise: of 963 files in the archive, 940 matched the live tree, 5
+  differed and each has a reason (a raised version in three places, the runner's suite list
+  and the archive guard in publishing — changes of this release), 18 exist only in the archive: this is
+  the delivery wrapper that the build puts in the root from `community/`. Differences without a reason —
+  zero.
 
 ## [0.13.19] — 2026-11-24
 
-### Добавлено
+### Added
 
-- **`tools/fix_line_refs.py` — ремонт адресов `файл:строка` по правилу.** Измерено в блоке 25:
-  правки ядра сдвинули 28 адресов, а автоматический пересчёт «по похожему абзацу» испортил
-  документы (104 «исправления», восстановление вручную): в абзаце несколько ссылок на один
-  файл, и маркер одного утверждения применялся к соседям. Правило инструмента: одна пара —
-  одна ссылка; при равенстве расстояний РАЗНЫХ адресов — отказ; диапазон проверяется
-  попаданием (покрывает маркер — править нечего, не покрывает — отказ); признак из отчёта
-  обязан встречаться однозначно в пределах ±60 строк. Есть `--dry-run` (по умолчанию),
-  `--apply` и идемпотентность: второй прогон на неизменённом дереве не меняет ни байта.
-- **53-я проверка чекера** `Test-RefsAreFixedByRule` плюс `tools/check_fix_refs_rule.py`:
-  восемь приманок — выбор ближайшей ссылки, отказ при равных расстояниях разных адресов,
-  две записи на один адрес (не отказ), диапазон с маркером внутри и мимо, признак дважды.
+- **`tools/fix_line_refs.py` — repairing `file:line` addresses by rule.** Measured in block 25:
+  core edits shifted 28 addresses, and automatic recalculation "by a similar paragraph" ruined
+  documents (104 "fixes", restored by hand): a paragraph has several links to one file, and the marker of one statement was applied to its neighbours. The tool's rule: one pair —
+  one link; when distances to DIFFERENT addresses are equal — refusal; a range is checked by containment
+  (it covers the marker — nothing to fix, it does not cover — refusal); the token from the report
+  must occur unambiguously within ±60 lines. There is `--dry-run` (default),
+  `--apply` and idempotency: a second run on an unchanged tree changes not a single byte.
+- **53rd checker check** `Test-RefsAreFixedByRule` plus `tools/check_fix_refs_rule.py`:
+  eight bait cases — choosing the nearest link, refusal at equal distances of different addresses,
+  two entries for one address (not a refusal), a range with the marker inside and outside, the token twice.
 
-### Исправлено
+### Fixed
 
-- **Повтор публикации после сбоя на выгрузке релиза был невозможен.** Измерено на этом
-  выпуске: `publish_release.py --publish` дошёл до коммита и тега (`83b6e75`, `v0.13.19`) и
-  упал на выгрузке; повтор дважды отказал «голова таблицы разошлась со сборкой», хотя состояние
-  названо возобновляемым. Причина: `tools/release/check_sources_lag.py --mode build` требовал,
-  чтобы таблица называла ТЕКУЩУЮ голову клона, а голова уже сдвинулась на релизный коммит.
-  Теперь расхождение на один коммит принимается только при побайтовом совпадении сборки с
-  рабочим деревом головы (коммитить нечего — это та же сборка); посторонний коммит, отличие
-  в байте, отсутствующий файл головы и расстояние в два коммита остаются отказом.
-  Проверка — `tests/test_publish_resume.py` (8 свойств) в наборе ядра.
+- **Repeating a publication after a failure at the release upload was impossible.** Measured on this
+  release: `publish_release.py --publish` reached the commit and tag (`83b6e75`, `v0.13.19`) and
+  failed at the upload; the repeat refused twice with "the table head diverged from the build", although the state
+  is described as resumable. The reason: `tools/release/check_sources_lag.py --mode build` required
+  the table to name the CURRENT clone head, while the head had already moved to the release commit.
+  Now a one-commit divergence is accepted only when the build matches the working tree of the head
+  byte for byte (nothing to commit — it is the same build); a foreign commit, a one-byte difference,
+  a missing head file and a distance of two commits remain a refusal.
+  Check — `tests/test_publish_resume.py` (8 properties) in the core suite.
 
-### Измерено
+### Measured
 
-- **Пары адресов: объявлено 332, «объявлено, а не проверяется» — ноль.** У 329 ссылка равна
-  строке маркера, у 2 маркер лежит в указанном диапазоне; 97 ссылок объявлены с причиной и
-  1 иллюстративная — это не пары.
-- **Снят устаревший пункт о пробелах покрытия** («раннера нет»): раннер
-  `tools/check_all.py` появился в блоке 20, а адрес `selftest` (`cli.py:906`) не существовал —
-  функция объявлена на 2282.
+- **Address pairs: 332 declared, "declared but not checked" — zero.** Of these, 329 links equal
+  the marker line, for 2 the marker lies within the specified range; 97 links are declared with a reason and
+  1 is illustrative — these are not pairs.
+- **A stale item about coverage gaps was removed** ("there is no runner"): the runner
+  `tools/check_all.py` appeared in block 20, and the `selftest` address (`cli.py:906`) did not exist —
+  the function is declared at 2282.
 
 ## [0.13.18] — 2026-11-23
 
-### Исправлено
+### Fixed
 
-- **Предел прогона `index.budget_seconds` теперь применяется.** Настройка была объявлена и
-  читалась, но пути `index`/`reindex` не передавали её индексатору: при `None` предела нет
-  вовсе. Замер на копии корпуса (3 129 файлов, предел 60 с): прогон шёл **435 с**.
-- **Точки контроля бюджета стоят в тех циклах, где идёт время.** Счётчик групп рос только у
-  разрешённых групп, а основное время уходило в цикл привязки ссылок `@ext:<fqn>`, где на
-  каждое ребро идёт поиск `fqn LIKE '%<target>'`. Стадии до отказа: `scan` 3,6 с, `ast`
-  27,8 с, `load` 9,6 с, остальные ~390 с — там. После правки прогон встаёт за **63,7 с** при
-  пределе 60 с.
-- **Переключение сбора структуры баз видно в отпечатке конфигурации.** Замер: `config_hash`
-  совпадал у `db.enabled: false` и `true` (34329a07e1dda0dd), поэтому включение сбора не
-  делало ревизию несопоставимой, и живой слой не собирался бы никогда.
-- **Индекс по `node(rev_id, name)`.** Разрешение имён искало кандидатов перебором всех узлов
-  ревизии (`EXPLAIN`: `SEARCH node USING INDEX idx_node_kind`); теперь —
+- **The `index.budget_seconds` run limit is now applied.** The setting was declared and
+  read, but the `index`/`reindex` paths did not pass it to the indexer: with `None` there is no limit
+  at all. Measurement on a copy of the corpus (3 129 files, 60 s limit): the run took **435 s**.
+- **Budget checkpoints now stand in the loops where time is spent.** The group counter grew only for
+  allowed groups, while the bulk of the time went into the `@ext:<fqn>` link-binding loop, where
+  each edge does an `fqn LIKE '%<target>'` lookup. Stages before refusal: `scan` 3.6 s, `ast`
+  27.8 s, `load` 9.6 s, the rest ~390 s — there. After the fix the run stops in **63.7 s** with
+  a 60 s limit.
+- **Switching database structure collection on is visible in the configuration fingerprint.** Measurement: `config_hash`
+  was the same for `db.enabled: false` and `true` (34329a07e1dda0dd), so enabling collection did not
+  make the revision incomparable, and the live layer would never have been built.
+- **Index on `node(rev_id, name)`.** Name resolution looked for candidates by scanning all nodes of the
+  revision (`EXPLAIN`: `SEARCH node USING INDEX idx_node_kind`); now —
   `idx_node_name (rev_id=? AND name=?)`.
-- **Набор проверок не имеет права прятать своё падение.** `tests/test_client_report.py`
-  заканчивался `finally { …; raise SystemExit }`, а выход из `finally` подавляет исключение:
-  набор печатал «провалено 0» и выходил с кодом 0, не дойдя до конца. Новая 52-я проверка
-  чекера (`tools/check_test_finally.py`) находит этот класс разбором AST, с приманками.
+- **The test suite has no right to hide its failure.** `tests/test_client_report.py` ended with
+  `finally { …; raise SystemExit }`, and exiting from `finally` suppresses the exception: the
+  suite printed "failed 0" and exited with code 0 without reaching the end. A new 52nd checker check
+  (`tools/check_test_finally.py`) finds this class by AST parsing, with bait cases.
 
-### Добавлено
+### Added
 
-- **`partial` называет файлы и время**: «прогон прерван через N с, в незапечатанную ревизию
-  попало файлов M» — число файлов считается по графу, потому что запись ревизии не
-  заполняется до запечатывания.
-- **Живой слой баз у собственного корпуса**: таблиц 382, колонок 2 970, индексов 1 007,
-  связей 211; `tests/test_text_from_index.py` — 150 свойств на настоящей схеме.
-- `tests/test_budget_ceiling.py`: предел спрашивается внутри `@ext`-ссылок и отказ
-  действительно прерывает проход.
-- `docs/02_architecture/INSTALL.md` §8.5.1: замеры бюджета и цена порционности вставки
-  (65 600 рёбер — +0,03 с при порциях по 5 000).
+- **`partial` names files and time**: "the run was interrupted after N s, files M got into the unsealed
+  revision" — the file count is taken from the graph, because the revision record is not
+  filled until sealing.
+- **Live database layer for the project's own corpus**: 382 tables, 2 970 columns, 1 007 indexes,
+  211 relations; `tests/test_text_from_index.py` — 150 properties on the real schema.
+- `tests/test_budget_ceiling.py`: the limit is queried inside `@ext` links and the refusal
+  really interrupts the pass.
+- `docs/02_architecture/INSTALL.md` §8.5.1: budget measurements and the cost of batch insertion
+  (65 600 edges — +0.03 s with batches of 5 000).
 
 ## [0.13.17] — 2026-11-23
 
-### Исправлено
+### Fixed
 
-- **Уборка удаляет и записи прерванных ревизий.** Замер на живом корпусе: `compact --apply`
-  удалил 7 130 982 строки и освободил 7,86 ГБ, но 86 записей в таблице `rev` (состояние
-  `building`) остались — и план снова и снова обещал удалить «данные 86 прерванных прогонов»,
-  которых уже не было. Теперь записи незапечатанных ревизий удаляются отдельным шагом с той
-  же защитой: активная (запечатанная) ревизия в список попасть не может.
+- **Cleanup now also removes records of interrupted revisions.** Measurement on the live corpus: `compact --apply`
+  deleted 7 130 982 rows and freed 7.86 GB, but 86 records in the `rev` table (state
+  `building`) remained — and the plan again and again promised to delete "data of 86 interrupted runs"
+  that was no longer there. Now records of unsealed revisions are deleted in a separate step with the
+  same guard: the active (sealed) revision cannot get into the list.
 
-### Измерено на живом корпусе
+### Measured on the live corpus
 
-| Хранилище | До | После | Освобождено |
+| Storage | Before | After | Freed |
 |---|---|---|---|
-| `graph` | 3 567,7 МБ | 149,2 МБ | 3 418,4 МБ |
-| `lexvec` | 1 329,5 МБ | 542,3 МБ | 787,2 МБ |
-| артефакты CPG | 3 786,7 МБ | 105,2 МБ | 3 681,4 МБ |
+| `graph` | 3 567.7 MB | 149.2 MB | 3 418.4 MB |
+| `lexvec` | 1 329.5 MB | 542.3 MB | 787.2 MB |
+| CPG artifacts | 3 786.7 MB | 105.2 MB | 3 681.4 MB |
 
-Всего 7,9 ГБ. Активная ревизия при уборке не потеряла ни строки: числа до и после совпали
-(1 017 файлов, 7 553 узла, 106 552 ребра). Причина мусора — ревизии, оставшиеся в состоянии
-`building` после прерванных прогонов: их данные не удаляло ничто, см. ловушку 64.
+7.9 GB in total. The active revision lost not a single row during cleanup: the numbers before and after matched
+(1 017 files, 7 553 nodes, 106 552 edges). The cause of the garbage is revisions left in state
+`building` after interrupted runs: nothing deleted their data, see trap 64.
 
 ## [0.13.16] — 2026-11-23
 
-### Исправлено
+### Fixed
 
-- **`partial` называл не ту стадию.** На корпусе из 4 693 файлов с бюджетом 60 с прогон
-  шёл 319,6 с и сообщал «бюджет исчерпан на стадии schema», хотя schema ещё не начиналась:
-  проверка бюджета стояла только на границах стадий, а тяжёлые проходы (разрешение имён,
-  наследование, импорты JS/TS) шли между ними без единой проверки. Теперь проверка стоит
-  внутри прохода импортов (каждые 100 файлов) и после каждого тяжёлого прохода, поэтому
-  отчёт называет настоящую стадию и число обработанных рёбер (`resolve_names`, 67 743).
-- **Исключение бюджета в проходе разрешения больше не всплывает трейсбеком.** Обработчик
-  был только у стадии `ast`; теперь тот же путь даёт `partial` с причиной и незакреплённой
-  ревизией.
+- **`partial` named the wrong stage.** On a corpus of 4 693 files with a 60 s budget the run
+  took 319.6 s and reported "budget exhausted at the schema stage", although schema had not even started:
+  the budget check stood only at stage boundaries, while heavy passes (name resolution,
+  inheritance, JS/TS imports) ran between them without a single check. Now the check stands
+  inside the imports pass (every 100 files) and after every heavy pass, so the report names the actual stage
+  and the number of processed edges (`resolve_names`, 67 743).
+- **A budget exception in the resolution pass no longer surfaces as a traceback.** The handler
+  was only at the `ast` stage; now the same path yields `partial` with a reason and an unsealed
+  revision.
 
-### Добавлено
+### Added
 
-- **Ответ после `partial` называет объём данных прерванного прогона**: каталог индекса,
-  сколько в нём рабочего индекса и сколько оставил прерванный прогон. Замер: прерывание
-  оставляло 204,9 МБ без ревизии, и ответ об этом молчал.
-- **Мусор прерванного прогона теперь убирается.** Замер: строки прерванной ревизии
-  переживают успешный прогон (3 604 строки, индекс 1,5 → 3,1 МБ), потому что удалять их
-  было нечем: ротация смотрит только `state='ready'`, а `compact` считал сиротами лишь
-  ревизии без записи в `rev`. `storage.plan` теперь называет активной последнюю
-  **запечатанную** ревизию и считает незапечатанные подлежащими удалению; проверка —
+- **The response after `partial` names the amount of data from the interrupted run**: the index directory,
+  how much working index is in it and how much the interrupted run left. Measurement: an interruption
+  left 204.9 MB without a revision, and the response was silent about it.
+- **Garbage from an interrupted run is now cleaned up.** Measurement: rows of an interrupted revision
+  survive a successful run (3 604 rows, index 1.5 → 3.1 MB), because there was nothing to delete them:
+  rotation looks only at `state='ready'`, and `compact` counted as orphans only revisions without a record in `rev`. `storage.plan` now names the last
+  **sealed** revision as active and counts unsealed ones as subject to deletion; check —
   `tests/test_partial_cleanup.py`.
-- `INSTALL.md`, раздел 8.5: три замера стоимости индексации (500 и 2 000 `.py`;
-  345 и 4 693 смешанных файла) и вывод, из которого следует предел 2 000.
+- `INSTALL.md`, section 8.5: three measurements of indexing cost (500 and 2 000 `.py`;
+  345 and 4 693 mixed files) and the conclusion that yields the limit of 2 000.
 
-### Названо, но не сделано
+### Named, but not done
 
-- Бюджет остаётся **стадийным**, а не жёстким пределом: сам проход разрешения имён —
-  один SQL-выбор и массовая вставка, внутри которых время не проверяется (замер:
-  319,6 с при бюджете 60 с). Жёсткий предел требует порционной обработки; это записано
-  в документе как долг, а не выдано за выполненное.
+- The budget remains **stage-based**, not a hard limit: the name resolution pass itself is
+  one SQL select and a bulk insert, during which time is not checked (measurement:
+  319.6 s with a 60 s budget). A hard limit requires batch processing; this is recorded
+  in the document as debt, not presented as done.
 
 ## [0.13.15] — 2026-11-23
 
-### Изменено
+### Changed
 
-- **Отпечаток сборки переехал ВНУТРЬ дерева** — `BUILD-STAMP.json`, он же уходит в архив.
-  Раньше `<каталог>.stamp.json` лежал рядом и не входил в архив, поэтому подменялся вместе
-  с деревом. Публикация теперь сверяет: отпечаток описывает именно это дерево (хэш каждого
-  файла), голова таблицы в отпечатке равна голове в `RELEASE-SOURCES.md` этого дерева,
-  версия в отпечатке равна публикуемой, а в архиве лежит тот же отпечаток.
-- **Сетевой отказ при публикации больше не оставляет выпуск половинчатым.** `git push`
-  тега и выгрузка релиза повторяются (5/15/45 с, три попытки); отказ, который повтором не
-  лечится (`denied`, `protected branch`, `non-fast-forward`), называется сразу.
-  `RAGRAF_PUBLISH_FAULT=1` роняет первую попытку — так проверяется возобновляемость.
-- **Срок лицензии предупреждает заранее.** Срок проверялся и раньше (`state="expired"`,
-  платные возможности отключаются), но о нём узнавали в день истечения. Теперь за 30 дней
-  (`EXPIRY_WARN_DAYS`) лицензия действует, а ответ несёт «истекает через N дн.».
-- Гейт публикации расширен с трёх порч до пяти: файл изменён с прежним отпечатком; файл
-  изменён и отпечаток пересчитан; подменён только отпечаток; в отпечаток вписана чужая
-  голова таблицы; файл удалён из архива.
+- **The build stamp moved INSIDE the tree** — `BUILD-STAMP.json`, which also goes into the archive.
+  Previously `<catalog>.stamp.json` lay alongside and was not included in the archive, so it was substituted together
+  with the tree. Publishing now verifies: the stamp describes exactly this tree (hash of each
+  file), the table head in the stamp equals the head in this tree's `RELEASE-SOURCES.md`,
+  the version in the stamp equals the published one, and the archive contains the same stamp.
+- **A network failure during publishing no longer leaves the release half-done.** `git push`
+  of the tag and the release upload are retried (5/15/45 s, three attempts); a refusal that
+  a retry does not cure (`denied`, `protected branch`, `non-fast-forward`) is named immediately.
+  `RAGRAF_PUBLISH_FAULT=1` fails the first attempt — that is how resumability is tested.
+- **License expiry warns in advance.** The expiry was checked before (`state="expired"`,
+  paid features are disabled), but one learned about it on the day of expiration. Now 30 days
+  (`EXPIRY_WARN_DAYS`) before, the license is valid and the response carries "expires in N days".
+- **The publishing gate was extended from three corruptions to five**: a file changed with the old stamp; a file
+  changed and the stamp recomputed; only the stamp substituted; someone else's table head written
+  into the stamp; a file deleted from the archive.
 
-### Проверено
+### Verified
 
-- `tests/test_offline_attest.py`: 97 проверок (было 92) — добавлены «с истёкшей лицензией
-  платная операция отказывает», «базовая работает», «за месяц до срока предупреждение есть,
-  за 200 дней нет».
-- Гейт публикации: пять порч из пяти.
+- `tests/test_offline_attest.py`: 97 checks (was 92) — added "with an expired license
+  a paid operation refuses", "the base one works", "a month before expiry there is a warning,
+  200 days before there is none".
+- Publishing gate: five corruptions out of five.
 
 ## [0.13.14] — 2026-11-23
 
-### Добавлено
+### Added
 
-- **Публикация одним проходом** — `publish_release.py --release`: пересчёт таблицы,
-  сборка, архив, тег и релиз без ручных действий между шагами. Дерево получает
-  отпечаток сборки (`<каталог>.stamp.json`), и публикация отказывает, если дерево
-  изменилось после проверки; архив сверяется с `checksums.sha256` внутри дерева, а
-  `<архив>.sha256` считается от готового архива. Повторный запуск после сбоя на любом
-  шаге доходит до «ровно один»: релиз перезаливается, пустой коммит не отказ.
-- **Гейт трёх порч** — `tools/release/gate_publish.py`: подмена дерева после проверки,
-  удалённый из архива файл, подменённая голова таблицы. Каждая обязана получить отказ;
-  есть контрольный шаг, иначе гейт мерил бы не ту защиту.
-- **51-я проверка чекера** — `Test-ReleaseAndStateProperties`: атомарная запись JSON,
-  публикация только проверенного дерева, отказ на чужой индекс в проекте
+- **Publishing in one pass** — `publish_release.py --release`: source table recalculation,
+  build, archive, tag and release with no manual actions between steps. The tree receives a
+  build stamp (`<catalog>.stamp.json`), and publishing refuses if the tree changed
+  after verification; the archive is verified against `checksums.sha256` inside the tree, and
+  `<archive>.sha256` is computed from the finished archive. A repeated run after a failure at any
+  step reaches "exactly one": the release is re-uploaded, an empty commit is not a refusal.
+- **A three-corruption gate** — `tools/release/gate_publish.py`: tree substitution after verification,
+  a file removed from the archive, a substituted table head. Each must get a refusal;
+  there is a control step, otherwise the gate would be measuring the wrong guard.
+- **51st checker check** — `Test-ReleaseAndStateProperties`: atomic JSON writing,
+  publishing only a verified tree, refusal on a foreign index in the project
   (`tools/check_release_and_state.py`).
-- **Граница Python объявлена один раз** — `$script:MinPython = [version]'3.13'` и
-  `MIN_PYTHON="3.13"` вместо регулярки и шаблона `case`; согласие `pyproject.toml`,
-  двух установщиков и документа проверяет `tools/check_python_floor.py`.
+- **The Python floor is declared once** — `$script:MinPython = [version]'3.13'` and
+  `MIN_PYTHON="3.13"` instead of a regex and a `case` pattern; agreement among `pyproject.toml`,
+  the two installers and the document is checked by `tools/check_python_floor.py`.
 
-### Изменено
+### Changed
 
-- **Предел первого запуска стал измеренным: 2 000 файлов вместо 20 000.** Замер
-  23.11.2026: 500 файлов — 48 с, 2 000 — 501 с, то есть зависимость ≈ n^1,7, и
-  20 000 файлов это около десяти часов. Предел = десятиминутный бюджет; отказ называет
-  и число файлов, и причину.
-- `INSTALL.md`: раздел «Почему нужна именно граница Python 3.13 и что делать на
-  Debian 12» — два барьера (установщик и `pip` по `requires-python`) и оба пути.
+- **The first-run limit is now measured: 2 000 files instead of 20 000.** Measurement
+  23.11.2026: 500 files — 48 s, 2 000 — 501 s, i.e. the dependence ≈ n^1.7, and
+  20 000 files is about ten hours. The limit = a ten-minute budget; the refusal names
+  both the file count and the reason.
+- `INSTALL.md`: section "Why exactly the Python 3.13 floor is needed and what to do on
+  Debian 12" — two barriers (the installer and `pip` by `requires-python`) and both paths.
 
-### Проверено
+### Verified
 
-- Самопроверка установщика 10 из 10; чекер конвенций — 51 проверка, 0 ошибок,
-  0 предупреждений; гейт публикации — три порчи из трёх.
+- Installer self-test 10 of 10; conventions checker — 51 checks, 0 errors,
+  0 warnings; publishing gate — three corruptions out of three.
 
 ## [0.13.13] — 2026-11-23
 
-### Добавлено
+### Added
 
-- **Публикация выпуска одним проходом** — `tools/release/publish_release.py`.
-  Пересчёт таблицы источников стал шагом публикации, а не действием человека:
-  `--stage` ставит в таблицу голову клона публикации, пересчитывает столбец сверки,
-  собирает дерево и требует `verify_release` и «таблица называет текущую голову»;
-  `--publish` коммитит, ставит тег, выгружает релиз и требует, чтобы после тега
-  `check_sources_lag --mode published` сказал «ровно один». Причина: в 0.13.5
-  таблица пересчитывалась отдельным коммитом и отставала от тега на два, а правило
-  «так нельзя» лежало в документе и не срабатывало. Удаления из публикации
-  инструмент не делает: это решение владельца, а не шаг.
+- **Publishing a release in one pass** — `tools/release/publish_release.py`.
+  Recalculating the sources table became a publishing step, not a human action:
+  `--stage` puts the publication clone's head into the table, recalculates the reconciliation column,
+  builds the tree and requires `verify_release` and "the table names the current head";
+  `--publish` commits, sets the tag, uploads the release and requires that after the tag
+  `check_sources_lag --mode published` says "exactly one". The reason: in 0.13.5
+  the table was recalculated in a separate commit and lagged two behind the tag, and the rule
+  "this must not be done" lay in a document and did not trigger. The tool does not delete
+  from the publication: this is the owner's decision, not a step.
 
-### Изменено
+### Changed
 
-- **Первый запуск: три страховки на живом проекте.** Чужой `.ragraf` в каталоге
-  проекта отказывает первой же проверкой, до индексации, и называет установку-хозяина;
-  проект больше предела в 20 000 файлов не индексируется «мастером» (честный отказ с
-  указанием на `ensure`), а не ждёт молча; проект под git без правила `.ragraf/`
-  получает предупреждение, что индекс попадёт в `git status`.
-- Проверки данных в первом запуске идут ДО проверки окружения: чужий индекс и размер
-  каталога — факты о файлах, они не должны зависеть от того, встали ли зависимости.
+- **First run: three safeguards on a live project.** A foreign `.ragraf` in the project's directory
+  refuses at the very first check, before indexing, and names the host installation;
+  a project over the 20 000 file limit is not indexed by the wizard (an honest refusal pointing to `ensure`),
+  rather than waiting silently; a project under git without a `.ragraf/` rule
+  gets a warning that the index will appear in `git status`.
+- Data checks in the first run go BEFORE the environment check: a foreign index and directory size
+  are facts about files, they must not depend on whether dependencies installed.
 
-### Проверено
+### Verified
 
-- Самопроверка установщика: 10 порч из 10 (добавлены «индекс чужой установки в
-  проекте» и «`.gitignore` без правила»).
+- Installer self-test: 10 corruptions out of 10 (added "a foreign installation's index in the
+  project" and "`.gitignore` without the rule").
 
 ## [0.13.12] — 2026-11-23
 
-### Исправлено
+### Fixed
 
-- **Окно недоступности при обновлении было не «миллисекунды», а вся сборка.** Окружение
-  (`.venv`) уносилось из живого каталога в НАЧАЛЕ сборки нового дерева, поэтому установка
-  не работала всё время копирования: замер на Debian — 88 отказов из 95 обращений за 9 с.
-  Теперь `.venv` остаётся на месте до подмены и переезжает из `.bak` третьим
-  переименованием; пути внутри него не меняются, поэтому перепривязка `pip install -e`
-  больше не нужна и в окно не попадает. После правки: Debian — 5 отказов в полосе 58 мс
-  (окно ≈ 60 мс) из 22 обращений, обновление 4 108 мс; Windows — 55 обращений за 7,3 с,
-  ни одного отказа.
-- **Чужое состояние больше не перезаписывается.** Установщик пишет маркер
-  `<каталог>/.ragraf/install.json` (`install_path`, `version`, `written_at`). Запуск в
-  каталоге, где маркер называет другой путь, отказывает кодом 2 с названием чужой установки.
+- **The downtime window during an update was not "milliseconds" but the entire build.** The environment
+  (`.venv`) was moved out of the live directory at the BEGINNING of building the new tree, so installation
+  did not work during the whole copying time: measurement on Debian — 88 refusals out of 95 requests in 9 s.
+  Now `.venv` stays in place until the swap and moves from `.bak` by a third rename; paths inside it do not change,
+  so re-binding `pip install -e` is no longer needed and does not fall into the window. After the fix: Debian — 5 refusals in a 58 ms band
+  (window ≈ 60 ms) out of 22 requests, update 4 108 ms; Windows — 55 requests in 7.3 s,
+  not a single refusal.
+- **Someone else's state is no longer overwritten.** The installer writes a marker
+  `<catalog>/.ragraf/install.json` (`install_path`, `version`, `written_at`). Launching in
+  a directory where the marker names another path refuses with code 2, naming the foreign installation.
 
-### Добавлено
+### Added
 
-- Восьмая порча самопроверки `tools/installer/selftest.ps1`: чужое состояние не
-  перезаписывается (8 из 8).
-- В `docs/02_architecture/INSTALL.md` — раздел «Чего установщик не делает» и замеры окна
-  на обеих платформах.
+- The eighth corruption of the self-test `tools/installer/selftest.ps1`: someone else's state is not
+  overwritten (8 of 8).
+- In `docs/02_architecture/INSTALL.md` — section "What the installer does not do" and window measurements
+  on both platforms.
 
-### Проверено
+### Verified
 
-- Самопроверка порч 8 из 8; первый запуск на живом проекте (корпус уже был: `actual`,
-  `capability=full`, 9 адресов `файл:строка`, 9 с) и на проекте без корпуса (`reindexed`,
-  14 с, `capability=degraded` с причиной).
+- Self-test corruptions 8 of 8; first run on a live project (a corpus already existed: `actual`,
+  `capability=full`, 9 `file:line` addresses, 9 s) and on a project without a corpus (`reindexed`,
+  14 s, `capability=degraded` with a reason).
 
 ## [0.13.11] — 2026-11-23
 
-Обновление перестало быть окном недоступности; диагностика стала проверкой.
+Updating is no longer a downtime window; diagnostics became a test.
 
 ### Fixed
 
-- **Окно недоступности при обновлении — 2 678 мс → миллисекунды.** Прежняя схема
-  уносила каталог в `.bak` перед распаковкой; замер: 5 из 5 параллельных обращений к
-  `status` падали. Теперь новый каталог собирается рядом, состояние переезжает в него,
-  подмена — два переименования.
-- **`config/` корпусов терялся при обновлении:** реестр ссылался на конфиг, которого
-  уже нет (`конфигурация не найдена`). Теперь конфиги переносятся: новые выигрывают по
-  имени, остальные копируются.
-- **Editable-установка после переноса показывала прежнюю версию** (путь к `src/`
-  запомнен в окружении): установщик падал на собственной проверке. Теперь после переноса
-  выполняется `pip install -e . --no-deps` — без сети.
-- **Диагностика на заглушке Microsoft Store** печатала абзац текста вместо версии;
-  теперь «НЕ ЗАПУСКАЕТСЯ» и 70 символов.
+- **Downtime window during upgrade — 2,678 ms → milliseconds.** The previous
+  scheme moved the directory into `.bak` before unpacking; measurement: 5 of 5
+  parallel calls to `status` failed. Now the new directory is assembled next to
+  it, state moves into it, and the swap is two renames.
+- **`config/` of corpora was lost during upgrade:** the registry referred to a
+  config that no longer existed (`конфигурация не найдена`). Now configs are
+  carried over: new ones win by name, the rest are copied.
+- **An editable install showed the old version after the move** (the path to
+  `src/` was remembered in the environment): the installer failed its own check.
+  Now `pip install -e . --no-deps` runs after the move — without the network.
+- **Diagnostics on the Microsoft Store stub** printed a paragraph of text
+  instead of a version; now it prints "DOES NOT START" and 70 characters.
 
 ### Added
 
-- **Проверка №7 в `tools/installer/selftest.ps1`:** у установки удаляется `.venv`, и
-  диагностика обязана назвать сбой, а не сказать «всё хорошо» (7 из 7).
-- **`docs/02_architecture/INSTALL.md`:** раздел обновления переписан с новыми замерами,
-  добавлены разделы «Диагностика» и «Без сети» с измеренными кодами.
+- **Check No. 7 in `tools/installer/selftest.ps1`:** the installation has its
+  `.venv` deleted, and diagnostics must name the failure rather than say
+  "all is well" (7 of 7).
+- **`docs/02_architecture/INSTALL.md`:** the upgrade section was rewritten with
+  the new measurements, and "Diagnostics" and "Offline" sections were added
+  with measured exit codes.
 
 ## [0.13.10] — 2026-11-23
 
-Первый запуск без ложных ошибок, диагностика одним блоком, честное поведение без сети.
+First run without false errors, diagnostics in a single block, honest behaviour
+without the network.
 
 ### Added
 
-- **`-Diagnose` / `--diagnose`**: версия ОС и оболочки, все найденные интерпретаторы
-  с вердиктом по `venv`, состояние установки, свободное место — один блок для письма
-  в поддержку. Ничего не меняет на диске, секретоносные пути не читает.
-- **`-FirstRun <каталог>` / `--first-run <каталог>`**: мастер первого запуска — `ensure`,
-  `status` с честным `capability`, первая выдача `search`. Замер: три адреса `файл:строка`.
-- **`tests/test_uninitialized_state.py`** (8 проверок, в группе `core`): первый запуск
-  создаёт состояние и работает, недоступный каталог отказывает кодом 3 с причиной,
-  текст исключения наружу не выходит.
+- **`-Diagnose` / `--diagnose`**: OS and shell version, all interpreters found
+  with a verdict on `venv`, installation state, free space — one block to paste
+  into a support request. Changes nothing on disk and does not read
+  secret-bearing paths.
+- **`-FirstRun <directory>` / `--first-run <directory>`**: first-run wizard —
+  `ensure`, `status` with an honest `capability`, the first `search` result.
+  Measurement: three `file:line` references.
+- **`tests/test_uninitialized_state.py`** (8 checks, in the `core` group): the
+  first run creates state and works, an inaccessible directory refuses with code
+  3 and a reason, and the exception text does not leak outward.
 
 ### Fixed
 
-- **`check`/`reindex` на корпусе без `.ragraf` выносили `OperationalError`** в отчёт
-  вместо причины. Замер 23.11.2026: таймер на хосте писал в журнал «control.sqlite
-  не существует». Теперь каталог состояния создаётся (первый запуск — не ошибка),
-  а отказ остаётся только там, где запись невозможна.
-- **Установка из живого дерева копировала его состояние:** `.ragraf`, `.staging`,
-  `.work`, `.venv`, `node_modules` попадали в установленный каталог, и он объявлялся
-  «чужим корпусом».
-- **`$venvCarried` не был объявлен** до ветки «уже установлено»: повторный запуск
-  падал с ошибкой StrictMode.
+- **`check`/`reindex` on a corpus without `.ragraf` put `OperationalError`**
+  into the report instead of a reason. Measurement 23.11.2026: the timer on the
+  host logged "control.sqlite does not exist". Now the state directory is
+  created (a first run is not an error), and refusal remains only where writing
+  is impossible.
+- **Installing from a live tree copied its state:** `.ragraf`, `.staging`,
+  `.work`, `.venv`, `node_modules` ended up in the installed directory, which was
+  then declared a "foreign corpus".
+- **`$venvCarried` was not declared** before the "already installed" branch: a
+  repeated run failed with a StrictMode error.
 
 ## [0.13.9] — 2026-11-23
 
-Обновление при живом состоянии, таймер проверки вместо выдуманного демона.
+Upgrade with live state, a freshness timer instead of an invented daemon.
 
 ### Added
 
-- **Обновление сохраняет состояние.** `-Upgrade` и `--upgrade` переносят `catalog/`,
-  `.ragraf`, файлы лицензии и виртуальное окружение из бэкапа в новую установку:
-  реестр и лицензия не теряются, индекс не пересобирается заново. Замер: Windows 77 с
-  без pip, Debian — 2 с.
-- **Служба — таймер проверки свежести.** `--service` ставит `ragraf-refresh.service`
-  (`Type=oneshot`, `ragraf -p <конфиг> check`) и `ragraf-refresh.timer`
-  (`OnUnitActiveSec`, по умолчанию 15 мин). Флаги `--config`, `--service-user`,
-  `--refresh-minutes`. Подкоманды `watch` в CLI не существует — юнит с ней падал.
-- **Проверка №6 в `tools/installer/selftest.ps1`:** обновление на копии дерева с
-  имитацией живого реестра — состояние и лицензия обязаны остаться на месте.
-- **Свойство симлинка:** после установки ссылка обязана указывать на существующий файл;
-  при удалении битая ссылка убирается с названной причиной.
-- **`docs/02_architecture/INSTALL.md`:** разделы «Обновление», «Служба», «Без сети»
-  с измеренными кодами возврата.
+- **Upgrade preserves state.** `-Upgrade` and `--upgrade` move `catalog/`,
+  `.ragraf`, licence files and the virtual environment from the backup into the
+  new installation: the registry and licence are not lost, and the index is not
+  rebuilt from scratch. Measurement: Windows 77 s without pip, Debian — 2 s.
+- **The service is a freshness check timer.** `--service` installs
+  `ragraf-refresh.service` (`Type=oneshot`, `ragraf -p <config> check`) and
+  `ragraf-refresh.timer` (`OnUnitActiveSec`, 15 min by default). Flags
+  `--config`, `--service-user`, `--refresh-minutes`. There is no `watch`
+  subcommand in the CLI — a unit using it failed.
+- **Check No. 6 in `tools/installer/selftest.ps1`:** upgrade on a copy of the
+  tree with a simulated live registry — state and licence must stay in place.
+- **Symlink property:** after installation the link must point to an existing
+  file; on removal, a broken link is deleted with a named reason.
+- **`docs/02_architecture/INSTALL.md`:** sections "Upgrade", "Service",
+  "Offline" with measured return codes.
 
 ### Fixed
 
-- **`203/EXEC` на службе.** `User=nobody` не мог выполнить venv под `/opt`, а юнит
-  ссылался на несуществующий конфиг. Теперь свой пользователь, `chown`/`chmod`,
-  обязательный `--config` и отказ вместо записи неработающего юнита.
-- **Интерпретатор из домашнего каталога не годится для службы:** shebang venv указывает
-  в `/home/<кто-то>`. Это теперь отказ с кодом 3 и подсказкой про `--service-user`.
-- **Заготовки поставки ломали перенос:** пустые `catalog/` и `.venv` давали «already exists»
-  на Windows, а на Linux `mv` клад состояние внутрь каталога (`catalog/catalog`).
+- **`203/EXEC` on the service.** `User=nobody` could not execute the venv under
+  `/opt`, and the unit pointed to a non-existent config. Now a dedicated user,
+  `chown`/`chmod`, a mandatory `--config`, and a refusal instead of writing a
+  non-working unit.
+- **An interpreter from a home directory is not fit for a service:** the venv
+  shebang points into `/home/<someone>`. This is now a refusal with code 3 and
+  a hint about `--service-user`.
+- **Shipment placeholders broke the move:** empty `catalog/` and `.venv` gave
+  "already exists" on Windows, while on Linux `mv` put the state inside the
+  directory (`catalog/catalog`).
 
 ## [0.13.8] — 2026-11-23
 
-Установщик: одна команда на Windows 10/11 и на Linux, с самопроверкой на четырёх
-заведомых порчах.
+Installer: one command on Windows 10/11 and on Linux, with self-testing against
+four deliberate corruptions.
 
 ### Added
 
-- **`scripts/ragraf-setup.ps1` + `ragraf-setup.cmd`** — установка на Windows:
-  выбор и проверка каталога, `bak-<метка>` при замене версии, PATH пользователя,
-  три проверки (`--version`, `ensure` на пробном проекте, `check`), отпечаток
-  установки. Обёртка `.cmd` — единственный файл в CRLF.
-- **`scripts/ragraf-install.sh`** — установка на Linux: режимы `--system` (`/opt/ragraf`)
-  и без sudo (`~/.local/share/ragraf`), `venv` + `pip install -e ".[secrets]"`,
-  симлинк в PATH, `--service` (systemd unit), `--uninstall`/`--purge`.
-- **`tools/installer/selftest.ps1`** — самопроверка: четыре порчи (нет пакета,
-  версия расходится, нет Python 3.13+ с venv, каталог внутри проекта) и контроль.
-- **`docs/02_architecture/INSTALL.md`** — требования, коды возврата, таблица
-  прогонов на обеих платформах и то, что не проверено.
+- **`scripts/ragraf-setup.ps1` + `ragraf-setup.cmd`** — installation on Windows:
+  directory selection and validation, `bak-<label>` on version replacement,
+  user PATH, three checks (`--version`, `ensure` on a sample project, `check`),
+  installation fingerprint. The `.cmd` wrapper is the only file in CRLF.
+- **`scripts/ragraf-install.sh`** — installation on Linux: `--system` mode
+  (`/opt/ragraf`) and no-sudo mode (`~/.local/share/ragraf`),
+  `venv` + `pip install -e ".[secrets]"`, a symlink in PATH, `--service`
+  (systemd unit), `--uninstall`/`--purge`.
+- **`tools/installer/selftest.ps1`** — self-test: four corruptions (no package,
+  version mismatch, no Python 3.13+ with venv, directory inside the project)
+  plus a control case.
+- **`docs/02_architecture/INSTALL.md`** — requirements, return codes, a table
+  of runs on both platforms, and what has not been tested.
 
 ### Fixed
 
-- **Удаление больше не требует интерпретатора.** `--uninstall` отказывал
-  «нужен Python 3.13» на Debian 12, хотя удалению Python не нужен: порядок шагов
-  был неверен на обеих платформах.
-- **Интерпретатор выбирается по пригодности.** App-bundled Python 3.13 проходит
-  проверку версии и не имеет `venv` — установка падала после распаковки. Теперь
-  кандидаты перебираются, отвергнутые называются.
-- **Отставание таблицы: отсутствие клона — не отказ.** Ворота больше не валят
-  сборку там, где клон публикации не настроен; вердикт называет это
-  предупреждением, а не молчит.
+- **Removal no longer requires an interpreter.** `--uninstall` refused with
+  "Python 3.13 required" on Debian 12, even though removal does not need
+  Python: the order of steps was wrong on both platforms.
+- **The interpreter is chosen by fitness.** App-bundled Python 3.13 passes the
+  version check and has no `venv` — installation failed after unpacking. Now
+  candidates are iterated over, and rejected ones are named.
+- **Sources-table lag: absence of a clone is not a refusal.** The gate no
+  longer fails the build where no publication clone is configured; the verdict
+  calls it a warning instead of staying silent.
 
 ## [0.13.7] — 2026-11-23
 
-Цена ответа и замедление измерены и названы числом; план инсталлятора записан.
+Answer cost and latency measured and named as numbers; the installer plan
+written down.
 
 ### Added
 
-- **`docs/03_implementation/COST-AND-LATENCY.md`** — замер 23.11.2026 на корпусе
-  из 1 005 файлов: ответы 1–9 тыс. символов и 1–24 адреса `path:line`; замена
-  чтений 98,0 % (341 446 символов вместо 16 788 675); полная пересборка 514,8 с
-  (≈ 0,5 с на файл), дешёвый путь `ensure` 0,48 с, `check` 1,66 с; свежесть на
-  корпусе из 5 500 файлов без индекса — 265 с. Названо и то, что не доказано:
-  `repo_map` 16,4 с (замерено, не объяснено), оценка для корпуса AutoClaw.
-- **`docs/00_plan/INSTALLER-PLAN.md`** — план инсталлятора под Windows 10/11 и
-  Debian 12: шаги, обязательные прогоны на этой машине и на `192.168.31.31`,
-  четыре заведомые порчи, которые установщик обязан поймать.
+- **`docs/03_implementation/COST-AND-LATENCY.md`** — measurement 23.11.2026 on
+  a corpus of 1,005 files: answers of 1–9 thousand characters and 1–24
+  `path:line` references; reads replaced 98.0% (341,446 characters instead of
+  16,788,675); full rebuild 514.8 s (≈ 0.5 s per file), the cheap `ensure` path
+  0.48 s, `check` 1.66 s; freshness on a corpus of 5,500 files without an index
+  — 265 s. What is not proven is named too: `repo_map` 16.4 s (measured, not
+  explained), the estimate for the AutoClaw corpus.
+- **`docs/00_plan/INSTALLER-PLAN.md`** — installer plan for Windows 10/11 and
+  Debian 12: steps, mandatory runs on this machine and on `192.168.31.31`, four
+  deliberate corruptions the installer must catch.
 
 ### Fixed
 
-- Таблица источников пересчитана на голову 0.13.6 (`36fe542`) и уезжает в этот
-  релизный коммит — `check_sources_lag.py --mode published` подтверждает
-  разницу ровно в один коммит.
+- The sources table was recalculated against the head of 0.13.6 (`36fe542`) and
+  goes into this release commit — `check_sources_lag.py --mode published`
+  confirms the difference is exactly one commit.
 
 ## [0.13.6] — 2026-11-23
 
-Два отставания, которые жили на честном слове, стали проверками.
+Two lags that lived on an honest word became checks.
 
 ### Added
 
-- **Отставание таблицы источников считается.** `tools/release/check_sources_lag.py`
-  читает голову из `docs/03_implementation/RELEASE-SOURCES.md` собранного дерева и
-  считает коммиты до головы клона публикации. Режим `build` требует, чтобы таблица
-  называла ТЕКУЩУЮ голову (релизный коммит станет следующим), режим `published` —
-  ровно один коммит до тега. Вызов встроен в `gate_release`: без свежей таблицы
-  ворота не проходятся.
+- **Sources-table lag is counted.** `tools/release/check_sources_lag.py` reads
+  the head from `docs/03_implementation/RELEASE-SOURCES.md` of the assembled
+  tree and counts commits up to the head of the publication clone. The `build`
+  mode requires the table to name the CURRENT head (the release commit will
+  become the next one), the `published` mode requires exactly one commit up to
+  the tag. The call is built into `gate_release`: without a fresh table the gate
+  does not pass.
 
 ### Fixed
 
-- **В 0.13.5 таблица внутри архива отставала от тега на два коммита.** Причина —
-  пересчёт был закоммичен отдельно (`6102b4f`), и он встал между названной головой
-  и выпуском. Правило «не коммитить отдельно» лежало в документе и не сработало;
-  теперь это отказ гейта с числом коммитов и их списком.
+- **In 0.13.5 the table inside the archive lagged the tag by two commits.** The
+  cause: the recalculation was committed separately (`6102b4f`), and it landed
+  between the named head and the release. The rule "do not commit separately"
+  sat in a document and did not work; now it is a gate refusal with the number
+  of commits and their list.
 
 ## [0.13.5] — 2026-11-22
 
-Проверка, которая молчит, больше не считается выполненной — и счёт самих правил
-стал проверкой.
+A check that stays silent is no longer considered passed — and the count of the
+rules themselves became a check.
 
 ### Changed
 
-- **Молчащий набор больше не считается пройденным.** `tools/check_all.py` читает
-  итог строкой «пройдено N … провалено M»; набор, вышедший с кодом 0 и не
-  назвавший ни одной проверки, теперь помечается «МОЛЧИТ» и валит прогон. Формат
-  итога приведён у девяти наборов (в том числе `test_contract_pin.py` — 242
-  проверки), в сводке появилось 656 проверок, которых раньше не было видно.
-- **Счёт ловушек стал свойством проверки.** `tools/check_trap_catalog.py` сверяет
-  число в шапке внутреннего документа ловушек, длину его оглавления и указатель
-  в правилах проекта; чекер вызывает его 50-й проверкой. Дефект, из которого это
-  выросло: шапка говорила 57, оглавление шло до 60, указатель повторял 57.
+- **A silent suite is no longer considered passed.** `tools/check_all.py` reads
+  the total from the line "passed N … failed M"; a suite that exited with code
+  0 and named no checks is now marked "SILENT" and fails the run. The summary
+  format was brought into line in nine suites (including
+  `test_contract_pin.py` — 242 checks), and the summary now shows 656 checks
+  that were not visible before.
+- **The trap count became a check property.** `tools/check_trap_catalog.py`
+  compares the number in the header of the internal traps document, the length
+  of its table of contents and the pointer in the project rules; the checker
+  calls it as check 50. The defect this grew from: the header said 57, the table
+  of contents went up to 60, and the pointer repeated 57.
 
 ## [0.13.4] — 2026-11-22
 
-Два набора проверок были невидимы в сводке раннера — и один из них считал итог
-неверно.
+Two test suites were invisible in the runner summary — and one of them counted
+its total incorrectly.
 
 ### Fixed
 
-- **Итог двух наборов не разбирался раннером.** `tests/test_preflight.py` печатал
-  «проверок N, успешно N−F, провалов F», `tests/test_provenance.py` — «N пройдено,
-  M провалено». `tools/check_all.py` читает «пройдено N … провалено M», поэтому оба
-  набора попадали в сводку как «0 пройдено, 0 провалено»: сто проверок (34 + 66)
-  выглядели пройденными, ни разу не будучи посчитанными. Формат итога приведён к
-  раннеру; разбор проверен тем же шаблоном, которым пользуется сводка.
-- **Арифметика итога в `test_preflight.py`.** Счётчик `PASS` считает успехи, а
-  итог называл его числом проверок и выводил «успешно» как `PASS − FAIL`: при двух
-  провалах отчёт занижал и общее число, и число успехов. Теперь «проверок» — это
-  `PASS + FAIL`.
-- **Проверка таблицы источников зависела от состояния публикации.**
-  `tests/test_documented_numbers.py` требовал, чтобы признак в таблице был «нет»,
-  то есть чтобы живое дерево отличалось от опубликованного `main`. Сразу после
-  выпуска они совпадают, и проверка падала на исправном генераторе («да» вместо
-  «нет» при неизменённом `README.ru.md`). Теперь расхождение создаётся намеренно
-  в песочнице, и проверяются оба свойства: признак «нет» и нетронутый столбец
-  «sha256 в публичном main».
+- **The total of two suites was not parsed by the runner.**
+  `tests/test_preflight.py` printed "checks N, succeeded N−F, failures F",
+  `tests/test_provenance.py` — "N passed, M failed". `tools/check_all.py` reads
+  "passed N … failed M", so both suites landed in the summary as "0 passed, 0
+  failed": one hundred checks (34 + 66) looked passed without ever having been
+  counted. The summary format was aligned with the runner; the parsing was
+  tested with the same pattern the summary uses.
+- **Total arithmetic in `test_preflight.py`.** The `PASS` counter counts
+  successes, but the total called it the number of checks and printed
+  "succeeded" as `PASS − FAIL`: with two failures the report understated both
+  the total and the number of successes. Now "checks" is `PASS + FAIL`.
+- **The sources-table check depended on publication state.**
+  `tests/test_documented_numbers.py` required the flag in the table to be "no",
+  that is, the live tree to differ from the published `main`. Right after a
+  release the two coincide, and the check failed on a correct generator ("yes"
+  instead of "no" with an unchanged `README.ru.md`). Now the discrepancy is
+  created deliberately in a sandbox, and both properties are checked: the flag
+  "no" and the untouched "sha256 in public main" column.
 
 ## [0.13.3] — 2026-11-22
 
-Два дефекта, которые при прогоне группой выглядели как случайность.
+Two defects that looked like a coincidence when run as a group.
 
 ### Fixed
 
-- **Проба записи в каталог состояния имела ОБЩЕЕ имя.** `util.dir_blocker` писал
-  `.ragraf-write-probe` и удалял его; два одновременных `index` одного корпуса
-  мешали друг другу: один удалял пробу раньше второго, и второй получал
-  `FileNotFoundError` — исправный каталог объявлялся недоступным. Отсюда 2 провала
-  в `tests/test_parallel_index.py` при прогоне группой и «зелено» одиночно. Теперь
-  имя пробы своё у каждого процесса (pid + случайный хвост). Набор проверок
-  пополнен разделом 3 (8 одновременных проверок одного каталога); негативный
-  прогон подтверждает, что с общим именем проверка падает.
-- **Согласие версии стало свойством проверки поставки.** Версия повторяется в
-  `CITATION.cff`, верхнем разделе `CHANGELOG.md` и — измерено при 0.13.2 — в двух
-  манифестах плагина (`plugin/.claude-plugin/plugin.json`,
-  `.claude-plugin/marketplace.json`). Первые три сверяла проверка, манифесты —
-  только тест интеграции, и то при удачном порядке прогона. Теперь расхождение
-  любого из пяти мест — отказ `tools/check_release_manifest.py` с именами мест.
+- **The write probe in the state directory had a SHARED name.** `util.dir_blocker`
+  wrote `.ragraf-write-probe` and deleted it; two simultaneous `index` runs on
+  one corpus interfered: one deleted the probe before the second, and the second
+  got `FileNotFoundError` — a working directory was declared unavailable. Hence
+  2 failures in `tests/test_parallel_index.py` when run as a group and "green"
+  when run alone. Now each process has its own probe name (pid + random tail).
+  The test suite gained section 3 (8 simultaneous checks of one directory); a
+  negative run confirms that with a shared name the check fails.
+- **Version agreement became a shipment check property.** The version is
+  repeated in `CITATION.cff`, the top section of `CHANGELOG.md` and — measured
+  at 0.13.2 — in two plugin manifests (`plugin/.claude-plugin/plugin.json`,
+  `.claude-plugin/marketplace.json`). The first three were compared by the
+  check, the manifests only by the integration test, and only with a lucky run
+  order. Now a mismatch in any of the five places is a refusal of
+  `tools/check_release_manifest.py` naming the places.
 
 ### Changed
 
-- В паспорте проекта §13 — порядок выпуска (пять мест версии) и описание
-  состояния лицензии с оговоркой про `RAGRAF_CATALOG_DIR`.
+- In the project passport §13 — the release order (five version places) and a
+  description of licence state with a caveat about `RAGRAF_CATALOG_DIR`.
 
 ## [0.13.2] — 2026-11-22
 
-Продолжение покупки: проверено на чистой установке из архива 0.13.1, и два шага
-оказались неверными в документах.
+Continuing the purchase path: tested on a clean installation from the 0.13.1
+archive, and two steps turned out wrong in the documents.
 
-### Fixed — два дефекта, найденные прогоном пути покупки
+### Fixed — two defects found by running the purchase path
 
-- **Выпуск подменял заказанное издание.** У флага `--edition` в
-  `tools/offline_license.py` было умолчание `enterprise`, и ветка выпуска
-  передавала его как переопределение — заявка не читалась вовсе. Покупатель
-  получал не то, что оплатил, а продавец дарил уровень — без единой ошибки в
-  выводе. Теперь пустое значение означает «как в заявке».
-- **Лицензии нужно три файла, а не один.** Без доверенного `edition.pub` та же
-  лицензия читается как `untrusted` («авторство не подтверждено, платное издание
-  не действует»). Это названо в README (шесть языков), в
-  `docs/03_implementation/LICENSING-AND-BILLING.md` и в документе слоя.
+- **Issuance substituted the ordered edition.** The `--edition` flag in
+  `tools/offline_license.py` defaulted to `enterprise`, and the issuance branch
+  passed it as an override — the request was not read at all. The buyer got
+  something other than what they paid for, while the seller gave away a tier —
+  with no error at all in the output. Now an empty value means "as in the
+  request".
+- **A licence needs three files, not one.** Without a trusted `edition.pub` the
+  same licence reads as `untrusted` ("authorship not confirmed, paid edition
+  does not apply"). This is named in the README (six languages), in
+  `docs/03_implementation/LICENSING-AND-BILLING.md`, and in the layer document.
 
-### Documented — привязка к установке сверяется при приёмке, а не при чтении
+### Documented — install binding is checked at acceptance, not at reading
 
-Измерено: лицензия, выпущенная для песочницы, на живой установке читается как
-действующая — отпечаток сравнивает шаг `accept`, а `edition.read_license`
-проверяет только подпись и авторство. Значит привязка — учётная запись, а не
-защита от копирования; так теперь и сказано в документе слоя и на сайте
-(`/docs/buying/`), а граница закреплена проверками в `tests/test_offline_attest.py`
-(92 свойства, было 88).
+Measured: a licence issued for a sandbox reads as valid on a live installation
+— the fingerprint is compared by the `accept` step, while
+`edition.read_license` verifies only the signature and authorship. So the
+binding is an accounting record, not copy protection; this is now stated in the
+layer document and on the site (`/docs/buying/`), and the boundary is pinned by
+checks in `tests/test_offline_attest.py` (92 properties, was 88).
 
 ### Changed
 
-- Таблица источников называет голову, её дату и тему одним фактом (было: новый
-  хэш рядом с подписью прежней головы).
-- В документе ловушек (в поставку не входит) — правило о сдвиге адресов
-  `файл:строка` при правке большого файла и о гонке «правка во время прогона чекера».
+- The sources table names the head, its date and its subject as a single fact
+  (before: a new hash next to the previous head's caption).
+- In the traps document (not part of the shipment) — a rule about shifting
+  `file:line` addresses when editing a large file, and about the race
+  "editing during a checker run".
 
 ## [0.13.1] — 2026-11-22
 
-Выпуск покупки: лицензию стало возможно получить тем же продуктом, который её
-покупает.
+The purchase release: a licence can now be obtained with the same product that
+buys it.
 
-### Fixed — покупка была невыполнима кодом
+### Fixed — the purchase was impossible through code
 
-- **Отпечаток установки считался только в закрытом модуле.** `license_offline.py`
-  в сборку Community не поставляетcя, а `ragraf edition license-offline`
-  отказывала по изданию — значит покупатель не мог выполнить и первый шаг
-  (назвать свою установку), чтобы получить платное издание. Теперь отпечаток
-  считает базовый слой: `ragraf edition --fingerprint` работает на любом издании.
-  Подпись осталась в закрытом модуле: платное — это подпись, а не имя установки.
-- **Гейт решал по имени операции, а не по режиму.** `request` и `accept` —
-  сторона покупателя, `issue` и `transfer` — правообладателя. Список режимов
-  покупателя объявлен в данных (`buyer_modes` в `edition_baseline.json`),
-  позиционный вызов без режима получает строгий отказ.
-- **Выпуск принимает ЧУЖОЙ отпечаток только с проверкой:** `--install`
-  у инструмента правообладателя, набор полей и сходящийся `digest`; подменённый
-  или неполный отвергается с причиной.
+- **The installation fingerprint was computed only in a closed module.**
+  `license_offline.py` is not shipped in the Community build, and
+  `ragraf edition license-offline` refused on edition grounds — so a buyer
+  could not even perform the first step (naming their installation) to obtain
+  a paid edition. Now the fingerprint is computed by the base layer:
+  `ragraf edition --fingerprint` works on any edition. Signing stayed in the
+  closed module: the paid part is the signature, not the installation name.
+- **The gate decided by operation name, not by mode.** `request` and `accept`
+  are the buyer's side, `issue` and `transfer` are the rights holder's. The list
+  of buyer modes is declared in data (`buyer_modes` in `edition_baseline.json`);
+  a positional call without a mode gets a strict refusal.
+- **Issuance accepts a FOREIGN fingerprint only with verification:** `--install`
+  on the rights holder's tool, a set of fields and a matching `digest`; a
+  substituted or incomplete one is rejected with a reason.
 
 ### Changed
 
-- `tools/offline_license.py` больше не входит в сборку Community: это вход
-  правообладателя, он требует закрытого модуля.
-- В README (все шесть языков) путь покупки назван по коду: ключ подтверждает
-  оплату, установка называет себя отпечатком, файл лицензии подписывает
-  правообладатель. Проверок в `tests/test_offline_attest.py` — 88.
+- `tools/offline_license.py` is no longer part of the Community build: it is
+  the rights holder's entry point and requires the closed module.
+- In the README (all six languages) the purchase path is described by code: the
+  key confirms payment, the installation names itself with a fingerprint, and
+  the licence file is signed by the rights holder. Checks in
+  `tests/test_offline_attest.py` — 88.
 
 ## [0.13.0] — 2026-11-23
 
-Отчёт внешнего разбора на проекте заказчика (Windows-машина не проверялась,
-Linux, Community, без модели смыслового поиска): 14 замечаний — 4 важных,
-6 средних, 4 мелких. Два замечания клиент исправил сам и в репозиторий не
-отправлял; здесь они закреплены проверками. Ниже — что было не так, чем
-исправлено и какой проверкой удержано. Все замеры воспроизведены на своём
-песочном корпусе (TypeScript + Astro), а не пересказаны по отчёту.
+A report of an external review at a customer's project (Windows machine not
+tested, Linux, Community, no semantic search model): 14 remarks — 4 major,
+6 medium, 4 minor. The customer fixed two remarks themselves and did not send
+them to the repository; here they are pinned by checks. Below — what was wrong,
+what fixed it, and which check holds it. All measurements were reproduced on
+our own sandbox corpus (TypeScript + Astro), not retold from the report.
 
-### Fixed — TypeScript и Astro: неверные ответы анализа
+### Fixed — TypeScript and Astro: wrong analysis answers
 
-- **Стрелочные функции, константы и псевдонимы типов не давали символов.**
-  В профиль TypeScript добавлены `function_values` (`arrow_function`,
-  `function_expression`, `generator_function`) и `type_aliases`
-  (`type_alias_declaration`): объявление `const` становится функцией только
-  тогда, когда у него функциональное значение, поэтому `const port = 8080`
-  функцией не считается. Замер на пробном корпусе: было 20 функций из ~134,
-  стало все, включая псевдоним типа. Проверка — `tests/test_client_report.py`.
-- **Вызов из другого файла не связывался с определением.** Новый модуль
-  `src/ragraf/imports_js.py` читает строки импорта, а пост-проход индексатора
-  заменяет заглушку `@ext:<name>` ребром на настоящее определение:
-  `calls`/`derived`, `evidence_kind="import"`, уверенность 0.9, плюс ребро
-  `imports` файл→файл. Строка доказательства переносится из заглушки, поэтому
-  ответ несёт `path:line`, а не `path:None`. Алиасы `tsconfig.paths` названы,
-  но не сделаны.
-- **`dead_code` приговаривал живой код.** Рёбра `imports` учитываются как
-  входящие ссылки, а файлы с непривязанными вызовами
-  (`evidence_kind="external_call"`) больше не попадают в приговор: они уходят
-  в `unproven` с именами вызовов и причиной, `limits` и
-  `extra["unproven_count"]`. «Связи нет» и «связь не построена» — разные факты.
-- **Файлы `.astro` не индексировались вовсе.** Новый извлекатель
-  `src/ragraf/extract/astro.py` разбирает frontmatter и `<script>` профилем
-  TypeScript с маскированием разметки при сохранении переводов строк, поэтому
-  `path:line` указывает на настоящую строку. Формат `astro` внесён в реестр
-  `formats.py`, расширение — в `config.LANG_BY_EXT`, `.astro` добавлен в набор
-  языков разбора и в резолвер импортов.
+- **Arrow functions, constants and type aliases produced no symbols.** The
+  TypeScript profile gained `function_values` (`arrow_function`,
+  `function_expression`, `generator_function`) and `type_aliases`
+  (`type_alias_declaration`): a `const` declaration becomes a function only
+  when it has a function value, so `const port = 8080` is not counted as a
+  function. Measurement on the sample corpus: 20 functions out of ~134 before,
+  all of them now, including the type alias. Check —
+  `tests/test_client_report.py`.
+- **A call from another file was not linked to its definition.** A new module
+  `src/ragraf/imports_js.py` reads import lines, and an indexer post-pass
+  replaces the `@ext:<name>` stub with an edge to the real definition:
+  `calls`/`derived`, `evidence_kind="import"`, confidence 0.9, plus an
+  `imports` file→file edge. The evidence line is carried over from the stub, so
+  the answer carries `path:line`, not `path:None`. `tsconfig.paths` aliases are
+  named, but not done.
+- **`dead_code` condemned live code.** `imports` edges are counted as incoming
+  references, and files with unbound calls (`evidence_kind="external_call"`)
+  no longer fall under the verdict: they go to `unproven` with call names and a
+  reason, `limits`, and `extra["unproven_count"]`. "No link" and "link not
+  built" are different facts.
+- **`.astro` files were not indexed at all.** A new extractor
+  `src/ragraf/extract/astro.py` parses frontmatter and `<script>` with the
+  TypeScript profile, masking markup while preserving line breaks, so
+  `path:line` points to the real line. The `astro` format was entered in the
+  `formats.py` registry, the extension in `config.LANG_BY_EXT`, `.astro` was
+  added to the parse language set and to the import resolver.
 
-### Fixed — честность ответа и состояния
+### Fixed — honesty of answers and state
 
-- **Журнал расхождений записывал любое добавление и удаление как `modify`.**
-  Вид берётся у самого расхождения (`d.kind`), а не подставляется словарём.
-- **`neighbors` падал, если зарегистрировано больше одного корпуса.** Локальный
-  `from . import store` внутри функции делал имя локальным на всю функцию и
-  ронял `store.connect` выше (`UnboundLocalError`).
-- **Запрос схемы базы падал при выключенных базах.** `db.enabled: false` в
-  конфиге корпуса теперь спрашивается ПЕРВЫМ и в сборе, и в чтении: шесть
-  операций (`db_schema`, `db_table`, `db_relations`, `db_sample`, `db_drift`,
-  `db_cross`) отказывают с причиной, а отчёт индексации называет её текстом.
-- **Статус писал «векторы доступны», когда векторов нет.** `index_status`
-  разделяет `vector_library` (библиотека есть), `vectors_indexed` (сколько
-  векторов в ревизии) и `vector_available` (библиотека И векторы), плюс
-  `vector_note` с причиной.
-- **Предупреждение о расхождении не снималось после возврата файла.** Журнал
-  append-only, поэтому возврат пишется новой записью `restored`, а
-  `stale_paths` и `drift_summary` читают ПОСЛЕДНЮЮ запись пути. История
-  сохраняется: запись об изменении и запись о возврате остаются обе.
-- **Индекс всегда пишется внутрь проекта.** Место не изменилось: от корня
-  проекта считаются сумма корпуса и самоисключение `**/.ragraf/**`. Изменено
-  поведение при недоступном каталоге: вместо `OperationalError:
-  ...control.sqlite не существует` — код 3 и текст «индекс не создан: каталог
-  недоступен для записи… индексируйте копию проекта». Проверка
-  `util.dir_blocker` вызывается и в CLI, и в индексаторе (пути `ensure`,
-  сторож, панель).
-- **Повреждённый реестр молча обнулялся.** Новый `CatalogError`: при `entries`
-  не словарём реестр не перезаписывается, рядом остаётся копия
-  `catalog.json.broken-<ts>`, `catalog` отвечает кодом 2 с причиной.
+- **The drift journal recorded any addition and removal as `modify`.** The kind
+  is taken from the drift item itself (`d.kind`), not substituted from a
+  dictionary.
+- **`neighbors` failed when more than one corpus was registered.** A local
+  `from . import store` inside the function made the name local for the whole
+  function and broke `store.connect` above (`UnboundLocalError`).
+- **The database schema query failed with databases disabled.** `db.enabled:
+  false` in the corpus config is now asked FIRST, both during collection and
+  during reading: six operations (`db_schema`, `db_table`, `db_relations`,
+  `db_sample`, `db_drift`, `db_cross`) refuse with a reason, and the indexing
+  report names it as text.
+- **Status said "vectors available" when there were no vectors.** `index_status`
+  separates `vector_library` (the library is present), `vectors_indexed` (how
+  many vectors are in the revision) and `vector_available` (library AND
+  vectors), plus `vector_note` with a reason.
+- **The drift warning was not cleared after the file was restored.** The journal
+  is append-only, so a restore is written as a new `restored` entry, while
+  `stale_paths` and `drift_summary` read the LAST entry for the path. History is
+  preserved: the change entry and the restore entry both remain.
+- **The index is always written inside the project.** The location did not
+  change: the corpus hash and the `**/.ragraf/**` self-exclusion are counted
+  from the project root. Behaviour with an unavailable directory changed:
+  instead of `OperationalError: ...control.sqlite does not exist` — code 3 and
+  the text "index not created: directory is not writable… index a copy of the
+  project". The `util.dir_blocker` check is called both in the CLI and in the
+  indexer (`ensure` paths, watcher, panel).
+- **A corrupted registry was silently zeroed.** A new `CatalogError`: when
+  `entries` is not a dictionary, the registry is not overwritten, a
+  `catalog.json.broken-<ts>` copy remains next to it, and `catalog` responds
+  with code 2 and a reason.
 
-### Changed — реестр форматов
+### Changed — format registry
 
-- **Два формата без разборщика были не видны в панели.** Изображения
-  (`.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff`, `.webp`) и архивы
-  (`.zip`) числились в карте языков, но ни в одном формате: проверка «каждое
-  расширение отнесено к формату» падала. Форматов в реестре стало **87**.
+- **Two formats without a parser were not visible in the panel.** Images
+  (`.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff`, `.webp`) and
+  archives (`.zip`) were listed in the language map, but in no format: the check
+  "every extension is assigned to a format" failed. The number of formats in
+  the registry became **87**.
 
 ### Tests
 
-- `tests/test_client_report.py` — 30 свойств по десяти замечаниям на песочном
-  корпусе TypeScript + Astro.
-- `tests/test_drift_restore.py` — 8 свойств: изменение, возврат файла, снятие
-  предупреждения, сохранность журнала.
-- Обе проверки внесены в группу `core` раннера `tools/check_all.py`.
+- `tests/test_client_report.py` — 30 properties covering ten remarks on the
+  sandbox TypeScript + Astro corpus.
+- `tests/test_drift_restore.py` — 8 properties: change, file restore, warning
+  clearing, journal preservation.
+- Both checks were added to the `core` group of the `tools/check_all.py`
+  runner.
 
 ## [0.12.0] — 2026-11-22
 
-### Added — память фактов (`memory-facts`, уровень pro)
+### Added — fact memory (`memory-facts`, pro tier)
 
-- **Пять операций фасада**: `fact_store`, `fact_recall`, `fact_replace`,
-  `fact_forget`, `fact_history`. Факт адресуется тройкой `namespace`, `subject`,
-  `predicate`, поэтому повторная запись того же утверждения не плодит строк, а
-  добавляет версию.
-- **Срок жизни скрывает, а не удаляет**: истёкший факт не виден поиску, но
-  остаётся в истории; ни одной команды `DELETE FROM fact` в коде нет. Время
-  приходит параметром хранилища, а не берётся из часов — иначе ответ перестал
-  бы быть воспроизводимым.
-- **Уникальность ключа — частичный индекс** `(namespace, subject, predicate)
-  WHERE is_deleted = 0`: вторая живая запись того же утверждения отвергается с
-  текущей версией в ответе, а не молча перезаписывает.
-- **Причина забвения — в журнал заметок** (`NotesStore.add(task="fact_forget")`),
-  отдельного поля и отдельного журнала нет: причина живёт там же, где остальные
-  пометки о прогонах.
-- **`src/ragraf/secretscan.py` — одна реализация поиска секретов** для всей
-  поставки: возвращает имя найденного образца и место, но не значение. Модуль
-  остаётся в Community, потому что это базовая безопасность.
-- Проверка — `tests/test_facts.py` (37 свойств).
+- **Five facade operations**: `fact_store`, `fact_recall`, `fact_replace`,
+  `fact_forget`, `fact_history`. A fact is addressed by the triple `namespace`,
+  `subject`, `predicate`, so re-recording the same statement does not create
+  duplicate rows but adds a version.
+- **Lifetime hides rather than deletes**: an expired fact is invisible to
+  search but stays in history; there is no `DELETE FROM fact` command anywhere
+  in the code. Time arrives as a store parameter rather than being read from
+  the clock — otherwise the answer would stop being reproducible.
+- **Key uniqueness is a partial index** `(namespace, subject, predicate)
+  WHERE is_deleted = 0`: a second live record of the same statement is
+  rejected with the current version in the response, rather than silently
+  overwritten.
+- **The reason for forgetting goes to the notes log**
+  (`NotesStore.add(task="fact_forget")`); there is no separate field or
+  separate journal: the reason lives where the other run notes live.
+- **`src/ragraf/secretscan.py` — one implementation of secret scanning** for
+  the whole distribution: it returns the name of the matched pattern and the
+  location, but not the value. The module stays in Community because this is
+  baseline security.
+- Verification — `tests/test_facts.py` (37 properties).
 
-### Added — каталог навыков (`skills-catalog`, уровень pro)
+### Added — skill catalog (`skills-catalog`, pro tier)
 
-- **Три операции**: `skill_catalog` (цена каждого навыка в байтах — до чтения
-  тела), `skill_load` (постраничное тело: `offset`/`limit`, `sha256`,
-  `next_offset=0` в конце), `skill_reference` (файл справки по имени).
-- **Корень каталога — `<корпус>/docs/skills`**; выход за каталог закрыт двумя
-  отказами с причиной: `bad_name` (имя не по шаблону) и `path_jail` (путь с
-  каталогами), поэтому `../SKILL.md` не читается ни при каких настройках.
-- **Бюджет 65 536 байт в ответе**: агент видит, сколько уже прочитано, и не
-  узнаёт размер только после того, как прочитал.
-- В командной строке страница задаётся `--chars` и `--offset`, а не `--limit`:
-  у `--limit` умолчание 50, и страница в 50 символов была бы тихой обрезкой.
-  В фасаде параметр называется `limit` (0 — всё тело), и это разные имена с
-  разными умолчаниями намеренно: в CLI умолчание означает «сколько отдать», в
-  фасаде — «сколько просят всего».
-- Проверка — `tests/test_skills_catalog.py` (32 свойства).
+- **Three operations**: `skill_catalog` (the price of each skill in bytes —
+  before reading the body), `skill_load` (paged body: `offset`/`limit`,
+  `sha256`, `next_offset=0` at the end), `skill_reference` (a reference file by
+  name).
+- **The catalog root is `<корпус>/docs/skills`**; escaping the directory is
+  blocked by two refusals with a reason: `bad_name` (name does not match the
+  pattern) and `path_jail` (path containing directories), so `../SKILL.md` is
+  never read under any settings.
+- **A 65,536-byte budget in the response**: the agent sees how much has
+  already been read and does not learn the size only after it has read.
+- On the command line the page is set with `--chars` and `--offset`, not
+  `--limit`: `--limit` defaults to 50, and a page of 50 characters would be a
+  silent truncation. In the facade the parameter is called `limit` (0 — the
+  whole body), and these are deliberately different names with different
+  defaults: in the CLI the default means "how much to return", in the facade
+  it means "how much is requested in total".
+- Verification — `tests/test_skills_catalog.py` (32 properties).
 
-### Fixed — граница издания: `contract_diff.py`
+### Fixed — edition boundary: `contract_diff.py`
 
-- Модуль сравнения двух подписей (возможность `contract-pin`, издание
-  enterprise) лежал в общем дереве и **уезжал в публичную сборку**. Теперь он
-  объявлен в `pro_only`, исключён из Community вместе со своим тестом, а
-  `pin.py` остался в Community: колонка `observed_hash` в журнале вызовов —
-  базовая телеметрия, а не платная часть.
-- Дефект закрыт проверкой, а не обещанием: `tools/check_pro_features.py
-  --feature contract-pin` и 49-я проверка чекера `Test-ContractPinWiring`.
+- The module that compares two signatures (the `contract-pin` capability,
+  enterprise edition) lived in the common tree and **shipped into the public
+  build**. Now it is declared in `pro_only`, excluded from Community together
+  with its test, and `pin.py` stayed in Community: the `observed_hash` column
+  in the call log is baseline telemetry, not the paid part.
+- The defect is closed by a check, not by a promise:
+  `tools/check_pro_features.py --feature contract-pin` and the 49th checker
+  check, `Test-ContractPinWiring`.
 
-### Changed — чекер
+### Changed — checker
 
-- 48 → **49 проверок**: три из них — один механизм (`Get-ProFeatureWiring`) для
-  трёх платных возможностей. Проверка формулируется через свойство (объявление в
-  базовой линии, код в фасаде, инструмент MCP, путь в CLI, файл в `pro_only` и
-  отсутствие в Community), а не через написание.
+- 48 → **49 checks**: three of them are one mechanism (`Get-ProFeatureWiring`)
+  for three paid capabilities. The check is formulated as a property
+  (declaration in the baseline, code in the facade, MCP tool, CLI path, file
+  in `pro_only` and absence from Community), not as a spelling.
 
 ## [0.11.0] — 2026-11-10
 
-### Added — отчёт выпуска внутри поставки (X21)
+### Added — release report inside the distribution (X21)
 
-- **`RELEASE-REPORT.md` — артефакт поставки**: собирается из того же
-  `ops_pins.json`, что лежит рядом, поэтому не может ему противоречить;
-  версия, состояния пинов, поведение, вердикт и (при `--previous`) раздел
-  «что изменилось».
-- **`gate_release.check_report_artifact`**: отчёт обязан совпадать с набором
-  по байтам; подмена версии или вердикта — блокировка. Отчёт, лежащий в
-  сборке без объявления в `artifacts`, — тоже блокировка.
-- **`checksums.sha256` покрывает артефакты**: отчёт и `ops_pins.json` входят
-  в суммы.
-- `build_release.py --previous` — прошлый выпуск для раздела «что изменилось»;
-  состояние выпуска считается в одном месте (`tools/release/release_report.py`).
-- `tests/test_release_gate.py` — 40 → **51 проверка**.
+- **`RELEASE-REPORT.md` is a distribution artifact**: built from the same
+  `ops_pins.json` that sits next to it, so it cannot contradict it; version,
+  pin states, behaviour, verdict and (with `--previous`) a "what changed"
+  section.
+- **`gate_release.check_report_artifact`**: the report must match the set byte
+  for byte; tampering with the version or the verdict is a block. A report
+  present in the build without a declaration in `artifacts` is also a block.
+- **`checksums.sha256` covers the artifacts**: the report and `ops_pins.json`
+  are part of the sums.
+- `build_release.py --previous` — the previous release for the "what changed"
+  section; the release state is computed in one place
+  (`tools/release/release_report.py`).
+- `tests/test_release_gate.py` — 40 → **51 checks**.
 
-### Added — что изменилось с выпуска, в машинном виде (X20)
+### Added — what changed since the release, in machine-readable form (X20)
 
-- **Блок `changes` в JSON**: `ops_changed`, `tools_changed`, `samples_changed`
-  (имена + места, без значений), `history_since` (число смен и авторы). Ключи
-  есть всегда — пустые значения, а не отсутствие ключей.
-- **Сводка не длиннее 15 строк**, перечни сокращаются «и ещё N»; полный перечень
-  остаётся в JSON.
-- **Отчёт выпуска собирается из того же `state`**, что и вердикт ворот:
-  `release.py --report <файл>` пишет markdown через `gate.summary_markdown`,
-  поэтому расхождение формулировок невозможно.
-- `tests/test_release_gate.py` — 24 → **40 проверок**.
+- **The `changes` block in JSON**: `ops_changed`, `tools_changed`,
+  `samples_changed` (names + locations, no values), `history_since` (number of
+  changes and authors). The keys are always present — with empty values, not
+  missing keys.
+- **The summary is at most 15 lines long**, lists are shortened with
+  "and N more"; the full list stays in JSON.
+- **The release report is built from the same `state`** as the gate verdict:
+  `release.py --report <файл>` writes markdown via `gate.summary_markdown`, so
+  a divergence in wording is impossible.
+- `tests/test_release_gate.py` — 24 → **40 checks**.
 
-### Added — машинный итог выпуска (X19)
+### Added — machine-readable release outcome (X19)
 
-- **`--json-out <файл>` и `--json`**: итог ворот в машинном виде — `schema`,
-  `version`, `states` (ops / tools / behaviour), `verdict`
+- **`--json-out <файл>` and `--json`**: the gate outcome in machine-readable
+  form — `schema`, `version`, `states` (ops / tools / behaviour), `verdict`
   (`allowed` / `allowed_with_warnings` / `stopped`), `verdict_text`,
-  `exit_code`, `blocks`, `warnings`, `actions`. Детерминирован: без времени и
-  путей машины.
-- **Один источник для трёх представлений**: `verdict_of` считает вердикт один раз,
-  а `render_summary`, `summary_markdown` и `summary_json` только показывают его.
-- **Код возврата — из вердикта**: 0 — разрешено, 1 — остановлено, 2 — ошибка
-  вызова; расхождение вердикта и кода ловится набором.
-- Новый набор `tests/test_release_gate.py` (24 проверки, группа core) — без
-  запуска полного гейта: вердикт ↔ код, схема, детерминизм, совпадение
-  markdown и JSON, файл и stdout сразу.
+  `exit_code`, `blocks`, `warnings`, `actions`. Deterministic: no time and no
+  machine paths.
+- **One source for three representations**: `verdict_of` computes the verdict
+  once, and `render_summary`, `summary_markdown` and `summary_json` only show
+  it.
+- **The exit code comes from the verdict**: 0 — allowed, 1 — stopped, 2 —
+  invocation error; a mismatch between verdict and code is caught by the suite.
+- New suite `tests/test_release_gate.py` (24 checks, core group) — without
+  running the full gate: verdict ↔ code, schema, determinism, agreement of
+  markdown and JSON, file and stdout at once.
 
-### Added — итог выпуска одной строкой (X18)
+### Added — release outcome in one line (X18)
 
-- **Ворота печатают итог ВСЕГДА** и заканчиваются одним вердиктом:
+- **The gate prints the outcome ALWAYS** and ends with one verdict:
   `разрешена` / `разрешена с предупреждениями: …` / `остановлена: <причина>`
-  плюс строка действия. Раньше решение собиралось читателем из пяти строк.
-- **Три состояния рядом**: описания операций, описания инструментов, поведение.
-- **«Поведение не проверено» — отдельный вердикт**: если все пробы
-  деградированы или их нет, публикация разрешена, но с этой оговоркой, а не с
-  зелёным «всё хорошо» (`gate.behaviour_state`).
-- **`--report <файл>`** пишет тот же итог в markdown — без времени сборки и путей
-  машины, поэтому два прогона дают одинаковые байты.
-- **Отчёт выпуска (`release.py`) знает пробы**: сверено/изменилось/не снималось,
-  а с `--previous` — сравнение с прошлым выпуском.
-- `tests/test_contract_pin.py` — 225 → **242 проверки**.
+  plus an action line. Previously the decision was assembled by the reader
+  from five lines.
+- **Three states side by side**: operation descriptions, tool descriptions,
+  behaviour.
+- **"Behaviour not verified" is a separate verdict**: if all probes are
+  degraded or there are none, publication is allowed, but with this caveat
+  rather than a green "all good" (`gate.behaviour_state`).
+- **`--report <файл>`** writes the same outcome in markdown — without build
+  time or machine paths, so two runs produce identical bytes.
+- **The release report (`release.py`) knows the probes**:
+  matched/changed/not captured, and with `--previous` a comparison with the
+  previous release.
+- `tests/test_contract_pin.py` — 225 → **242 checks**.
 
-### Added — чистый хеш отказа, отбор проб и виды изменений (X17)
+### Added — clean refusal hash, probe selection and change kinds (X17)
 
-- **Хеш отказа больше не зависит от машины**: `pin.clean_text` заменяет
-  абсолютный путь последним сегментом, маскирует номер ревизии (`rev-*`) и
-  длинный хеш (`<хеш>`). Два корпуса в разных каталогах с одним кодом дают один
-  хеш (замерено).
-- **Отбор проб**: `contract_pin_sample` получил `only_changed` и `except`
-  (`--only-changed`, `--except`), поэтому приём одной правки не подписывает весь
-  набор; пустой отбор — отказ с причиной.
-- **Виды изменений в отчёте ворот**: «по видам: длина списка 1, значение 1» —
-  по тексту пути, без единого значения из ответа.
-- **Принятия видны в истории**: `contract_pin_history --contract-kind sample`
-  возвращает строки вида `sample` (список видов — `pin.HISTORY_KINDS`).
-- `tests/test_contract_pin.py` — 208 → **224 проверки**.
+- **The refusal hash no longer depends on the machine**: `pin.clean_text`
+  replaces the absolute path with its last segment and masks the revision
+  number (`rev-*`) and a long hash (`<хеш>`). Two corpora in different
+  directories with the same code give the same hash (measured).
+- **Probe selection**: `contract_pin_sample` gained `only_changed` and
+  `except` (`--only-changed`, `--except`), so accepting one fix does not sign
+  off the whole set; an empty selection is a refusal with a reason.
+- **Change kinds in the gate report**: "by kind: list length 1, value 1" — by
+  the path text, without a single value from the response.
+- **Acceptances are visible in the history**:
+  `contract_pin_history --contract-kind sample` returns rows of kind `sample`
+  (the list of kinds is `pin.HISTORY_KINDS`).
+- `tests/test_contract_pin.py` — 208 → **224 checks**.
 
-### Added — пробы без индекса, пути в манифесте, приём из сборки (X16)
+### Added — probes without an index, paths in the manifest, acceptance from the build (X16)
 
-- **Деградированная проба** (`sampled_degraded`): когда условие не выполнено,
-  вызов всё равно делается, и хешируется **ответ-отказ**. «Нет индекса» больше
-  не белое пятно: видно, что именно операция отвечает. `not_sampled` остаётся
-  только там, где вызов невозможен (нет вызывающего, вызов бросил исключение).
-- **Пути в манифесте**: `samples.probes.<операция>.paths` — короткий список мест
-  расхождения без значений; детерминирован, два прогона сборки дают одинаковые
-  байты (замерено).
-- **Ворота называют место**: `поведение с выпуска 0.10.0: изменилось у 1
-  (catalog: corpora (длина 1 → 2))` — без вывода значений.
-- **`build_release.py --accept-samples --approved-by "<кто>"`**: принять снятые
-  пробы как поведение выпуска; без имени — код 2 и причина. Строка истории
-  `sample` хранит автора, пометку и прежний хеш.
-- `tests/test_contract_pin.py` — 192 → **208 проверок**.
+- **A degraded probe** (`sampled_degraded`): when the condition is not met,
+  the call is still made, and the **refusal response** is hashed. "No index"
+  is no longer a blank spot: you can see exactly what the operation answers.
+  `not_sampled` remains only where the call is impossible (no caller, the call
+  raised an exception).
+- **Paths in the manifest**: `samples.probes.<операция>.paths` — a short list
+  of divergence locations without values; deterministic, two build runs
+  produce identical bytes (measured).
+- **The gate names the location**: `поведение с выпуска 0.10.0: изменилось у 1
+  (catalog: corpora (длина 1 → 2))` — without printing values.
+- **`build_release.py --accept-samples --approved-by "<кто>"`**: accept the
+  captured probes as the release behaviour; without a name — code 2 and a
+  reason. The `sample` history row stores the author, the note and the
+  previous hash.
+- `tests/test_contract_pin.py` — 192 → **208 checks**.
 
-### Added — пробы в выпуске, условия и приём поведения (X15)
+### Added — probes in the release, conditions and behaviour acceptance (X15)
 
-- **Пробы попадают в `ops_pins.json`** (`samples.probes`, схема 3) — только хеши
-  и итог, без значений и времени; ворота с `--previous` печатают «поведение с
-  выпуска X: изменилось у N (имена)».
-- **Список проб объявляет метод, аргументы и условие**: `catalog`, `freshness`,
-  `index_status`, `route` (единственная с аргументами), `usage`. Имя метода
-  берётся из объявления — для `usage` это `usage_summary`, и прежнее `op_usage`
-  давало `not_sampled` незаметно.
-- **`needs`** (`config` / `index` / `journal`): не готово — `not_sampled` с
-  названным условием, а не пустое совпадение.
-- **Разница называется путями** (`corpora[1]`, `totals.changed`, `b (появилось)`),
-  а не словом «изменилось».
-- **`mode=accept`** — принять новое поведение: требует `--approved-by` и пишет
-  строку `pin_history` вида `sample` с прежним хешем, поэтому «изменилось»
-  нельзя погасить молча.
-- `tests/test_contract_pin.py` — 173 → **192 проверки**.
+- **Probes go into `ops_pins.json`** (`samples.probes`, schema 3) — hashes
+  and outcome only, no values and no time; the gate with `--previous` prints
+  "behaviour since release X: changed at N (names)".
+- **The probe list declares the method, arguments and condition**: `catalog`,
+  `freshness`, `index_status`, `route` (the only one with arguments), `usage`.
+  The method name is taken from the declaration — for `usage` it is
+  `usage_summary`, and the former `op_usage` yielded `not_sampled` silently.
+- **`needs`** (`config` / `index` / `journal`): not ready — `not_sampled` with
+  the named condition, not an empty match.
+- **The difference is named by paths** (`corpora[1]`, `totals.changed`,
+  `b (появилось)`), not by the word "changed".
+- **`mode=accept`** — accept the new behaviour: requires `--approved-by` and
+  writes a `pin_history` row of kind `sample` with the previous hash, so
+  "changed" cannot be silenced quietly.
+- `tests/test_contract_pin.py` — 173 → **192 checks**.
 
-### Added — проба поведения (X14)
+### Added — behaviour probe (X14)
 
-- **Операция `contract_pin_sample`** (CLI `query contract_pin_sample`, инструмент
-  `ragraf_contract_pin_sample`): вызывает операцию на фиксированном наборе
-  аргументов и хеширует ответ без изменчивых полей (ревизия, свежесть,
-  длительности, номера сеансов). `mode=take` записывает пробу, `mode=compare`
-  сверяет с записанной и называет расхождения.
-- **Закрыт названный слепой участок**: правка, не меняющая форму (имя, параметры,
-  ключи ответа), больше не проходит молча — проба её видит, пин по-прежнему
-  остаётся `agreed` (это разные вопросы, и они названы по отдельности).
-- **`not_sampled` вместо пустого совпадения**: вызов, который нельзя сделать
-  (нет индекса), назван причиной; «не пробовалось» не считается «совпало».
-- **Ворота печатают состояние проб**: расхождение поведения — предупреждение,
-  а не отказ; сами пробы ворота не запускают.
-- Таблица `pin_sample` в `control.sqlite`; поверхность — **79 операций**,
-  **86 инструментов** (отпечаток `5193a7925966`).
-- `tests/test_contract_pin.py` — 154 → **173 проверки**.
+- **The `contract_pin_sample` operation** (CLI `query contract_pin_sample`,
+  tool `ragraf_contract_pin_sample`): calls the operation on a fixed set of
+  arguments and hashes the response without volatile fields (revision,
+  freshness, durations, session numbers). `mode=take` records the probe,
+  `mode=compare` checks against the recorded one and names the divergences.
+- **The named blind spot is closed**: an edit that does not change the shape
+  (name, parameters, response keys) no longer passes silently — the probe
+  sees it, while the pin still remains `agreed` (these are different
+  questions, and they are named separately).
+- **`not_sampled` instead of an empty match**: a call that cannot be made (no
+  index) is named with a reason; "not tried" does not count as "matched".
+- **The gate prints the probe state**: a behaviour divergence is a warning,
+  not a refusal; the gate does not run the probes itself.
+- Table `pin_sample` in `control.sqlite`; surface — **79 operations**,
+  **86 tools** (fingerprint `5193a7925966`).
+- `tests/test_contract_pin.py` — 154 → **173 checks**.
 
-### Added — журнал смен как операция (X13)
+### Added — change history as an operation (X13)
 
-- **Операция `contract_pin_history`** (CLI `query contract_pin_history`, инструмент
-  `ragraf_contract_pin_history`): каждая смена описания отдельной строкой —
-  имя, вид контракта, автор, отметка, возраст, `previous_hash`; фильтры по виду
-  (`op`/`tool`/`all`) и по имени, предел; у последней смены есть адрес в журнале
-  (`pin_history#id`). Пустая история названа отдельным состоянием.
-- **Срок хранения истории** — 20 последних смен на объект и все за 180 дней;
-  чистка выполняется при подтверждении и называет, сколько строк убрала;
-  строки, на которые ссылается журнал событий, не удаляются.
-- **Сводка «кто менял»** — счётчик смен по авторам и объектам с прямым указанием,
-  что это не оценка качества.
-- **Ворота выпуска печатают смены с прошлого выпуска** и их авторов.
-- Поверхность: **78 операций**, **85 инструментов** (отпечаток `3ea30d784b87`).
-- `tests/test_contract_pin.py` — 132 → **154 проверки**.
+- **The `contract_pin_history` operation** (CLI `query contract_pin_history`,
+  tool `ragraf_contract_pin_history`): each description change on its own row
+  — name, contract kind, author, timestamp, age, `previous_hash`; filters by
+  kind (`op`/`tool`/`all`) and by name, a limit; the latest change has an
+  address in the journal (`pin_history#id`). An empty history is named as a
+  separate state.
+- **History retention** — the last 20 changes per object and all changes from
+  the last 180 days; pruning runs on confirmation and names how many rows it
+  removed; rows referenced by the event log are not deleted.
+- **The "who changed" summary** — a change counter by author and object with
+  an explicit note that this is not a quality score.
+- **The release gate prints the changes since the previous release** and
+  their authors.
+- Surface: **78 operations**, **85 tools** (fingerprint `3ea30d784b87`).
+- `tests/test_contract_pin.py` — 132 → **154 checks**.
 
-### Added — выпуск одной командой и разрешённые поломки (X12)
+### Added — release in one command and allowed breaking changes (X12)
 
-- **`tools/release/release.py`** — весь выпуск по порядку: сборка → ворота →
-  подтверждение пинов → отчёт. Отказ сборки или ворот останавливает следующие
-  шаги, пины не трогаются.
-- **Без `--approved-by` выпуска нет**: имя подтверждающего не берётся ни из
-  окружения, ни из git; подстановки нет.
-- **`note` пина = версия + причина**, поэтому по `pin_history` видно, какой
-  выпуск какой набор принял.
-- **`--allow-breaking` + `--break-reason`** в воротах: поимённое разрешение
-  ломающего изменения; без причины — отказ (код 2), чужое имя ломающее не
-  пропускает.
-- **Отчёт выпуска** печатает версию, оба состояния контракта, возраст пина,
-  дату последней смены набора, сводку с прошлым выпуском и разрешённое.
-- `tests/test_contract_pin.py` — 118 → **132 проверки**.
+- **`tools/release/release.py`** — the whole release in order: build → gate →
+  pin confirmation → report. A build or gate refusal stops the following
+  steps, pins are not touched.
+- **Without `--approved-by` there is no release**: the approver's name is not
+  taken from the environment or from git; there is no substitution.
+- **The pin `note` = version + reason**, so `pin_history` shows which release
+  accepted which set.
+- **`--allow-breaking` + `--break-reason`** in the gate: a by-name permission
+  for a breaking change; without a reason — refusal (code 2), a foreign name
+  does not let a breaking change through.
+- **The release report** prints the version, both contract states, the pin
+  age, the date of the last set change, a summary against the previous
+  release and what was allowed.
+- `tests/test_contract_pin.py` — 118 → **132 checks**.
 
-### Added — история пинов и совместимость по версии (X11)
+### Added — pin history and version compatibility (X11)
 
-- **`pin_history`** — история смен набора (`op`, `kind`, `hash`, `approved_at`,
-  `approved_by`, `note`, `previous_hash`); строка пишется только при смене хеша,
-  повторное подтверждение журнал не растит.
-- **`contract_pin_status`** отдаёт `history`, `changed_at` и
-  `changed_age_seconds`: «принято давно, менялось вчера» отделено от «принято
-  вчера, с тех пор не менялось».
-- **Ворота выпуска получили `--previous`** (`gate_release.check_contract_diff`):
-  сводка с прошлым выпуском, и решение по версии — ломающее разрешено только
-  при смене мажорной версии, иначе публикация останавливается с именами
-  объектов и причиной; без `--previous` — предупреждение, а не отказ.
-- `tests/test_contract_pin.py` — 106 → **118 проверок**.
+- **`pin_history`** — the history of set changes (`op`, `kind`, `hash`,
+  `approved_at`, `approved_by`, `note`, `previous_hash`); a row is written
+  only when the hash changes, repeated confirmation does not grow the journal.
+- **`contract_pin_status`** returns `history`, `changed_at` and
+  `changed_age_seconds`: "accepted long ago, changed yesterday" is separated
+  from "accepted yesterday, unchanged since".
+- **The release gate gained `--previous`** (`gate_release.check_contract_diff`):
+  a summary against the previous release and a version decision — breaking is
+  allowed only on a major version change, otherwise publication stops with
+  the object names and the reason; without `--previous` — a warning, not a
+  refusal.
+- `tests/test_contract_pin.py` — 106 → **118 checks**.
 
-### Added — контракт инструментов MCP и сводка изменений (X10)
+### Added — MCP tool contract and change summary (X10)
 
-- **Второй контракт:** пин теперь покрывает и инструменты MCP — имя, схема
-  входа целиком (вложенные объекты, `enum`, границы) и пометки безопасности
-  (`pin.tool_description`); схема разбирается из `TOOLS`/`_TOOL_META` разбором
-  AST (`surface.tools_from_file`), а не регуляркой.
-- **Те же таблицы:** `op_pin.kind` и `pin_event.contract` добавлены догоняющей
-  миграцией; старые журналы читаются как «всё — операции».
-- **Наблюдение на вызове:** каждый вызов известного инструмента пишет свой хеш
-  (`mcp_server._observe_pin`); неизвестное имя и ошибка аргументов дают
-  `pin_break` вида `tool`.
-- **Операция `contract_diff`** (`src/ragraf/contract_diff.py`) — два файла
-  `ops_pins.json` → добавленное, исчезнувшее и изменённое, раздельно по трём
-  корзинам: `breaking` / `additive` / `changed`; плюс `ragraf_contract_diff`
-  и `--before/--after` в CLI.
-- **`contract_pin_approve`** получил параметр `kind` (`op`/`tool`/`all`),
-  `contract_pin_status` — состояние обоих наборов и сводное `pin_state_all`.
-- **`ops_pins.json`** стал форматом 2: разделы `tools`, `details`,
+- **The second contract:** the pin now also covers MCP tools — name, the
+  entire input schema (nested objects, `enum`, bounds) and safety marks
+  (`pin.tool_description`); the schema is parsed from `TOOLS`/`_TOOL_META` by
+  AST parsing (`surface.tools_from_file`), not by a regex.
+- **The same tables:** `op_pin.kind` and `pin_event.contract` are added by a
+  catch-up migration; old journals are read as "everything is operations".
+- **Observation on call:** every call of a known tool writes its hash
+  (`mcp_server._observe_pin`); an unknown name and an argument error produce a
+  `pin_break` of kind `tool`.
+- **The `contract_diff` operation** (`src/ragraf/contract_diff.py`) — two
+  `ops_pins.json` files → added, disappeared and changed, split into three
+  buckets: `breaking` / `additive` / `changed`; plus `ragraf_contract_diff`
+  and `--before/--after` in the CLI.
+- **`contract_pin_approve`** gained the `kind` parameter (`op`/`tool`/`all`),
+  `contract_pin_status` — the state of both sets and the combined
+  `pin_state_all`.
+- **`ops_pins.json`** became format 2: sections `tools`, `details`,
   `tool_details`, `pin_state_ops`/`pin_state_tools`, `tools_total`.
-- **Ворота выпуска** проверяют оба контракта: `diverged` по инструменту
-  останавливает публикацию так же, как по операции, а при неполноте отчёт
-  говорит, какая сторона не подтверждена.
-- `tests/test_contract_pin.py` — 87 → **106 проверок**.
+- **The release gate** checks both contracts: `diverged` on a tool stops
+  publication just like on an operation, and on incompleteness the report
+  says which side is unconfirmed.
+- `tests/test_contract_pin.py` — 87 → **106 checks**.
 
-### Added — пин на выпуск (X9)
+### Added — per-release pin (X9)
 
-- **Состояние набора** в `contract_pin_status`: `none` / `agreed` / `diverged` /
-  `partial` (`pin.state_payload`, `src/ragraf/pin.py:391`); расхождение
-  перекрывает неполноту. В ответе операции — `pin_state` и `pin_age_seconds`.
-- **Ворота выпуска** (`tools/release/gate_release.py:311`): `diverged` и
-  `partial` останавливают публикацию, в отказе — имена операций, возраст пина и
-  одна команда подтверждения; `none` — предупреждение и проход.
-- **`ops_pins.json` в поставке** (`tools/release/build_release.py:191`):
-  операция → хеш описания упакованного кода плюс подтверждённый набор.
-  Объявлен артефактом манифеста; после сборки сверяется с КОДОМ сборки
-  (`tools/release/gate_release.py:355`).
-- **Вид отказа `pin_unaccepted`** в закрытом списке `util.next_action`: одна
-  команда подтверждения и для отказа операции, и для ворот выпуска.
-- `tests/test_contract_pin.py` — 62 → **87 проверок** (состояния, ворота,
-  артефакт, склонение возраста, подсадка на состояние).
+- **Set state** in `contract_pin_status`: `none` / `agreed` / `diverged` /
+  `partial` (`pin.state_payload`, `src/ragraf/pin.py:391`); divergence
+  overrides incompleteness. The operation response carries `pin_state` and
+  `pin_age_seconds`.
+- **The release gate** (`tools/release/gate_release.py:311`): `diverged` and
+  `partial` stop publication, the refusal names the operations, the pin age
+  and a single confirmation command; `none` — a warning and pass.
+- **`ops_pins.json` in the distribution** (`tools/release/build_release.py:191`):
+  operation → description hash of the packaged code plus the confirmed set.
+  Declared as a manifest artifact; after the build it is checked against the
+  build CODE (`tools/release/gate_release.py:355`).
+- **The `pin_unaccepted` refusal kind** in the closed list
+  `util.next_action`: one confirmation command for both an operation refusal
+  and the release gate.
+- `tests/test_contract_pin.py` — 62 → **87 checks** (states, gate, artifact,
+  age inflection, injection onto the state).
 
-### Fixed — контракт операций (Enterprise)
+### Fixed — operation contract (Enterprise)
 
-- **Описание берётся у работающего кода, а не у корпуса**
-  (`src/ragraf/pin.py:92`, `src/ragraf/surface.py:134`). До правки хеш читался
-  только из `<корпус>/src/ragraf/facade.py`: у любого чужого корпуса такого
-  файла нет, наблюдение писало пустую строку и расхождение не возникало
-  никогда. Замер: `RevoAp` и `AMD` — отказ до правки, 76 операций и одинаковый
-  хеш `search` после.
-- **`pin_break` — только первый неуспешный вызов после расхождения**
-  (`src/ragraf/pin.py:310`): повтор того же вызова записи не добавляет,
-  другая операция или другое расхождение — дают свою. Связь идёт сначала на
-  расхождение той же операции (`src/ragraf/pin.py:285`), и только если своего
-  нет — на последнее, с пометкой в `detail`.
+- **The description is taken from the running code, not from the corpus**
+  (`src/ragraf/pin.py:92`, `src/ragraf/surface.py:134`). Before the fix the
+  hash was read only from `<корпус>/src/ragraf/facade.py`: any foreign corpus
+  has no such file, so observation wrote an empty string and divergence never
+  occurred. Measurement: `RevoAp` and `AMD` — refusal before the fix, 76
+  operations and an identical `search` hash after.
+- **`pin_break` — only the first unsuccessful call after a divergence**
+  (`src/ragraf/pin.py:310`): repeating the same call does not add a record,
+  while another operation or another divergence produces its own. The link
+  goes first to the divergence of the same operation
+  (`src/ragraf/pin.py:285`), and only if there is none of its own — to the
+  latest one, with a note in `detail`.
 
-### Added — точка записи в MCP
+### Added — write point in MCP
 
-- **Неизвестный инструмент и ошибка аргументов** через MCP попадают в журнал
-  контракта (`src/ragraf/mcp_server.py:2427`, `src/ragraf/mcp_server.py:3313`):
-  сценарий «плагин обновился, а клиент работает по старому контракту» приходит
-  именно так, а не через командную строку. Классификация: `TypeError` и
-  `KeyError` — `bad_arguments`, прочие сбои поводом не считаются.
-- `tests/test_contract_pin.py` — 30 → **62 проверки** (чужой корпус, правило
-  «первого», точка вызова MCP, подсадка на источник описания).
+- **An unknown tool and an argument error** via MCP reach the contract journal
+  (`src/ragraf/mcp_server.py:2427`, `src/ragraf/mcp_server.py:3313`): the
+  scenario "the plugin updated, while the client works by the old contract"
+  arrives exactly this way, not through the command line. Classification:
+  `TypeError` and `KeyError` — `bad_arguments`, other failures do not count
+  as a reason.
+- `tests/test_contract_pin.py` — 30 → **62 checks** (foreign corpus, the
+  "first" rule, the MCP call point, injection onto the description source).
 
 ## [0.10.0] — 2026-11-10
 
-Этапы X7 и X8: закрыты три остатка девяти блоков плана, план закрыт
-(восемь блоков закрыты, один частичен — пин на живом корпусе остаётся
-подтверждением человека). Числа поверхности:
-**76 операций**, **83 инструмента MCP**, **20 возможностей** (Pro 14).
+Stages X7 and X8: the three remaining items of the nine plan blocks are
+closed, the plan is closed (eight blocks closed, one partial — the pin on the
+live corpus remains a human confirmation). Surface numbers:
+**76 operations**, **83 MCP tools**, **20 capabilities** (Pro 14).
 
-### Added — возможность `provenance` (Pro)
+### Added — the `provenance` capability (Pro)
 
-- **Операция `stale_cascade`** (`src/ragraf/provenance.py`): каскад по рёбрам
-  факт → факт от изменённых входов, отчёт «что пересчитать» с адресом,
-  расстоянием и причиной (`cause_fact_id`, `input_fact_id`), `outside_cap` за
-  пределом глубины. `apply` ставит пометки в `fact_stale`, `clear-marks`
-  закрывает их после пересчёта. При индексации пометки ставятся автоматически:
-  изменение входа доказывается `sha256` версии документа в предыдущей ревизии.
-  Проверка — `tests/test_provenance.py` (66 свойств).
+- **The `stale_cascade` operation** (`src/ragraf/provenance.py`): a cascade
+  along fact → fact edges from changed inputs, a "what to recompute" report
+  with address, distance and reason (`cause_fact_id`, `input_fact_id`),
+  `outside_cap` beyond the depth limit. `apply` places marks in `fact_stale`,
+  `clear-marks` clears them after recomputation. During indexing the marks are
+  placed automatically: an input change is proven by the `sha256` of the
+  document version in the previous revision. Verification —
+  `tests/test_provenance.py` (66 properties).
 
-### Added — возможность `quality-loop` (Pro)
+### Added — the `quality-loop` capability (Pro)
 
-- **Операция `quality_trace`** (`src/ragraf/quality_traces.py`): подтверждённый
-  сбой сохраняется целиком — объявление кейса, шаги сеанса, решения гейта,
-  ревизия индекса, отпечаток содержимого. Повтор называет вердикт
-  `still_failing` / `fixed` / `other_rev` / `not_reproducible`; «исправлено»
-  заявляется только на той же ревизии. Пройденный кейс не пишется, повтор
-  сбоя не плодит записей. Проверка — `tests/test_quality_traces.py` (42 свойства).
+- **The `quality_trace` operation** (`src/ragraf/quality_traces.py`): a
+  confirmed failure is saved in full — the case declaration, the session
+  steps, the gate decisions, the index revision, the content fingerprint. A
+  repeat names the verdict `still_failing` / `fixed` / `other_rev` /
+  `not_reproducible`; "fixed" is claimed only on the same revision. A passing
+  case is not written and a repeated failure does not create duplicate
+  records. Verification — `tests/test_quality_traces.py` (42 properties).
 
-### Changed — контракт операций (Enterprise)
+### Changed — operation contract (Enterprise)
 
-- `pin_break` пишется не только для неизвестного имени, но и для ошибки
-  аргументов (`bad_arguments`): единая точка — разбор командной строки.
-  Причина берётся из закрытого списка, вне списка — отказ.
+- `pin_break` is written not only for an unknown name, but also for an
+  argument error (`bad_arguments`): the single point is command-line parsing.
+  The reason is taken from a closed list; outside the list — a refusal.
 
 ## [0.9.0] — 2026-11-09
 
-Шесть этапов по плану доработки: происхождение фактов, единый счёт поверхности,
-якоря замысла, кейсы поведения, осмотр корпуса до индексации и пиннинг подписи
-операций. Числа поверхности: **74 операции**, **81 инструмент MCP**,
-**20 возможностей** (Pro 14).
+Six stages of the improvement plan: fact provenance, a single surface count,
+design anchors, behaviour cases, corpus inspection before indexing, and
+operation signature pinning. Surface numbers: **74 operations**,
+**81 MCP tools**, **20 capabilities** (Pro 14).
 
-### Added — возможность `provenance` (Pro)
+### Added — the `provenance` capability (Pro)
 
-- **Операции `doc_asof` и `dependents`** (`src/ragraf/provenance.py`): у факта
-  появились время действия (`с 12.03.2026`, `до 2026-06-01`, `бессрочно`) и
-  цепочка вывода — из какого документа факт получен и на что он сам влияет.
-  Неразобранный интервал даёт названную причину, а не «примерно».
-- Слой происхождения живёт в существующем хранилище корпуса, второго
-  хранилища фактов нет. Проверка — `tests/test_provenance.py` (42 свойства).
+- **The `doc_asof` and `dependents` operations** (`src/ragraf/provenance.py`):
+  a fact now has a validity time (`с 12.03.2026`, `до 2026-06-01`,
+  `бессрочно`) and a derivation chain — which document the fact came from and
+  what it itself affects. An unparsed interval gives a named reason, not
+  "approximately".
+- The provenance layer lives in the existing corpus store; there is no second
+  fact store. Verification — `tests/test_provenance.py` (42 properties).
 
-### Added — якоря замысла в `contract-drift` (Enterprise)
+### Added — design anchors in `contract-drift` (Enterprise)
 
-- **`src/ragraf/anchors.py`**: контракты и карта модулей читаются из маркеров в
-  комментариях (`START_MODULE_CONTRACT`, `START_CONTRACT`, `MODULE_MAP`), код
-  остаётся стерильным.
-- Видов дрейфа стало 11 (было 6): добавлены `anchor_conflict`, `markup_malformed`,
-  `map_mismatch`, `declared_edge_missing`, `computed_edge_unexpected`. Манифест
-  главнее якоря; конфликт — находка с двумя адресами, а не тихий выбор.
-- У операции `contract_drift` появилось поле `source` (`manifest` / `anchors` /
-  `both`). Проверка — `tests/test_contracts_anchors.py` (35 свойств).
+- **`src/ragraf/anchors.py`**: contracts and the module map are read from
+  markers in comments (`START_MODULE_CONTRACT`, `START_CONTRACT`,
+  `MODULE_MAP`), the code stays sterile.
+- The drift kinds went from 6 to 11: added `anchor_conflict`,
+  `markup_malformed`, `map_mismatch`, `declared_edge_missing`,
+  `computed_edge_unexpected`. The manifest takes precedence over the anchor; a
+  conflict is a finding with two addresses, not a silent choice.
+- The `contract_drift` operation gained a `source` field (`manifest` /
+  `anchors` / `both`). Verification — `tests/test_contracts_anchors.py`
+  (35 properties).
 
-### Added — кейсы поведения и парные прогоны `quality_pair` (Pro)
+### Added — behaviour cases and paired runs `quality_pair` (Pro)
 
-- **`src/ragraf/quality_cases.py`**: фиксированные кейсы «вопрос → ожидаемая
-  находка», оценка набора и сравнение двух прогонов; в отчёт качества добавлен
-  блок `cases`.
-- **Операция `quality_pair`** и инструмент `ragraf_quality_pair`: сравнение на
-  тех же кейсах. Это не `quality_diff`, который по-прежнему отказывается
-  выносить вердикт между ревизиями, — разница названа в самом ответе.
-- Решения гейта читаются, а не дублируются. Проверка —
-  `tests/test_quality_cases.py` (49 свойств).
+- **`src/ragraf/quality_cases.py`**: fixed "question → expected finding"
+  cases, set evaluation and comparison of two runs; a `cases` block is added
+  to the quality report.
+- **The `quality_pair` operation** and the `ragraf_quality_pair` tool:
+  comparison on the same cases. This is not `quality_diff`, which still
+  refuses to give a verdict between revisions — the difference is named in
+  the response itself.
+- Gate decisions are read, not duplicated. Verification —
+  `tests/test_quality_cases.py` (49 properties).
 
-### Added — возможность `preflight` (Pro)
+### Added — the `preflight` capability (Pro)
 
-- **Операция `preflight`**: до построения индекса отвечает, чего он будет
-  стоить и что не покроется — сгенерированные файлы, динамические места,
-  миграции; оценка времени с названной погрешностью. Ничего не создаёт.
-- **Единый текст отказа**: закрытый список из девяти видов, у каждого —
-  `problem` / `why` / `action` / `action_note` / `possible`. Вид вне списка
-  поднимает исключение: опечатка не должна давать пустой совет.
-- Проверка — `tests/test_preflight.py` (34 свойства).
+- **The `preflight` operation**: before the index is built, answers what it
+  will cost and what will not be covered — generated files, dynamic places,
+  migrations; a time estimate with a named error margin. It creates nothing.
+- **A single refusal text**: a closed list of nine kinds, each with
+  `problem` / `why` / `action` / `action_note` / `possible`. A kind outside
+  the list raises an exception: a typo must not produce empty advice.
+- Verification — `tests/test_preflight.py` (34 properties).
 
-### Added — возможность `contract-pin` (Enterprise)
+### Added — the `contract-pin` capability (Enterprise)
 
-- **Операции `contract_pin_status` и `contract_pin_approve`**: канонический хеш
-  описания операции (имя, параметры с умолчаниями, ключи ответа) берётся из
-  `surface` — второго описания нет; пин ставит человек, автоподтверждения нет.
-- Наблюдение на каждом вызове: колонка `observed_hash` в журнале вызовов
-  (догоняющая миграция; у старых записей NULL — «не наблюдалось»).
-- События: `pin_mismatch` (описание разошлось с пином; оба хеша и возраст) и
-  `pin_break` (вызов имени, которого уже нет в описании, — только после
-  расхождения и со ссылкой на него). Проверка — `tests/test_contract_pin.py`
-  (30 свойств).
+- **The `contract_pin_status` and `contract_pin_approve` operations**: the
+  canonical hash of an operation description (name, parameters with defaults,
+  response keys) is taken from `surface` — there is no second description; the
+  pin is placed by a human, there is no auto-confirmation.
+- Observation on every call: the `observed_hash` column in the call log (a
+  catch-up migration; old records have NULL — "not observed").
+- Events: `pin_mismatch` (the description diverged from the pin; both hashes
+  and the age) and `pin_break` (a call of a name that is no longer in the
+  description — only after a divergence and with a link to it). Verification —
+  `tests/test_contract_pin.py` (30 properties).
 
-### Changed — числа поверхности считаются в одном месте
+### Changed — surface numbers are counted in one place
 
-- **`src/ragraf/surface.py` и `tools/surface_gen.py`**: число операций,
-  инструментов, подкоманд, языков, форматов и возможностей берётся из кода
-  (разбор AST, а не регулярка), документы содержат маркеры
-  `<!-- surface:slot -->`, русские формы числительных выбирает код.
-- Отпечаток поверхности (`digest`) считается без ревизии: иначе гейт краснел бы
-  на неизменном коде.
-- Числа в документации, расходящиеся с кодом, — провал
-  `tests/test_documented_numbers.py` (76 свойств).
+- **`src/ragraf/surface.py` and `tools/surface_gen.py`**: the number of
+  operations, tools, subcommands, languages, formats and capabilities is taken
+  from the code (AST parsing, not a regex), documents contain
+  `<!-- surface:slot -->` markers, Russian numeral forms are chosen by code.
+- The surface fingerprint (`digest`) is computed without a revision:
+  otherwise the gate would turn red on unchanged code.
+- Numbers in documentation that diverge from the code fail
+  `tests/test_documented_numbers.py` (76 properties).
 
-### Changed — навигация по документации
+### Changed — documentation navigation
 
-- Новые документы поставки: `docs/03_implementation/DOC-PROVENANCE.md`,
+- New distribution documents: `docs/03_implementation/DOC-PROVENANCE.md`,
   `CONTRACT-ANCHORS.md`, `QUALITY-CASES.md`, `PREFLIGHT.md`,
-  `CONTRACT-PIN.md`, `SURFACE-NUMBERS.md`, сводка `STAGES-X1-X6.md`.
-- Оглавление `docs/index.md` дополнено строками «якоря замысла», «кейсы
-  поведения», «подготовка корпуса», «пиннинг подписи», «сводка этапов».
+  `CONTRACT-PIN.md`, `SURFACE-NUMBERS.md`, and the summary
+  `STAGES-X1-X6.md`.
+- The table of contents in `docs/index.md` gained the entries "design
+  anchors", "behaviour cases", "corpus preparation", "signature pinning",
+  "stage summary".
 
 ## [0.8.0] — 2026-11-07
 
-### Added — возможность `contract-drift` (Enterprise)
+### Added — the `contract-drift` capability (Enterprise)
 
-- **Операция `contract_drift`** (`src/ragraf/contracts.py`,
-  `Facade.op_contract_drift`): сверяет внешний декларативный манифест (модули,
-  зависимости, контракты, привязка по FQN) с вычисленным графом и возвращает
-  расхождения с адресом `файл:строка`: `unbound_fqn`, `stale_crosslink`,
+- **Operation `contract_drift`** (`src/ragraf/contracts.py`,
+  `Facade.op_contract_drift`): compares an external declarative manifest (modules,
+  dependencies, contracts, FQN binding) with the computed graph and returns
+  discrepancies with a `file:line` address: `unbound_fqn`, `stale_crosslink`,
   `contract_violation`, `module_without_code`, `code_without_module`,
-  `missing_verification`. Код остаётся стерильным: замысел живёт в манифесте,
-  а не в комментариях-маркерах.
-- **Инструмент MCP `ragraf_contract_drift`** и команда CLI
+  `missing_verification`. The code stays clean: the intent lives in the manifest,
+  not in marker comments.
+- **MCP tool `ragraf_contract_drift`** and the CLI command
   `query contract_drift --manifest`.
-- Возможность объявлена в `edition_baseline.json` (enterprise, shipped) и
-  `enterprise/inventory.toml`; закрытый модуль исключён из Community-сборки.
-- **Замер пользы** `tools/measure_contract_drift.py`: 40 привязок разрешены,
-  precision/recall 1.0 на поставленных порчах, 77.8 мс на прогон.
+- The capability is declared in `edition_baseline.json` (enterprise, shipped) and
+  `enterprise/inventory.toml`; the closed module is excluded from the Community build.
+- **Benefit measurement** `tools/measure_contract_drift.py`: 40 bindings resolved,
+  precision/recall 1.0 on the planted corruptions, 77.8 ms per run.
 
-### Changed — CI пригоден для собранного дерева и приватных изданий
+### Changed — CI is fit for the built tree and private editions
 
-- `ci.yml`: проверки сборки (`build_release --dry-run`, состав, запуск, подсадка)
-  выполняются только на дереве разработки — собранное дерево не содержит
-  `community/`, и прежние шаги падали «нет источника community/…». Тип раскладки
-  определяется отдельным шагом и называется в логе.
-- `codeql.yml`, `pages.yml`: на приватном репозитории без GitHub Advanced
-  Security и включённого Pages джоба пропускается явно (`if`), а не падает
-  «Code scanning is not enabled» / «Get Pages site failed».
+- `ci.yml`: build checks (`build_release --dry-run`, composition, launch, planting)
+  run only on the development tree — the built tree does not contain
+  `community/`, and the former steps failed with "no source community/…". The
+  layout type is determined by a separate step and named in the log.
+- `codeql.yml`, `pages.yml`: on a private repository without GitHub Advanced
+  Security and with Pages not enabled, the job is skipped explicitly (`if`) instead
+  of failing with "Code scanning is not enabled" / "Get Pages site failed".
 
-### Fixed — числа в документах
+### Fixed — numbers in documents
 
-- `EDITIONS-PRO.md`: свойства `test_editions` 114→118, `test_quality_loop` 153→158.
-- `EDITIONS.md`: «семь платных возможностей» → «одиннадцать» с перечислением
-  всех (включая `exclude-management`, `doc-ocr`, `doc-graph`, `contract-drift`).
+- `EDITIONS-PRO.md`: the properties of `test_editions` 114→118, `test_quality_loop` 153→158.
+- `EDITIONS.md`: "seven paid capabilities" → "eleven", listing all of them
+  (including `exclude-management`, `doc-ocr`, `doc-graph`, `contract-drift`).
 
 ## [0.7.0] — 2026-11-06
 
-### Added — замки как наблюдаемый ресурс
+### Added — locks as an observable resource
 
-- **Команда `locks`** (`src/ragraf/cli.py`): состояние всех файлов-замков —
-  индексации корпуса и записи реестра. Каждый замок получает вердикт:
-  `alive` (держится живым процессом), `silent` (процесс жив, но признак живости
-  не обновлялся дольше порога), `dead` (процесса нет), `unknown` (файл не
-  читается). `--clear` снимает только мёртвые и нечитаемые, `--force` требует
-  `--reason`: снять замок работающего прогона — вторжение, а не уборка.
-- **`Catalog.lock_report()` и `Catalog.clear_abandoned_locks()`** — тот же
-  вердикт машинно, для панели, проверок и расписания.
-- **Периодическая проверка** `tools/check_locks.py` (код 0 — чисто, 1 — есть
-  `silent`, 2 — проверить не удалось) со своим `--log`; ставится в планировщик
-  Windows (`Register-ScheduledTask`, раз в час).
+- **Command `locks`** (`src/ragraf/cli.py`): the state of all lock files — corpus
+  indexing and registry writes. Each lock receives a verdict: `alive` (held by a
+  live process), `silent` (the process is alive, but the liveness marker has not
+  been updated for longer than the threshold), `dead` (no process), `unknown` (the
+  file is unreadable). `--clear` removes only dead and unreadable locks, `--force`
+  requires `--reason`: releasing the lock of a running run is an intrusion, not cleanup.
+- **`Catalog.lock_report()` and `Catalog.clear_abandoned_locks()`** — the same
+  verdict machine-readably, for the panel, checks and scheduling.
+- **Periodic check** `tools/check_locks.py` (code 0 — clean, 1 — there is
+  `silent`, 2 — the check failed) with its own `--log`; installed in Windows Task
+  Scheduler (`Register-ScheduledTask`, once an hour).
 
-### Added — видимость состояния в ответе
+### Added — state visibility in the response
 
-- **`freshness_limitation`** (`src/ragraf/watch.py`): если индекс принадлежит
-  другому каталогу состояния (`RAGRAF_CATALOG_DIR`), свежесть не проверяется —
-  и это называется отдельным полем, а не `stale`. `stale: false` при этом
-  остаётся честным: «не проверено» и «устарело» — разные утверждения.
-- **`code_stale`** (`src/ragraf/mcp_server.py`): отпечаток сборки считается по
-  всем модулям пакета, живой процесс сравнивает его с диском (раз в 30 с) и при
-  расхождении отвечает `code_stale: true` с обоими отпечатками и подсказкой
-  «перезапустите сервер». Раньше отпечаток считался по одному файлу, и правки в
-  `watch.py`, `catalog.py`, `ensure.py` живой сервер не замечал.
-- **`registry_note`** в конверте ответа: итог записи прогона в реестр виден
-  агенту, а не только в логе.
+- **`freshness_limitation`** (`src/ragraf/watch.py`): if the index belongs to
+  another state directory (`RAGRAF_CATALOG_DIR`), freshness is not checked — and
+  this is named in a separate field rather than as `stale`. `stale: false` remains
+  honest here: "not checked" and "outdated" are different statements.
+- **`code_stale`** (`src/ragraf/mcp_server.py`): the build fingerprint is computed
+  over all modules of the package, the live process compares it with the disk
+  (every 30 s) and on mismatch responds `code_stale: true` with both fingerprints
+  and the hint "restart the server". Previously the fingerprint was computed over
+  a single file, and the live server did not notice edits in
+  `watch.py`, `catalog.py`, `ensure.py`.
+- **`registry_note`** in the response envelope: the outcome of recording the run
+  in the registry is visible to the agent, not only in the log.
 
-### Fixed — потеря ревизии и потеря замка
+### Fixed — revision loss and lock loss
 
-- **Захват замка был двумя шагами** (`exists` → `write_json`): два процесса
-  одновременно видели «файла нет» и оба считали замок взятым. Теперь создание
-  атомарное (`O_CREAT|O_EXCL`) с меткой владельца; снять или обновить можно
-  только свой замок.
-- **Возраст замка считался смертью владельца**: замок старше 15 минут
-  захватывался независимо от живости процесса, то есть живой полный прогон
-  (700 с на этом корпусе, 8,3 ч у зависшего корпуса HARNESS) отбирался вторым
-  процессом. Теперь возраст ничего не решает: признак живости обновляет сам
-  прогон на каждой стадии индексатора и раз в 32 файла (`Indexer.beat`).
-- **Ревизия без записи в реестр**: прогон с отведённым каталогом состояния
-  строил настоящую ревизию в живом индексе, а запись клал в копию реестра,
-  которая умирала вместе с песочницей. Теперь корпус помнит свой каталог
-  состояния (`registry_owner_dir` в журнале корпуса), сторож не пересобирает
-  чужой корпус, а запись подтверждается чтением файла реестра: несовпадение
-  `rev_id` — отказ, а не успех.
-- **Проверка меняла то, на чём проверяет**: проверочные инструменты поднимали
-  фасад со сторожем и пересобирали живой корпус при каждом прогоне доктрины
-  (+1 ревизия и ~30 с). Теперь они читатели (`Facade(cfg, watch=False)`).
+- **Lock acquisition was two steps** (`exists` → `write_json`): two processes
+  simultaneously saw "no file" and both considered the lock taken. Now creation is
+  atomic (`O_CREAT|O_EXCL`) with an owner tag; only one's own lock can be released
+  or refreshed.
+- **Lock age was taken for owner death**: a lock older than 15 minutes was
+  acquired regardless of process liveness, that is, a live full run (700 s on this
+  corpus, 8.3 h for the stuck HARNESS corpus) was taken away by a second process.
+  Now age decides nothing: the liveness marker is refreshed by the run itself at
+  every indexer stage and every 32 files (`Indexer.beat`).
+- **Revision without a registry entry**: a run with a dedicated state directory
+  built a real revision in the live index, but put the entry into a copy of the
+  registry that died together with the sandbox. Now the corpus remembers its state
+  directory (`registry_owner_dir` in the corpus journal), the watcher does not
+  rebuild another corpus, and the entry is confirmed by reading the registry file:
+  a `rev_id` mismatch is a refusal, not a success.
+- **A check was changing what it checks**: check tools raised a facade with the
+  watcher and rebuilt the live corpus on every doctrine run (+1 revision and ~30 s).
+  Now they are readers (`Facade(cfg, watch=False)`).
 
-### Changed — числа и документы
+### Changed — numbers and documents
 
-- Подкоманд CLI — **25** (добавлена `locks`), операций фасада — 67,
-  инструментов MCP — 74, проверок чекера — 46.
-- Ловушки 54–57 в документе ловушек проекта: ревизия без записи, замки,
-  проверка-писатель,
-  старый код в живом процессе.
+- CLI subcommands — **25** (`locks` added), facade operations — 67,
+  MCP tools — 74, checker checks — 46.
+- Traps 54–57 in the project traps document: a revision without an entry, locks,
+  a checking writer, old code in a live process.
 
 ### Tests
 
-- `tests/test_locks.py` — 13 свойств, включая гонку двух процессов на один замок.
-- `tests/test_code_drift.py` — 5 свойств: отпечаток покрывает пакет, расхождение
-  называется обоими отпечатками.
-- `tests/test_registry_owner.py` — 14 свойств: чужой каталог состояния не даёт
-  ревизии, запись подтверждается чтением, отказ виден в ответе.
+- `tests/test_locks.py` — 13 properties, including a race of two processes for one lock.
+- `tests/test_code_drift.py` — 5 properties: the fingerprint covers the package,
+  a mismatch is named by both fingerprints.
+- `tests/test_registry_owner.py` — 14 properties: another state directory gives no
+  revision, the entry is confirmed by reading, the refusal is visible in the response.
 
 ## [0.6.0] — 2026-11-05
 
-### Added — документный граф, темы и двухуровневый поиск
+### Added — document graph, themes and two-level search
 
-- **Документный граф** (`src/ragraf/docgraph.py`, `docgraph_extract.py`,
-  `docgraph_ops.py`): слой фактов о документах — сущности, упоминания,
-  отношения. Факт адресуется `path:line`, как и остальное в ответе.
-- **Темы** (`src/ragraf/themes.py`): детерминированные кластеры сущностей и
-  сводки по цитатам — один и тот же корпус не может дать два разных ответа.
-- **Двухуровневый поиск** (`src/ragraf/duallevel.py`): «тема» и «конкретика»
-  одним запросом; лексика ловит термин и не видит понятия, уровни их различают.
-- **Единственный клиент LLM** (`src/ragraf/llm.py`): провайдер, ключ, отказ,
-  кэш и счётчик вызовов в одном месте — у двух копий разошлись бы температура,
-  таймаут и обращение с ключом.
-- Новые инструменты: `doc_search`, `doc_search_levels`, `doc_get`, `doc_status`,
-  `doc_ocr`, `doc_validate`, `themes`, `entity_neighbors`, `doc_relations`,
-  `global_overview`. Всего инструментов MCP — **74**.
+- **Document graph** (`src/ragraf/docgraph.py`, `docgraph_extract.py`,
+  `docgraph_ops.py`): a layer of facts about documents — entities, mentions,
+  relations. A fact is addressed by `path:line`, like everything else in the response.
+- **Themes** (`src/ragraf/themes.py`): deterministic clusters of entities and
+  quote-based summaries — the same corpus cannot give two different answers.
+- **Two-level search** (`src/ragraf/duallevel.py`): "theme" and "specifics" in one
+  query; lexical search catches a term and does not see a concept, the levels
+  distinguish them.
+- **Single LLM client** (`src/ragraf/llm.py`): provider, key, refusal, cache and
+  call counter in one place — two copies would diverge in temperature, timeout
+  and key handling.
+- New tools: `doc_search`, `doc_search_levels`, `doc_get`, `doc_status`, `doc_ocr`,
+  `doc_validate`, `themes`, `entity_neighbors`, `doc_relations`, `global_overview`.
+  Total MCP tools — **74**.
 
-### Added — агентские интеграции и плагины
+### Added — agent integrations and plugins
 
-- Каталог `integrations/` — двенадцать клиентов с шаблонами MCP и объявленными
-  уровнями: OpenClaw, Hermes Agent, Claude Code, OpenAI Codex CLI, OpenCode,
-  Cline, Pi, DeepSeek Harness, AutoClaw, Cursor, Manus, LangChain. Сводная
-  проверка — `tools/check_integrations.py`.
-- Плагин Claude Code: `.claude-plugin/`, `plugin/`, `tools/package_plugin.py`,
+- `integrations/` directory — twelve clients with MCP templates and declared
+  levels: OpenClaw, Hermes Agent, Claude Code, OpenAI Codex CLI, OpenCode, Cline,
+  Pi, DeepSeek Harness, AutoClaw, Cursor, Manus, LangChain. Summary check —
+  `tools/check_integrations.py`.
+- Claude Code plugin: `.claude-plugin/`, `plugin/`, `tools/package_plugin.py`,
   `tools/make_plugin_icon.py`, `tools/install_claude_code.py`.
-- Плагин DeepSeek Harness: `tools/install_dsh_plugin.py`,
-  `build_dsh_market_index.py`, `make_dsh_sandbox.ps1` и `src/ragraf/harness.py`.
-  Причина отдельного модуля измерена: в HARNESS 44.7.0 мост хуков
-  (`@deepseek-ai/dsh-hooks-claude-code`) больше не входит в сборку, поэтому мост
-  и протокол разворачивает установщик, а не клиент.
-- Замеры и гигиена: `tools/measure_usefulness.py`, `measure_answer_cost.py`,
+- DeepSeek Harness plugin: `tools/install_dsh_plugin.py`,
+  `build_dsh_market_index.py`, `make_dsh_sandbox.ps1` and `src/ragraf/harness.py`.
+  The reason for the separate module was measured: in HARNESS 44.7.0 the hooks
+  bridge (`@deepseek-ai/dsh-hooks-claude-code`) is no longer part of the build, so
+  the installer deploys the bridge and protocol rather than the client.
+- Measurements and hygiene: `tools/measure_usefulness.py`, `measure_answer_cost.py`,
   `check_secret_leaks.py`, `text_hygiene.py`.
 
 ### Changed
 
-- Базовый список исключений индексатора — 33 правила: добавлены `.work`,
-  `.claude`, `.venvs`, `*.egg-info`, `*.bak-*`.
-- `config/*.yaml` исключён из корпуса RAGRAF: это настройки, а не код (тот же
-  довод, что у `catalog/**`). Замер: 979 → **927** файлов, из индекса не ушёл ни
-  один файл вне `config/`. Причина: `ensure` пишет конфиг НОВОГО корпуса именно
-  сюда, поэтому регистрация любого проекта сдвигала сумму своего же корпуса.
-- Статусы возможностей издания (`shipped` / `declared`) в
-  `src/ragraf/edition_baseline.json` и их согласие с кодом.
+- The base indexer exclude list — 33 rules: `.work`, `.claude`, `.venvs`,
+  `*.egg-info`, `*.bak-*` added.
+- `config/*.yaml` is excluded from the RAGRAF corpus: these are settings, not code
+  (the same argument as for `catalog/**`). Measurement: 979 → **927** files, not a
+  single file outside `config/` left the index. Reason: `ensure` writes the config
+  of a NEW corpus precisely here, so registering any project shifted the hash of
+  its own corpus.
+- Edition capability statuses (`shipped` / `declared`) in
+  `src/ragraf/edition_baseline.json` and their agreement with the code.
 
 ### Fixed
 
-- **Конфигурация корпуса перечитывается по отпечатку файла.** MCP-сервер держал
-  `ProjectConfig` в памяти от первого вызова, поэтому правка исключений не
-  действовала до перезапуска: переиндексация от сервера построила ревизию с
-  прежним списком — 979 файлов вместо 927.
-- **Отсутствующий индекс отвечает причиной, а не падением.** `Facade` проверяет
-  файлы хранилищ до их открытия (`IndexNotBuilt`), CLI отдаёт код 3 и текст
-  «индекс не создан: нет файла …», MCP — причину вместо имени класса
-  исключения (`OperationalError` ничего не говорил ни агенту, ни человеку).
-- **`tests/test_mcp.py` снимает сервер по таймауту вместе с потомками.**
-  Раньше `communicate(timeout=…)` оставлял дочерний процесс жить: он держал
-  `catalog/catalog.lock`, и следующая операция ждала замок до 120 с.
+- **The corpus configuration is re-read by file fingerprint.** The MCP server kept
+  `ProjectConfig` in memory from the first call, so editing excludes had no effect
+  until a restart: reindexing from the server built a revision with the old list
+  — 979 files instead of 927.
+- **A missing index answers with a reason instead of a crash.** `Facade` checks the
+  store files before opening them (`IndexNotBuilt`), the CLI returns code 3 and
+  the text "index not created: no file …", MCP returns the reason instead of an
+  exception class name (`OperationalError` told neither the agent nor the human anything).
+- **`tests/test_mcp.py` terminates the server on timeout together with its descendants.**
+  Previously `communicate(timeout=…)` left the child process alive: it held
+  `catalog/catalog.lock`, and the next operation waited on the lock for up to 120 s.
 
-### Числа
+### Numbers
 
-Активная ревизия `rev-1403`: **927 файлов, 6 655 узлов, 91 912 рёбер**;
-реестр — **49 корпусов, 38 проиндексированы**. Числа в README остаются
-датированным снимком 03.11.2026 и обновляются отдельным публикационным проходом:
-они меняются от любой правки корпуса, и подставлять сегодняшнее значение в
-историческую таблицу значило бы выдавать замер за константу.
+Active revision `rev-1403`: **927 files, 6,655 nodes, 91,912 edges**;
+registry — **49 corpora, 38 indexed**. The numbers in README remain a dated
+snapshot of 03.11.2026 and are updated by a separate publication pass: they
+change with any edit to the corpus, and substituting today's value into a
+historical table would present a measurement as a constant.
 
 ## [0.5.6] — 2026-10-31
 
-### Fixed — честность вида доказательства и самих проверок (этап 11)
+### Fixed — honesty of the evidence kind and of the checks themselves (stage 11)
 
-Дополнение того же дня: работа шла после закрытия этапа 10, поэтому
-изменения ниже относятся к этапу 11, а не к 0.5.6-исходному.
+Addendum of the same day: the work went on after the close of stage 10, so the
+changes below belong to stage 11, not to 0.5.6-original.
 
-### Fixed — честность ответа целиком, а не только вызовов (этап 10)
+### Fixed — honesty of the response as a whole, not of calls only (stage 10)
 
-- **Рёбра, ведущие в никуда (249 → 0).** Замер 30.10.2026 на rev-0925: из
-  **78 996** рёбер **249** вели в узел, которого в ревизии нет, — все на адреса
-  `@ext:` (230), `@file:` (12), `@table:` (4), `@php:` (3), и ни одного такого
-  узла не было ни в одной ревизии хранилища. Такое ребро нельзя открыть по
-  адресу, а ответ, показавший его, выдаёт вывод за связь: у связи нет ни
-  определения, ни места. Теперь после сборки рёбер заводится узел-заглушка
-  (`kind = 'external'`, файла и строки нет), поэтому каждый адрес ребра —
-  существующий узел. Причина потери цели названа замером
-  (`tools/measure_dangling_edges.py`): 235 рёбер — заглушка не создавалась,
-  10 — цель есть, но имя неоднозначно, 2 — выдуманные рёбра, 2 — цель была в
-  корпусе, и резолвер её не привязал.
-- **Выдуманные рёбра к таблицам.** Два ребра `queries` из четырёх были
-  выдуманы: литерал перевода «…No installation, no delivery update and no data
-  migration» содержит слово `update`, и разбор таблиц читал следующее слово как
-  имя таблицы — так в графе появились таблицы `and` (en_US) и `der` (de_DE),
-  которых нет ни в одной базе. Теперь таблицы читаются только из литерала,
-  который НАЧИНАЕТСЯ с операции SQL (`extract/php_ast.looks_like_sql_statement`);
-  ведущие пробелы, скобки и SQL-комментарии допускаются.
-- **Снимок `index_status` отдавал устаревший объём хранилища.** Отпечаток, по
-  которому снимок признаётся годным, содержал только `graph` и `lexvec`: третье
-  хранилище `control.sqlite` (этап 9) в него не входило, а записи SQLite сначала
-  ложатся в `-wal`, не меняя ни mtime, ни размер основного файла. Следствие
-  (замер 31.10.2026): ответ называл `control` **6 541 312** байт при фактических
-  **6 586 368** — 45 056 байт расхождения, поймано
-  `tools/check_storage_disclosure.py`. Теперь отпечаток включает все три
-  хранилища и оба файла каждого (`*.sqlite` и `*.sqlite-wal`), сравнивая время И
-  размер; снимок, отставший по объёму, не отдаётся. Свойство закреплено в
-  `tests/test_storage_policy.py` (33 проверки).
-- **Тесты оставляли мусор в живом дереве.** `tests/test_ensure.py` создавал
-  корпус пробы в профиле пользователя, но конфигурацию продукт кладёт в
-  `config/` проекта RAGRAF — и файл оставался в дереве; `test_cli_agent_env.py`
-  убирал основной файл копии журнала, но не `-wal` и `-shm`. Замер 31.10.2026:
-  **31** конфигурация пробы в `config/` (имя `_ragraf_ensure_probe_<pid>`) и
-  **3** файла копии журнала в служебном каталоге `.staging` (663 КБ) накопились
-  прогонами; каталоги индексируются, поэтому число файлов корпуса уехало
-  961 → 967, а гейт публикации отказал «числа README не совпадают с активной
-  ревизией». Оба набора теперь убирают за собой, остаток снят по явному списку
-  (34 файла).
-- **Сторож живого состояния обвинял набор за чужую работу.** Два прогона подряд
-  назвали разных виновников, а поодиночке ни один живой реестр не трогал: на том
-  же реестре работают долгоживущие процессы (MCP-сервер со сторожем), и их
-  переиндексация законно меняет `updated_at`, `rev_id` и `indexed_at`. Сторож
-  сравнивал байты; теперь сравнивает состав реестра (имена разработок), сдвиг
-  отметки времени называет отдельной строкой, а появление тестовой разработки
-  остаётся находкой. Та же правка в `tests/test_ensure.py`: он падал на байтах
-  живого `catalog.json` примерно в одном прогоне из трёх-шести.
-- **Набор проверок менял живое состояние и молчал о своих числах.** Два дефекта
-  честности самих проверок, найденные первым прогоном `check_all`:
-  `tests/test_mcp_http.py` удалял свои токены, но не строки журнала, которые
-  сервер дописывал в `catalog/access_tokens.json`, поэтому раннер завершался
-  кодом 1 с сообщением «ЖИВОЕ СОСТОЯНИЕ ИЗМЕНЕНО наборами»; теперь тест снимает
-  файл до работы и возвращает его побайтово, а факт возврата проверяется
-  свойством. `tests/test_mcp.py` печатал `[OK ]`/`[FAIL]` без сводки, и раннер
-  писал «0 пройдено, 0 провалено» при двадцати выполненных проверках — добавлен
-  счётчик и строка `ИТОГ`. В `test_graph_honesty.py` добавлены свойства «сторож
-  живого состояния не видит изменений там, где их нет» и «замечает правку
-  набора» (47 свойств). Итог группы `core`: 58 наборов, 1 684 проверки,
-  0 провалов, два прогона подряд.
-- **Счётчик выводов противоречил примечанию.** `evidence.edge_evidence` называло
-  выводом `signature_match` и `name_inference`, а `DERIVED_KINDS` считал только
-  `name_inference` — доля выводов была занижена более чем вдвое (7 % вместо 16 %).
-  `signature_match` добавлен в список выводов: привязка по имени и месту
-  объявления остаётся выводом. Сводка печатает три величины раздельно —
-  подтверждено CPG, выведено, внешних вызовов.
-- **«77 % выводов» описывали внешние вызовы, а не догадки о проекте.** Все
-  **55 632** ребра с видом `name_inference` вели в узлы `external`
-  (`python:print`, `python:get`, `javascript:push`) — то есть в символы, которых
-  в корпусе нет; привязок по одному имени к определениям проекта было **ноль**.
-  Добавлен вид `external_call` («цель вне корпуса»): он вычисляется при записи
-  по таблице узлов ревизии и при чтении для старых ревизий, не причисляется к
-  «выведенным» и называется отдельной строкой в `callers`/`callees`. После
-  разделения (rev-0988): `external_call` 55 823, `signature_match` 11 617,
-  `cpg_call` 5 068, `name_inference` **0**.
-- **Мёртвая ветка привязки по имени класса.** В `indexer._resolve_external_names`
-  `cls_part` вычислялся, но поиск выполнялся только при `cls_part is None` — то
-  есть для имён БЕЗ `::` не выполнялся никогда. `use App\Pipeline\Engine`
-  (2 ребра `imports`) не привязывался, хотя класс с таким полным именем в
-  ревизии ровно один. Ветка реализована, привязка требуется только при РОВНО
-  ОДНОМ объявлении.
+- **Edges leading nowhere (249 → 0).** Measurement 30.10.2026 on rev-0925: out of
+  **78,996** edges, **249** led to a node that does not exist in the revision — all
+  to addresses `@ext:` (230), `@file:` (12), `@table:` (4), `@php:` (3), and not a
+  single such node existed in any revision of the store. Such an edge cannot be
+  opened by address, and a response that showed it passes off an inference as a
+  relation: the relation has neither a definition nor a location. Now, after edge
+  construction, a stub node is created (`kind = 'external'`, no file and no line),
+  so every edge address is an existing node. The reason for the missing target is
+  named by measurement (`tools/measure_dangling_edges.py`): 235 edges — the stub
+  was not created, 10 — the target exists but the name is ambiguous, 2 — invented
+  edges, 2 — the target was in the corpus and the resolver did not bind it.
+- **Invented edges to tables.** Two of the four `queries` edges were invented: the
+  translation literal "…No installation, no delivery update and no data
+  migration" contains the word `update`, and table parsing read the next word as
+  a table name — that is how the tables `and` (en_US) and `der` (de_DE) appeared
+  in the graph, though neither exists in any database. Now tables are read only
+  from a literal that STARTS with an SQL operation
+  (`extract/php_ast.looks_like_sql_statement`); leading spaces, parentheses and
+  SQL comments are allowed.
+- **The `index_status` snapshot returned an outdated store size.** The fingerprint
+  by which a snapshot is deemed valid contained only `graph` and `lexvec`: the
+  third store `control.sqlite` (stage 9) was not in it, and SQLite writes first
+  go into `-wal`, changing neither the mtime nor the size of the main file. The
+  consequence (measurement 31.10.2026): the response named `control`
+  **6,541,312** bytes with the actual **6,586,368** — a 45,056-byte discrepancy,
+  caught by `tools/check_storage_disclosure.py`. Now the fingerprint includes all
+  three stores and both files of each (`*.sqlite` and `*.sqlite-wal`), comparing
+  time AND size; a snapshot that lags in size is not returned. The property is
+  pinned in `tests/test_storage_policy.py` (33 checks).
+- **Tests were leaving garbage in the live tree.** `tests/test_ensure.py` created
+  a probe corpus in the user profile, but the product puts the configuration into
+  the `config/` of the RAGRAF project — and the file stayed in the tree;
+  `test_cli_agent_env.py` removed the main journal copy file, but not `-wal` and
+  `-shm`. Measurement 31.10.2026: **31** probe configurations in `config/` (name
+  `_ragraf_ensure_probe_<pid>`) and **3** journal copy files in the service
+  directory `.staging` (663 KB) had accumulated over runs; the directories are
+  indexed, so the corpus file count drifted 961 → 967, and the publication gate
+  refused with "README numbers do not match the active revision". Both suites now
+  clean up after themselves; the residue was removed from an explicit list
+  (34 files).
+- **The live-state watcher blamed the suite for someone else's work.** Two runs in
+  a row named different culprits, while individually neither touched the live
+  registry: long-lived processes (the MCP server with the watcher) work on the
+  same registry, and their reindexing legitimately changes `updated_at`, `rev_id`
+  and `indexed_at`. The watcher compared bytes; now it compares the registry
+  composition (development names), reports a timestamp shift on a separate line,
+  and the appearance of a test development remains a finding. The same fix in
+  `tests/test_ensure.py`: it failed on the bytes of the live `catalog.json` in
+  roughly one run out of three to six.
+- **The test suite was changing live state and was silent about its own numbers.**
+  Two honesty defects of the checks themselves, found by the first `check_all`
+  run: `tests/test_mcp_http.py` deleted its tokens but not the journal lines that
+  the server appended to `catalog/access_tokens.json`, so the runner exited with
+  code 1 and the message "LIVE STATE CHANGED by suites"; now the test removes
+  the file before work and returns it byte-for-byte, and the fact of return is
+  checked by a property. `tests/test_mcp.py` printed `[OK ]`/`[FAIL]` without a
+  summary, and the runner wrote "0 passed, 0 failed" with twenty checks actually
+  run — a counter and a `TOTAL` line were added. In `test_graph_honesty.py`
+  properties were added: "the live-state watcher sees no changes where there are
+  none" and "it notices an edit to the suite" (47 properties). Group `core`
+  total: 58 suites, 1,684 checks, 0 failures, two runs in a row.
+- **The inference counter contradicted the note.** `evidence.edge_evidence` named
+  `signature_match` and `name_inference` as inference, while `DERIVED_KINDS`
+  counted only `name_inference` — the share of inferences was understated by more
+  than half (7% instead of 16%). `signature_match` was added to the inference
+  list: binding by name and declaration location remains an inference. The summary
+  prints three quantities separately — confirmed by CPG, inferred, external calls.
+- **"77% inferences" described external calls, not guesses about the project.** All
+  **55,632** edges of kind `name_inference` led to `external` nodes
+  (`python:print`, `python:get`, `javascript:push`) — that is, to symbols that are
+  not in the corpus; bindings by name alone to project definitions were **zero**.
+  A kind `external_call` ("target outside the corpus") was added: it is computed
+  at write time from the revision node table and at read time for old revisions,
+  is not counted as "inferred", and is named on a separate line in
+  `callers`/`callees`. After the split (rev-0988): `external_call` 55,823,
+  `signature_match` 11,617, `cpg_call` 5,068, `name_inference` **0**.
+- **Dead branch of binding by class name.** In `indexer._resolve_external_names`
+  `cls_part` was computed, but the lookup ran only when `cls_part is None` — that
+  is, for names WITHOUT `::` it never ran. `use App\Pipeline\Engine`
+  (2 `imports` edges) was not bound, although the class with that fully qualified
+  name is exactly one in the revision. The branch is implemented, binding is
+  required only with EXACTLY ONE declaration.
 
-### Added — порог достоверности как решение, а не как тайна
+### Added — the confidence threshold as a decision, not as a secret
 
-- **Параметр `min_confidence`** у операций `callers`, `callees`, `impact`,
-  `slice`, `references` и ключ `--min-confidence` в CLI, `min_confidence` в MCP.
-  Значение по умолчанию (0,5) не изменилось: менять его можно только замером.
-- **Ответ называет правило отсечения ВСЕГДА**, а не только при пустом
-  результате: «порог достоверности 0.5 (по умолчанию): отсечено связей 774;
-  доказанные связи (stated) не отсекаются ни при каком пороге». `confidence_floor`
-  и `confidence_floor_source` (`default` | `min_confidence`) — в результате.
-- **Сводка вида доказательства в `references`:** у каждой связи `evidence_kind`,
-  `evidence_label`, `evidence_how`; сводка — в поле `evidence`.
+- **Parameter `min_confidence`** on the operations `callers`, `callees`, `impact`,
+  `slice`, `references` and key `--min-confidence` in the CLI, `min_confidence` in
+  MCP. The default value (0.5) did not change: it can be changed only by measurement.
+- **The response names the cutoff rule ALWAYS**, not only on an empty result:
+  "confidence threshold 0.5 (default): 774 links cut off; stated links are not cut
+  off at any threshold". `confidence_floor` and `confidence_floor_source`
+  (`default` | `min_confidence`) — in the result.
+- **Evidence-kind summary in `references`:** each link has `evidence_kind`,
+  `evidence_label`, `evidence_how`; the summary is in the `evidence` field.
 
-### Added — вид доказательства за пределами `callers`
+### Added — evidence kind beyond `callers`
 
-- `db_relations`, `dead_code`, `entrypoints`, `doc_search`, `doc_get` теперь
-  прямо говорят, что вопрос «чем подтверждён вызов» к ним **не применяется**
-  (поле `evidence.applies_to_calls = false`) и называют свою природу
-  доказательства: объявленный внешний ключ против вывода по имени колонки,
-  две независимые проверки вердикта, ребро против литерального упоминания,
-  текст документа.
-- Метрики целостности в покрытии ревизии: `refs_dangling_edges` (ноль пишется
-  явно: «проверено, дефекта нет» — это не то же, что «проверки не было») и
-  `refs_stub_nodes`. Стадия `refs` видна в `stage_timing`.
+- `db_relations`, `dead_code`, `entrypoints`, `doc_search`, `doc_get` now say
+  directly that the question "what confirms the call" does **not apply** to them
+  (field `evidence.applies_to_calls = false`) and name their nature of evidence:
+  a declared foreign key versus inference by column name, two independent checks
+  of a verdict, an edge versus a literal mention, document text.
+- Integrity metrics in revision coverage: `refs_dangling_edges` (zero is written
+  explicitly: "checked, no defect" is not the same as "no check was done") and
+  `refs_stub_nodes`. The `refs` stage is visible in `stage_timing`.
 
-### Added — CPG по полному имени: измеримое число вместо нуля
+### Added — CPG by full name: a measurable number instead of zero
 
-- `by_fullname_norm` — привязка по полному имени, приведённому к нашей форме
-  `путь:метод`. Замер на rev-0931: **5 053** ребра привязано так, `by_fullname`
-  (буквальное имя Joern) — по-прежнему 0, и причина названа числом: **44 819**
-  записей из 45 491 приходят с заглушкой `<unknownFullName>`, то есть полного
-  имени у CPG для Python просто нет. Единственная измеренная альтернатива —
-  добавить класс в наш `fqn` (сейчас метод записан как `путь:метод`), и это
-  отдельная правка экстрактора, а не настройка.
-- Строка отчёта о способах привязки собирается одной функцией
-  (`indexer._cpg_how_note`) вместо трёх копий на трёх путях получения вызовов:
-  копии разошлись бы молча.
+- `by_fullname_norm` — binding by the full name reduced to our form
+  `path:method`. Measurement on rev-0931: **5,053** edges bound this way,
+  `by_fullname` (the literal Joern name) — still 0, and the reason is named by a
+  number: **44,819** records out of 45,491 come with the stub
+  `<unknownFullName>`, that is, the CPG simply has no full name for Python. The
+  only measured alternative is to add the class to our `fqn` (currently the method
+  is written as `path:method`), and that is a separate extractor change, not a setting.
+- The report line on binding methods is assembled by one function
+  (`indexer._cpg_how_note`) instead of three copies on three call-retrieval paths:
+  the copies would have diverged silently.
 
 ### Tests
 
-- **`tests/test_graph_honesty.py` — 47 свойств** в группе `core`: ни одно
-  ребро не ведёт в отсутствующий узел; заглушка не выглядит объявлением (нет
-  файла); текст со словом `update` не даёт таблицы; подсадка «ребро в никуда»
-  видна аудиту и закрывается повторной материализацией (идемпотентно);
-  каждая операция со связями называет вид доказательства либо говорит, что
-  вопрос к ней не применяется (включая `policy_trace`, где ветви — текст, а
-  вызывающие — рёбра); порог из вызова попадает в ответ и отвергается вне
-  диапазона 0..1.
+- **`tests/test_graph_honesty.py` — 47 properties** in group `core`: no edge leads
+  to a missing node; the stub does not look like a declaration (no file); text
+  containing the word `update` produces no table; planting an "edge to nowhere"
+  is visible to the audit and is closed by re-materialization (idempotently);
+  every operation with links names the evidence kind or says that the question
+  does not apply to it (including `policy_trace`, where branches are text and
+  callers are edges); the threshold from the call lands in the response and is
+  rejected outside the range 0..1.
 
-### Fixed — прогон проверок больше не делает корпус устаревшим
+### Fixed — a test run no longer makes the corpus stale
 
-- **Журналы прогонов наборов лежали внутри корпуса.** `tests/test_mcp_http.py`
-  пишет журнал прогона в `tests/test_mcp_http_out.txt`, а корпус индексирует
-  `**/*.txt`. Замер 31.10.2026: прогон набора переписал файл (2 193 -> 1 160
-  байт, другой sha256), сумма корпуса изменилась, и следующая операция
-  заплатила переиндексацией **47,3 с** — при том что содержимое файла (журнал
-  запуска сервера) коду не нужно. Правка: `**/*_out.txt` в исключениях корпуса,
-  рядом с `.staging` и `catalog`, с причиной и замером в самом конфиге.
-- **Замер до и после пересбором корпуса:** выпадает ровно **2** файла
-  (`tests/test_access_live_out.txt`, `tests/test_mcp_http_out.txt`), файлов
-  кода среди них **0**, других изменений нет. Состав корпуса **936 -> 934**
-  файла; узлы и рёбра не изменились (5 895 / 80 363), потому что оба файла
-  текстовые и узлов не давали.
-- **Приёмка:** прогон `tests/test_mcp_http.py` (20 проверок, 0 провалов)
-  переписал журнал, а `ragraf check` после него ответил «переиндексация не
-  требуется» — до правки в этом месте была переиндексация на 47,3 с.
-- **Свойство закреплено проверкой:** `tests/test_exclude_configs.py`, раздел 5
-  (24 проверки вместо 21) — правило есть в конфиге; в скане корпуса нет ни одного
-  пути `*_out.txt`; и есть отрицательный контроль «скан не пуст», иначе проверка
-  проходила бы на пустоте. Подсадка (правило испорчено) даёт ровно 2 провала.
-- Файлы уже были исключены из git (`.gitignore`, строка `tests/*_out.txt`) и из
-  поставки (манифест с причиной: журнал содержит выданный токен панели).
-  Теперь они не попадают и в индекс — по той же причине: это результат прогона,
-  а не исходник.
+- **Suite run logs were sitting inside the corpus.** `tests/test_mcp_http.py`
+  writes its run log to `tests/test_mcp_http_out.txt`, and the corpus indexes
+  `**/*.txt`. Measurement 31.10.2026: a suite run rewrote the file (2,193 -> 1,160
+  bytes, a different sha256), the corpus hash changed, and the next operation paid
+  a reindex of **47.3 s** — even though the file contents (a server launch log)
+  are not needed for the code. Fix: `**/*_out.txt` in the corpus excludes,
+  next to `.staging` and `catalog`, with the reason and measurement in the config itself.
+- **Measurement before and after a corpus rebuild:** exactly **2** files drop out
+  (`tests/test_access_live_out.txt`, `tests/test_mcp_http_out.txt`), **0** code
+  files among them, no other changes. Corpus composition **936 -> 934** files;
+  nodes and edges did not change (5,895 / 80,363), because both files are text
+  and produced no nodes.
+- **Acceptance:** a run of `tests/test_mcp_http.py` (20 checks, 0 failures)
+  rewrote the log, and `ragraf check` after it answered "reindexing not required"
+  — before the fix this spot had a reindex of 47.3 s.
+- **The property is pinned by a check:** `tests/test_exclude_configs.py`, section 5
+  (24 checks instead of 21) — the rule is in the config; there is not a single
+  `*_out.txt` path in the corpus scan; and there is a negative control "the scan
+  is not empty", otherwise the check would pass on emptiness. Planting (a corrupted
+  rule) yields exactly 2 failures.
+- The files were already excluded from git (`.gitignore`, line `tests/*_out.txt`)
+  and from the release (manifest with a reason: the log contains an issued panel
+  token). Now they do not get into the index either — for the same reason: this
+  is a run result, not a source file.
 
-### Fixed — проверка манифеста убирает песочницу до выхода
+### Fixed — the manifest check removes its sandbox before exit
 
-- **Плавающий провал чекера: `ragraf-manifest-check-<случайное>` в `%TEMP%`.**
-  Чекер сравнивает список каталогов `%TEMP%` до и после запуска
-  `tools/check_release_manifest.py`; уборка висела только на `atexit`, и один
-  прогон из нескольких оставлял каталог в окне измерения (Windows держит
-  удаляемые файлы открытыми ещё мгновение после выхода дочернего процесса).
-  Следствие: полный прогон чекера заканчивался `44 из 45` и «FAIL», хотя дерево
-  и поставка были целы.
-- **Правка:** уборка идёт явно перед `return report()` с пятью повторами и
-  растущей паузой; `atexit` остался запасным путём. Если каталог всё же не
-  убран, печатается `NOTE: песочница проверки не убрана: <путь>` — остаток
-  виден, а не выясняется чекером задним числом.
-- **Замер:** прогон проверки руками — 436 каталогов `ragraf-manifest-check-*`
-  в `%TEMP%` до и 436 после (уборка состоялась), выход 0, осмотрено 422 объекта.
-- **Проверка отдельной проверкой чекера:** `-Only ReleaseManifest` — PASS,
-  и полный прогон после правки даёт `45 проверок, 0 ошибок`.
+- **Floating checker failure: `ragraf-manifest-check-<random>` in `%TEMP%`.**
+  The checker compares the list of `%TEMP%` directories before and after running
+  `tools/check_release_manifest.py`; cleanup hung only on `atexit`, and one run
+  out of several left the directory inside the measurement window (Windows keeps
+  deleted files open for a moment after the child process exits). Consequence: a
+  full checker run ended `44 of 45` and "FAIL", although the tree and the release
+  were intact.
+- **Fix:** cleanup runs explicitly before `return report()` with five retries and
+  a growing pause; `atexit` remains the fallback path. If the directory is still
+  not removed, it prints `NOTE: check sandbox not removed: <path>` — the residue
+  is visible instead of being discovered by the checker after the fact.
+- **Measurement:** running the check by hand — 436 `ragraf-manifest-check-*`
+  directories in `%TEMP%` before and 436 after (cleanup took place), exit 0,
+  422 objects examined.
+- **Checked by a separate checker check:** `-Only ReleaseManifest` — PASS, and a
+  full run after the fix gives `45 checks, 0 errors`.
 
-### Fixed — уборка фикстуры переживает блокировку файла
+### Fixed — fixture cleanup survives file locking
 
-- **`tests/test_drift_e2e.py` падал на уборке, а не на проверке.** Полный прогон
-  core 31.10.2026: `shutil.rmtree(PROJ)` →
-  `PermissionError: [WinError 5]` на
-  `tests/fixtures/proj/.ragraf/cpg/tmp/jna-…/jna….dll` — файл держал процесс
-  Joern, поднятый СОСЕДНИМ набором, и отпускал его через мгновение. Итог прогона
-  был **57 из 58** при 0 проваленных проверках: набор, чьё дело — проверять
-  дрейф, не дошёл до своих проверок.
-- **Правка:** уборка идёт через `_rmtree_locked` — шесть попыток с растущей
-  паузой; на последней отказ поднимается, чтобы настоящая блокировка была видна.
-- **Замер после правки:** набор проходит дважды подряд (103,9 с), полный прогон
-  core — **58 наборов, 1 684 проверки, 0 провалов** (1 712,3 с), живое состояние
-  не изменено, `ragraf check` после прогона — «переиндексация не требуется».
-- **Замечено отдельно (не исправлено):** `test_drift_e2e.py` печатает «все
-  проверки пройдены» без сводки, поэтому раннер пишет `0 пройдено, 0 провалено` —
-  тот же класс, что закрывали у `test_mcp.py` (этап 11): набор, скрывающий свои
-  числа, выглядит как набор без проверок.
+- **`tests/test_drift_e2e.py` failed on cleanup, not on the check.** Full core run
+  31.10.2026: `shutil.rmtree(PROJ)` →
+  `PermissionError: [WinError 5]` on
+  `tests/fixtures/proj/.ragraf/cpg/tmp/jna-…/jna….dll` — the file was held by a
+  Joern process started by a NEIGHBORING suite, and it let go a moment later. The
+  run result was **57 of 58** with 0 failed checks: the suite whose job is to
+  check drift never reached its checks.
+- **Fix:** cleanup goes through `_rmtree_locked` — six attempts with a growing
+  pause; on the last one the failure is raised, so that a real lock is visible.
+- **Measurement after the fix:** the suite passes twice in a row (103.9 s), a full
+  core run — **58 suites, 1,684 checks, 0 failures** (1,712.3 s), live state not
+  changed, `ragraf check` after the run — "reindexing not required".
+- **Noted separately (not fixed):** `test_drift_e2e.py` prints "all checks passed"
+  without a summary, so the runner writes `0 passed, 0 failed` — the same class
+  that was closed for `test_mcp.py` (stage 11): a suite that hides its numbers
+  looks like a suite without checks.
 
-### Fixed — ответ не идёт по ревизии, удалённой ротацией
+### Fixed — the response no longer follows a revision removed by rotation
 
-- **`rev.json` называл ротированную ревизию, и фасад ей верил.** Замер
-  31.10.2026: указатель `.ragraf/index/rev.json` содержал `rev-1083`, у которой в
-  `control.rev_history` стоит `state=rotated`, а данные удалены ротацией; активной
-  была `rev-1087`. Следствие: `index_status` отвечал «ревизия без данных: файлов 0,
-  узлов 0, чанков 0», чекер осматривал **ноль** рёбер и объявлял находкой пустоту
-  (`edge kinds and heuristic share are disclosed`, `edition layer refuses gated
-  operations`), а сторож свежести сравнивал сумму корпуса с суммой из устаревшего
-  паспорта и запускал переиндексацию на каждом обращении.
-- **Правка:** паспорт сверяется с ЗАПЕЧАТАННОЙ ревизией хранилища
-  (`store.active_revision`, единый выбор с этапа 11). Расхождение не скрывается:
-  ответ называет `pointer_rev_id` и `pointer_note`. Правило вынесено в
-  `facade.rev_pointer_guard(data, active)` — проверяется без сборки фасада.
-- **Замер после правки:** `index_status` отдаёт ревизию с данными
-  (934 файла / 5 907 узлов / 80 364 ребра), `edge kinds` осматривает 80 364 ребра
-  вместо нуля; `ragraf check` два раза подряд отвечает «переиндексация не
-  требуется» — до правки переиндексация шла на каждом обращении.
-- **Свойства:** `tests/test_active_revision.py` +5 (указатель на ротированную
-  ревизию не побеждает запечатанную; расхождение названо; причина названа;
-  совпадающий паспорт не переписывается; без запечатанной — как есть).
-- **Граница:** причина, по которой указатель отстал (запись `rev.json` при
-  ротации/позднем запечатывании), не установлена — исправлено следствие (вера
-  указателю), а источник записан открытой находкой.
+- **`rev.json` named a rotated revision, and the facade believed it.** Measurement
+  31.10.2026: the pointer `.ragraf/index/rev.json` contained `rev-1083`, which in
+  `control.rev_history` has `state=rotated`, and its data was removed by rotation;
+  the active one was `rev-1087`. Consequence: `index_status` answered "revision
+  without data: 0 files, 0 nodes, 0 chunks", the checker examined **zero** edges
+  and declared the emptiness a finding (`edge kinds and heuristic share are
+  disclosed`, `edition layer refuses gated operations`), and the freshness watcher
+  compared the corpus hash with the hash from the outdated passport and triggered
+  reindexing on every access.
+- **Fix:** the passport is checked against the SEALED revision of the store
+  (`store.active_revision`, the single selection since stage 11). A mismatch is
+  not hidden: the response names `pointer_rev_id` and `pointer_note`. The rule is
+  moved into `facade.rev_pointer_guard(data, active)` — checkable without building
+  the facade.
+- **Measurement after the fix:** `index_status` returns a revision with data
+  (934 files / 5,907 nodes / 80,364 edges), `edge kinds` examines 80,364 edges
+  instead of zero; `ragraf check` twice in a row answers "reindexing not required"
+  — before the fix reindexing ran on every access.
+- **Properties:** `tests/test_active_revision.py` +5 (a pointer to a rotated
+  revision does not beat the sealed one; the mismatch is named; the reason is
+  named; a matching passport is not rewritten; with no sealed revision — as is).
+- **Boundary:** the reason why the pointer lagged behind (writing `rev.json`
+  during rotation/late sealing) was not established — the consequence was fixed
+  (trusting the pointer), and the source is recorded as an open finding.
 
-### Changed — снимки строк БД не собираются в быстрой переиндексации
+### Changed — DB row samples are not collected in a fast reindex
 
-- **Снимок строк — это КОНТЕНТ, а структура стоит на порядок дешевле.** Замер
-  31.10.2026 на корпусе RAGRAF: стадия `databases` **10,24–11,90 с** со снимками
-  против **2,41 с** без них; изолированно `db_collect.collect` — 8,43–8,65 с
-  против 0,70–0,78 с (порядок вызовов менялся, чтобы холодный старт MySQL не
-  выдавался за стоимость снимков). При этом `db_schema`, `db_table`, `db_cross`
-  работают по структуре и собираются в обоих случаях.
-- **Новая настройка `db_samples_in_fast`** (переключатель, умолчание — `False`).
-  Полный пересбор собирает снимки всегда; быстрый — только если включено. Правило
-  вынесено в `indexer.want_db_samples(mode, values)` и проверяется без СУБД.
-- **Ответ перестал выдавать отсутствие снимка за снимок.** `db_sample` отвечал
-  `found=True` и советовал читать текст по адресу `db://<база>/<таблица>#sample`,
-  хотя в активной ревизии (rev-1074) таких чанков не было вовсе — последняя
-  ревизия со снимками `rev-0996`. Теперь при отсутствии чанков ответ говорит
-  `found=False` и называет причину: «снимок не собран в этой ревизии (быстрая
-  переиндексация, db_samples_in_fast=false), структура — в db_table/db_schema»
-  либо «снимка для этой таблицы нет».
-- **Свойства:** `tests/test_db_marks.py` +7 (полный прогон собирает всегда;
-  быстрый по умолчанию нет; включение работает; умолчание и тип настройки
-  объявлены). Подсадка «умолчание перевёрнуто» даёт ровно 1 провал, возврат
-  файла побайтово — 55/0.
-- **Чего замер НЕ показал.** Сравнение полного прогона «со снимками / без»
-  по двум прогонам на плечо разницы не выявило (медианы 50,0 с и 51,1 с): разброс
-  прогона (лексика 17,7–19,1 с, ротация 4,6–7,6 с) больше эффекта при таком числе
-  повторов. Решение принято по стадийному замеру, который стабилен и приведён выше.
+- **A row sample is CONTENT, while the structure costs an order of magnitude less.**
+  Measurement 31.10.2026 on the RAGRAF corpus: the `databases` stage **10.24–11.90 s**
+  with samples versus **2.41 s** without them; in isolation `db_collect.collect` —
+  8.43–8.65 s versus 0.70–0.78 s (the order of calls was varied so that a cold
+  MySQL start would not pass for the cost of samples). At the same time `db_schema`,
+  `db_table`, `db_cross` work from the structure and are collected in both cases.
+- **New setting `db_samples_in_fast`** (a switch, default — `False`). A full
+  rebuild always collects samples; a fast one only if enabled. The rule is moved
+  into `indexer.want_db_samples(mode, values)` and is checked without a DBMS.
+- **The response no longer passes off a missing sample as a sample.** `db_sample`
+  answered `found=True` and advised reading the text at the address
+  `db://<база>/<таблица>#sample`, although in the active revision (rev-1074) there
+  were no such chunks at all — the last revision with samples was `rev-0996`.
+  Now, when chunks are absent, the response says `found=False` and names the
+  reason: "the sample was not collected in this revision (fast reindex,
+  db_samples_in_fast=false), the structure is in db_table/db_schema" or "there is
+  no sample for this table".
+- **Properties:** `tests/test_db_marks.py` +7 (a full run always collects; a fast
+  one by default does not; enabling works; the default and the setting type are
+  declared). Planting "the default is flipped" gives exactly 1 failure, returning
+  the file byte-for-byte — 55/0.
+- **What the measurement did NOT show.** A comparison of the full run "with
+  samples / without" over two runs per arm revealed no difference (medians 50.0 s
+  and 51.1 s): the run spread (lexical 17.7–19.1 s, rotation 4.6–7.6 s) is larger
+  than the effect at this number of repeats. The decision was made from the staged
+  measurement, which is stable and given above.
 
-### Fixed — стадия слоя баз перестала объявлять себя бесплатной
+### Fixed — the DB layer stage no longer declares itself free
 
-- **`stage_timing` писал литерал `0.0` для стадии `databases`.** Учёт стоял в
-  другом месте кода, чем сама работа: сбор шёл до записи стадии, а в отчёт
-  уходил ноль. Следствие измерено профилем быстрой переиндексации 31.10.2026:
-  стадия **9,827 с** факта против **0,000 с** в ответе — расхождение больше, чем
-  всё остальное необъяснённое время (224 запуска клиента СУБД: структура
-  8,4 с + примеры строк 7,7 с под профилем). Ответ «сколько стоит индексация»
-  был неполным ровно там, где работа самая дорогая после лексики.
-- **Правка:** время стадии берётся вокруг `_collect_databases`, а не литералом.
-  Замер после правки (тот же корпус): `databases 9,827 с`, сумма стадий
-  **43,3 с** при фактических **49,9 с** внутрипрогонных; остаток ≈6,6 с —
-  ротация (`_purge_rev_data` 4,3 с под профилем), повторные сканы корпуса
-  (3 вызова `corpus.scan`, 3,1 с) и запечатывание ревизии.
+- **`stage_timing` wrote the literal `0.0` for the `databases` stage.** The
+  accounting sat in a different place in the code than the work itself: collection
+  ran before the stage was written, and zero went into the report. The consequence
+  was measured by profiling a fast reindex on 31.10.2026: the stage **9.827 s** of
+  fact versus **0.000 s** in the response — a discrepancy larger than all the rest
+  of the unexplained time (224 DBMS client launches: structure 8.4 s + row samples
+  7.7 s under the profiler). The answer to "how much indexing costs" was incomplete
+  exactly where the work is most expensive after lexical.
+- **Fix:** the stage time is taken around `_collect_databases`, not as a literal.
+  Measurement after the fix (the same corpus): `databases 9.827 s`, the sum of
+  stages **43.3 s** with actual **49.9 s** in-run; the remainder ≈6.6 s is rotation
+  (`_purge_rev_data` 4.3 s under the profiler), repeated corpus scans (3 calls to
+  `corpus.scan`, 3.1 s) and revision sealing.
 
-### Fixed — корпус больше не «устаревает» от собственных проверок
+### Fixed — the corpus no longer "goes stale" from its own checks
 
-- **Настоящая причина бесконечной переиндексации: конфигурация пробы в живом
-  `config/`.** `ensure(create=True)` кладёт конфигурацию нового корпуса в
-  `config/` установленного RAGRAF, а `config/**` входит в корпус самого RAGRAF,
-  и имя файла содержит pid (`_ragraf_ensure_probe_<pid>.yaml`). Замер
-  31.10.2026: **две проверки подряд обе запускали переиндексацию** (49,6 с и
-  42,8 с) — корпус считался изменённым сразу после успешной индексации, и
-  каждая операция платила 43–63 с. За сутки в истории оказалось 92 ревизии.
-- **Правка продукта, а не теста.** Путь вынесен в `paths` рядом с каталогом
-  состояния (этап 7): новая переменная `RAGRAF_CONFIG_DIR` и `paths.config_dir()`;
-  `init_corpus.create_config` больше не собирает путь из `parents[2]` сам.
-  Без переменной поведение прежнее — `config/` рядом с установкой.
-- **Правка проверки.** `tests/test_ensure.py` отводит каталог конфигурации в своё
-  состояние и проверяет два свойства: живой `config/` не получил файл пробы;
-  конфигурация создана именно в отведённом каталоге (отрицательный контроль —
-  иначе первое свойство проходило бы и без отвода).
-- **Замер после правки.** Прогон `test_ensure.py` дважды подряд: 22 проверки,
-  0 провалов в каждом, и `ragraf check` после них отвечает «переиндексация не
-  требуется». Скан корпуса до и после прогона совпал побайтово: 934 файла,
-  ни одного добавленного, исчезшего или изменённого пути.
-- Свойства закреплены: `tests/test_state_isolation.py` (+3: переменная
-  принимается, её источник назван, `init_corpus` берёт путь из `paths`) и
-  `tests/test_exclude_configs.py` (+1: конфигураций пробы в скане корпуса нет).
-- Побочное наблюдение: один прогон `test_ensure.py` во время этой работы упал с
-  `FileNotFoundError` на `alpha.py` (каталог пробы исчез под работающим
-  прогоном — остаток прежнего прогона снимался в тот же момент); повторные
-  прогоны (пять подряд) прошли 22/0. Причина не воспроизведена, поведение
-  записано как наблюдение, а не списано.
+- **The real cause of endless reindexing: a probe configuration in the live
+  `config/`.** `ensure(create=True)` puts the configuration of a new corpus into
+  the `config/` of the installed RAGRAF, while `config/**` is part of the RAGRAF
+  corpus itself, and the file name contains a pid (`_ragraf_ensure_probe_<pid>.yaml`).
+  Measurement 31.10.2026: **two checks in a row both triggered reindexing**
+  (49.6 s and 42.8 s) — the corpus was considered changed right after a successful
+  index, and every operation paid 43–63 s. In a day there were 92 revisions in the history.
+- **A fix in the product, not in the test.** The path was moved into `paths` next
+  to the state directory (stage 7): new variable `RAGRAF_CONFIG_DIR` and
+  `paths.config_dir()`; `init_corpus.create_config` no longer assembles the path
+  from `parents[2]` itself. Without the variable the behavior is as before —
+  `config/` next to the installation.
+- **A fix in the check.** `tests/test_ensure.py` redirects the configuration
+  directory into its own state and checks two properties: the live `config/` did
+  not receive the probe file; the configuration was created precisely in the
+  dedicated directory (a negative control — otherwise the first property would
+  pass without the redirect).
+- **Measurement after the fix.** Two runs of `test_ensure.py` in a row: 22 checks,
+  0 failures in each, and `ragraf check` after them answers "reindexing not
+  required". The corpus scan before and after the run matched byte-for-byte:
+  934 files, not a single added, vanished or changed path.
+- The properties are pinned: `tests/test_state_isolation.py` (+3: the variable is
+  accepted, its source is named, `init_corpus` takes the path from `paths`) and
+  `tests/test_exclude_configs.py` (+1: there are no probe configurations in the
+  corpus scan).
+- Side observation: one run of `test_ensure.py` during this work crashed with
+  `FileNotFoundError` on `alpha.py` (the probe directory vanished under the running
+  test — the residue of a previous run was being removed at the same moment);
+  repeated runs (five in a row) passed 22/0. The cause was not reproduced, the
+  behavior is recorded as an observation, not written off.
 
-### Fixed — пересчёт хэшей покрывает всю таблицу источников
+### Fixed — hash recalculation covers the whole sources table
 
-- **`tools/registry_line.py --write` пересчитывал шесть README, а сторож
-  `tools/check_community_wrapper.py` требует хэш для КАЖДОГО файла обвязки.**
-  Следствие измерено 31.10.2026: правка `community/CHANGELOG.md` оставила в
-  таблице источников хэш `0787468225d6…` при фактическом `48423ee65c07…`, и
-  сборка поставки была забракована собственной проверкой — то есть привести
-  дерево в согласие штатным инструментом было нечем. Теперь `--write`
-  пересчитывает все объявленные строки, у которых файл существует (строка-образец
-  «файл в дереве» пропускается: хэшировать нечего). Столбец «sha256 в публичном
-  main» по-прежнему не трогается — это утверждение о внешнем репозитории.
-- Замер после правки: `--verify --strict` — 8 документов, 0 ошибок,
-  0 предупреждений; `check_community_wrapper.py` — 230 объектов, 0 нарушений.
+- **`tools/registry_line.py --write` recalculated six READMEs, while the watcher
+  `tools/check_community_wrapper.py` requires a hash for EVERY wrapper file.**
+  The consequence was measured on 31.10.2026: an edit to `community/CHANGELOG.md`
+  left hash `0787468225d6…` in the sources table with the actual `48423ee65c07…`,
+  and the release build was rejected by its own check — that is, there was no
+  standard tool to bring the tree into agreement. Now `--write` recalculates all
+  declared rows whose file exists (the sample row "file in tree" is skipped: there
+  is nothing to hash). The "sha256 in public main" column is still not touched —
+  it is a statement about an external repository.
+- Measurement after the fix: `--verify --strict` — 8 documents, 0 errors,
+  0 warnings; `check_community_wrapper.py` — 230 objects, 0 violations.
 
 ## [0.5.5] — 2026-10-30
 
-### Added — доказательность графа вызовов (этап 8)
+### Added — call-graph evidence (stage 8)
 
-- **`src/ragraf/evidence.py` — чем именно подтверждена связь.** У ребра было
-  `provenance` (stated/derived) и `confidence`, но не было признака СПОСОБА
-  получения. Один и тот же `stated` означал «CPG связал вызов с методом по
-  полному имени», «цель найдена по имени и файлу владельца» и «вызов встроенной
-  функции языка». Замер 30.10.2026 на rev-0896: из **11 621** ребра `calls`
-  подтверждение CPG имели **3 941** (треть) — остальные **7 680** попадали в
-  ответ `callers` как связи, хотя CPG их не подтверждала.
-- **Колонка `edge.evidence_kind`** (`cpg_call` | `signature_match` |
-  `name_inference` | `structural` | `unknown`), догоняющая миграция и
-  `SCHEMA_VERSION = 2`. Изменение аддитивное: у рёбер, построенных раньше,
-  значение пустое, и вид **восстанавливается по полям самого ребра** — ответ
-  перестаёт выдавать вывод за факт без переиндексации.
-- **Один вход записи рёбер `store.insert_edges`:** рёбра пишут три места (разбор
-  деревом, разрешение имён, слияние CPG), и правило классификации теперь одно на
-  всех. Строка из 11 полей дополняется видом, из 12 — пишется как есть; схема без
-  колонки (своя DDL в проверках) по-прежнему принимает запись.
-- **Ответы называют вид доказательства у каждого ребра:** `callers`, `callees`,
-  `impact`, `slice` отдают `evidence_kind`, `evidence_label`, `evidence_how`
-  (способ привязки: `fullname`, `name_file`, `own_class`, `name_only`) и сводку
-  `evidence` (сколько подтверждено, сколько выведено, какая доля). Доля выводов
-  названа в `limits`, а не только в документации.
-- **Операция `edge_evidence`**, команда **`ragraf edges --fqn … --evidence`** и
-  инструмент MCP **`ragraf_edge_evidence`**: рёбра символа в обе стороны с
-  доказательством, способом привязки и координатой `path:line`, **сверенной с
-  файлом ревизии** (`evidence_ok`).
-- **Доказательство без координаты доказательством не считается.** Ребро с
-  признаком CPG, но без `path:line`, получает `unknown` и в подтверждённые не
-  попадает: связь, которую нельзя открыть и посмотреть, проверяемой не является.
-- **`index_status` показывает виды доказательства** (`edge_kinds.evidence`):
-  распределение по видам, число подтверждённых рёбер вызова и доля выводов.
-- **`tools/measure_edge_evidence.py`** — повторяемый замер: рёбра по видам,
-  наличие координат, целостность целей, распределение доказательств и число
-  записанных/восстановленных значений. Числа отчёта берутся этой командой.
-- **`tools/measure_impact_precision.py` расширен до `callers`** и отдаёт два
-  среза: что видит агент в ответе (выше порога достоверности) и что лежит в
-  графе. Разница существенна: по ответу выведенных 0 %, по графу — большинство.
-- **`tests/test_edge_evidence.py`** — 38 проверок в группе `core` (56 наборов
-  вместо 55): правила классификатора; миграция на базе без колонки; запись 11 и
-  12 полей; ответы называют вид; подсадка «ребро без доказательства выдано за
-  подтверждённое» ловится и в ответе, и в сводке.
-- **`docs/03_implementation/EDGE-EVIDENCE.md`** — что считается доказательством,
-  замеры до/после, что осталось выводом и почему.
+- **`src/ragraf/evidence.py` — what exactly confirms an edge.** An edge already
+  had `provenance` (stated/derived) and `confidence`, but no marker of the METHOD
+  by which it was obtained. The same `stated` meant "CPG linked the call to the
+  method by full name", "the target was found by name and owner file" and "a call
+  to a language built-in". Measured 30.10.2026 on rev-0896: of **11 621** `calls`
+  edges, **3 941** (a third) had CPG confirmation — the remaining **7 680** came
+  back in the `callers` response as links even though CPG did not confirm them.
+- **Column `edge.evidence_kind`** (`cpg_call` | `signature_match` |
+  `name_inference` | `structural` | `unknown`), a catch-up migration and
+  `SCHEMA_VERSION = 2`. The change is additive: edges built earlier have an empty
+  value, and the kind is **reconstructed from the edge's own fields** — the
+  response stops passing inference off as fact without reindexing.
+- **A single entry point for writing edges, `store.insert_edges`:** edges are
+  written from three places (tree parsing, name resolution, CPG merge), and the
+  classification rule is now one for all. A row of 11 fields is padded with the
+  kind, a row of 12 is written as is; a schema without the column (its own DDL in
+  tests) still accepts the write.
+- **Responses name the evidence kind for every edge:** `callers`, `callees`,
+  `impact`, `slice` return `evidence_kind`, `evidence_label`, `evidence_how`
+  (the binding method: `fullname`, `name_file`, `own_class`, `name_only`) and an
+  `evidence` summary (how many confirmed, how many inferred, what share). The
+  share of inferences is stated in `limits`, not only in the documentation.
+- **Operation `edge_evidence`**, command **`ragraf edges --fqn … --evidence`** and
+  MCP tool **`ragraf_edge_evidence`**: a symbol's edges in both directions with
+  the evidence, the binding method and a `path:line` coordinate **verified
+  against the revision's file** (`evidence_ok`).
+- **Evidence without a coordinate is not evidence.** An edge marked CPG but
+  without `path:line` gets `unknown` and does not count as confirmed: a link that
+  cannot be opened and inspected is not verifiable.
+- **`index_status` shows evidence kinds** (`edge_kinds.evidence`): distribution by
+  kind, the number of confirmed call edges and the share of inferences.
+- **`tools/measure_edge_evidence.py`** — a repeatable measurement: edges by kind,
+  presence of coordinates, integrity of targets, evidence distribution and the
+  number of recorded/reconstructed values. The report's numbers are taken by this
+  command.
+- **`tools/measure_impact_precision.py` extended to `callers`** and returns two
+  slices: what the agent sees in the response (above the confidence threshold) and
+  what sits in the graph. The difference is significant: by the response, 0 %
+  inferred; by the graph, the majority.
+- **`tests/test_edge_evidence.py`** — 38 checks in the `core` group (56 suites
+  instead of 55): classifier rules; migration on a database without the column;
+  writing 11 and 12 fields; responses name the kind; a planted "edge without
+  evidence passed off as confirmed" is caught both in the response and in the
+  summary.
+- **`docs/03_implementation/EDGE-EVIDENCE.md`** — what counts as evidence,
+  before/after measurements, what remains an inference and why.
 
-### Fixed — вывод больше не выглядит фактом
+### Fixed — inference no longer looks like fact
 
-- `callers` печатал `stated=5 derived=0` и знак «=» у каждой связи; теперь знак
-  «=» ставится только у `cpg_call`, а вид назван у каждого ребра.
-- `impact` показывал `derived: 55 034`, не говоря, что именно выведено; теперь
-  рядом стоит разбивка по видам доказательства и доля выводов.
-- Слияние CPG и разрешение имён больше не пишут рёбра «в никуда» без признака
-  способа: `resolved_by` заполняется (`fqn-name`, `name_file`, `own_class`, …),
-  и вид ребра выводится из него, а не угадывается по достоверности.
+- `callers` printed `stated=5 derived=0` and an "=" mark on every link; now the
+  "=" mark is placed only on `cpg_call`, and the kind is named for every edge.
+- `impact` showed `derived: 55 034` without saying what exactly was inferred; now
+  a breakdown by evidence kind and the share of inferences sit next to it.
+- CPG merge and name resolution no longer write "nowhere" edges without a method
+  marker: `resolved_by` is filled (`fqn-name`, `name_file`, `own_class`, …), and
+  the edge kind is derived from it rather than guessed from confidence.
 
 ## [0.5.4] — 2026-10-30
 
-### Added — политика хранения `.ragraf` (этап 9)
+### Added — `.ragraf` storage policy (stage 9)
 
-- **`src/ragraf/storage.py` — политика как модуль, а не как магия.** План и
-  выполнение очистки, объёмы трёх хранилищ и каталога `cpg`, разбор артефактов
-  CPG по ревизиям, `VACUUM` по порогу свободных страниц, защита активной ревизии.
-  Замер, ради которого модуль появился: `.ragraf` занимал **26 829 МБ** при
-  **8 808 МБ** данных индекса.
-- **`ragraf compact`** — `--plan` (поведение по умолчанию, ничего не меняет),
-  `--apply --yes`, `--vacuum/--no-vacuum`, `--retain N`. `--apply` без `--yes`
-  отказывает и называет порядок: план → бэкап → применение.
-- **Операция фасада `op_compact` и инструмент MCP `ragraf_compact`** — те же
-  числа для агентов; по умолчанию план, выполнение только по явному `apply`.
-- **Пять настроек с границами и объяснением умолчания замером:**
+- **`src/ragraf/storage.py` — policy as a module, not as magic.** Cleanup
+  planning and execution, sizes of the three stores and the `cpg` directory,
+  parsing of CPG artefacts by revision, `VACUUM` by a free-page threshold,
+  protection of the active revision. The measurement that brought the module into
+  being: `.ragraf` occupied **26 829 MB** against **8 808 MB** of index data.
+- **`ragraf compact`** — `--plan` (default behaviour, changes nothing),
+  `--apply --yes`, `--vacuum/--no-vacuum`, `--retain N`. `--apply` without `--yes`
+  refuses and names the order: plan → backup → apply.
+- **Facade operation `op_compact` and MCP tool `ragraf_compact`** — the same
+  numbers for agents; plan by default, execution only on an explicit `apply`.
+- **Five settings with bounds and a measured justification for each default:**
   `storage_keep_cpg_revs` (1), `storage_tmp_max_mb` (512),
   `storage_tmp_age_hours` (24), `storage_vacuum_free_percent` (20),
-  `storage_auto_compact` (`False` — см. ниже).
-- **`index_status` называет объём, которого раньше не называл:** три хранилища
-  (`graph`, `lexvec`, `control`), свободные страницы, каталог `cpg` (файлы CPG,
-  распакованные каталоги Joern, выгрузки, временные каталоги), число ревизий и
-  остаток хвоста ротации. До этого ответ говорил «8,6 ГБ» там, где на диске
-  лежало 26,8 ГБ.
-- **`tests/test_storage_policy.py`** — 30 проверок в группе `core` (55 наборов
-  вместо 54): план ничего не пишет; удаляется только хвост; активная ревизия
-  цела по числам и по строкам таблиц; повторный прогон идемпотентен; удалённая
-  ревизия не находится поиском; подсадки «удалили лишнее» и «хвост попал в
-  список хранения» ловятся.
+  `storage_auto_compact` (`False` — see below).
+- **`index_status` names a volume it did not name before:** three stores
+  (`graph`, `lexvec`, `control`), free pages, the `cpg` directory (CPG files,
+  unpacked Joern directories, exports, temporary directories), the number of
+  revisions and the remaining rotation tail. Before this, the response said
+  "8.6 GB" where 26.8 GB lay on disk.
+- **`tests/test_storage_policy.py`** — 30 checks in the `core` group (55 suites
+  instead of 54): the plan writes nothing; only the tail is deleted; the active
+  revision is intact by counts and by table rows; a repeat run is idempotent; a
+  deleted revision is not found by search; plants of "deleted too much" and "the
+  tail got into the storage list" are caught.
 
-### Fixed — ротация не удаляла то, что обязана была
+### Fixed — rotation did not delete what it was supposed to
 
-- **Документный слой и слой живых баз жили вне политики.** Список таблиц в
-  `Revisions._purge_rev_data` был рукописным и не пополнялся: в лексике
-  накопилось **7 729 196 строк** `document_chunk`/`document_node`/`document` от
-  265 ревизий, которых в истории нет, в графе — **3 594 860 строк** слоя живых
-  баз. Ротация «работала» и не освобождала ничего: удалять было нечего из её
-  списка. Теперь список таблиц ВЫЧИСЛЯЕТСЯ по схеме — по наличию колонки
-  `rev_id`, поэтому новая таблица попадает под политику в день появления.
-- **Артефакты CPG переживали ротацию.** 473 файла `.cpg.bin` (5,65 ГБ) и 452
-  распакованных каталога Joern (11,5 ГБ) принадлежали ревизиям, данных которых
-  в хранилищах уже нет. Артефакт восстанавливается переиндексацией, поэтому
-  хранить его для ротированной ревизии нечего; удаляются файл, каталог и
-  выгрузка `neo4jcsv` — вместе с ревизией.
-- **`VACUUM` после удаления строк.** Удаление место не возвращает: файл
-  уменьшает только `VACUUM`. Замер боевого прогона: граф 965,2 → **174,9 МБ**,
-  лексика 7 843,3 → **872,5 МБ**, всего освобождено **7 761,0 МБ** за 140,7 с,
-  активная ревизия цела поштучно (946 файлов / 5 780 узлов / 77 710 рёбер).
+- **The document layer and the live-database layer lived outside the policy.**
+  The table list in `Revisions._purge_rev_data` was hand-written and never
+  extended: the lexvec store accumulated **7 729 196 rows** of
+  `document_chunk`/`document_node`/`document` from 265 revisions no longer in
+  history, and the graph had **3 594 860 rows** of the live-database layer.
+  Rotation "worked" and freed nothing: there was nothing from its list to delete.
+  Now the table list is COMPUTED from the schema — by the presence of a `rev_id`
+  column — so a new table falls under the policy the day it appears.
+- **CPG artefacts outlived rotation.** 473 `.cpg.bin` files (5.65 GB) and 452
+  unpacked Joern directories (11.5 GB) belonged to revisions whose data is no
+  longer in the stores. An artefact is restored by reindexing, so there is
+  nothing to keep it for in a rotated revision; the file, the directory and the
+  `neo4jcsv` export are deleted — together with the revision.
+- **`VACUUM` after deleting rows.** Deleting does not return space: only `VACUUM`
+  shrinks the file. Measured on a live run: graph 965.2 → **174.9 MB**, lexvec
+  7 843.3 → **872.5 MB**, **7 761.0 MB** freed in total in 140.7 s, the active
+  revision intact item by item (946 files / 5 780 nodes / 77 710 edges).
 
-### Changed — автоочистка выключена по умолчанию
+### Changed — auto-cleanup is off by default
 
-- **`storage_auto_compact` = `False`, и это вывод из случая 30.10.2026.**
-  Автоочистка была задумана включённой и вызывалась индексатором после ротации.
-  Правка исходников сделала корпус неактуальным, ближайший вызов фасада запустил
-  автоматическую переиндексацию → ротацию → автоочистку: 473 файла CPG (5,65 ГБ)
-  и 452 каталога Joern (11,5 ГБ) исчезли без `--plan`, без бэкапа и без решения
-  владельца. Строки хранилищ при этом не удалялись, активная ревизия цела,
-  `check_corpus_revision.py` совпадал, все удалённые артефакты относились к
-  ревизиям вне истории. Правило, записанное в код: политика хранения — это ПЛАН и
-  явная команда, автоматизм — осознанный выбор владельца.
+- **`storage_auto_compact` = `False`, and that is a conclusion from the incident
+  of 30.10.2026.** Auto-cleanup was designed to be on and was called by the
+  indexer after rotation. An edit to sources made the corpus stale, the next
+  facade call triggered automatic reindexing → rotation → auto-cleanup: 473 CPG
+  files (5.65 GB) and 452 Joern directories (11.5 GB) vanished without `--plan`,
+  without a backup and without the owner's decision. Store rows were not deleted
+  in the process, the active revision was intact, `check_corpus_revision.py`
+  matched, and all deleted artefacts belonged to revisions outside history. The
+  rule recorded in code: the storage policy is a PLAN and an explicit command;
+  automatic action is the owner's conscious choice.
 
 ## [0.5.3] — 2026-10-30
 
-### Fixed — прогон проверок больше не меняет живое состояние
+### Fixed — the test run no longer changes live state
 
-- **Путь состояния выбирается, а не зашит.** `catalog/` собирался независимо в семи
-  модулях, и все семь указывали на каталог установки: прогон проверок писал в живой
-  `catalog/settings.json` и в живой реестр разработок, то есть менял состояние, на
-  котором сам же проверяет. Теперь путь даёт один модуль `src/ragraf/paths.py`:
-  `RAGRAF_CATALOG_DIR` отводит весь каталог состояния, `RAGRAF_SETTINGS_PATH` — только
-  файл настроек; без переменных поведение прежнее. Замер: `tests/test_state_isolation.py`
-  22 проверки, 0 провалов.
-- **Плавающий провал `test_ensure` (3 из 17) воспроизведён и закрыт.** Причина — не
-  гонка и не Joern: проверка переиспользовала общий каталог `~/_ragraf_ensure_probe`,
-  и остаток прошлого прогона давал ответ `actual` вместо `created`, после чего ветка
-  `created` не исполнялась и 12 проверок не запускались. Воспроизведено красной пробой
-  30.10.2026 (`3 из 17`), после правки та же проба даёт `20 из 20`: каталог пробы
-  уникален для прогона (`_ragraf_ensure_probe_<pid>`), остатки снимаются и называются
-  в выводе, состояние прогона лежит в своём каталоге.
-- **Каждому набору — свой каталог состояния.** Первый прогон ядра показал
-  одиннадцать наборов, писавших в живой `catalog/`: они запускают CLI, MCP-сервер и
-  админ-панель, а те наследуют окружение процесса. Раннер теперь копирует реестр в
-  отдельный каталог набора и передаёт его переменной `RAGRAF_CATALOG_DIR`; каталог
-  убирается вместе с набором. Отдельная находка: `tests/test_mcp_compat.py` передавал
-  дочернему MCP-серверу УРЕЗАННОЕ окружение (список `SDK_INHERITED_ENV`) без переменной
-  состояния — сервер писал в живой реестр в обход изоляции.
-- **Раннер измеряет живое состояние.** `tools/check_all.py` снимает контрольные суммы
-  живого `catalog/*` до и после КАЖДОГО набора и называет наборы, изменившие состояние;
-  при находке прогон завершается ненулевым кодом. Проверка отвечает на вопрос «кто
-  именно испортил состояние», а не только «состояние изменилось».
-- **Набор документного слоя больше не правит живой `catalog/`.** Прежняя редакция
-  записывала живые настройки и реестр и возвращала в них байты через `atexit`;
-  возврат — лечение последствия, при падении процесса след оставался. Теперь состояние
-  прогона в своём каталоге, а живой файл только сверяется (неизменность — проверка).
+- **The state path is chosen, not hard-coded.** `catalog/` was assembled
+  independently in seven modules, and all seven pointed to the installation
+  directory: a test run wrote to the live `catalog/settings.json` and the live
+  development registry — that is, it changed the state it was itself testing.
+  Now the path comes from a single module `src/ragraf/paths.py`:
+  `RAGRAF_CATALOG_DIR` redirects the whole state directory,
+  `RAGRAF_SETTINGS_PATH` only the settings file; without the variables the
+  behaviour is as before. Measured: `tests/test_state_isolation.py`, 22 checks,
+  0 failures.
+- **The flaky failure of `test_ensure` (3 of 17) reproduced and closed.** The
+  cause was neither a race nor Joern: the test reused a shared directory
+  `~/_ragraf_ensure_probe`, and leftovers from a previous run gave the answer
+  `actual` instead of `created`, after which the `created` branch was not
+  executed and 12 checks did not run. Reproduced with a red probe on 30.10.2026
+  (`3 of 17`); after the fix the same probe gives `20 of 20`: the probe directory
+  is unique per run (`_ragraf_ensure_probe_<pid>`), leftovers are cleaned up and
+  named in the output, and the run's state lives in its own directory.
+- **Every suite gets its own state directory.** The first core run showed eleven
+  suites writing to the live `catalog/`: they launch the CLI, the MCP server and
+  the admin panel, and those inherit the process environment. The runner now
+  copies the registry into a separate directory per suite and passes it via
+  `RAGRAF_CATALOG_DIR`; the directory is removed together with the suite. A
+  separate finding: `tests/test_mcp_compat.py` passed the child MCP server a
+  TRUNCATED environment (the `SDK_INHERITED_ENV` list) without the state
+  variable — the server wrote to the live registry bypassing isolation.
+- **The runner measures live state.** `tools/check_all.py` takes checksums of
+  live `catalog/*` before and after EACH suite and names the suites that changed
+  state; on a hit the run exits with a non-zero code. The check answers "who
+  exactly corrupted the state", not only "the state changed".
+- **The document-layer suite no longer edits the live `catalog/`.** The previous
+  revision wrote live settings and the registry and restored the bytes via
+  `atexit`; restoring is treating the symptom — if the process crashed, a trace
+  remained. Now the run's state is in its own directory, and the live file is
+  only compared (unchangedness is a check).
 
 ## [0.5.2] — 2026-10-30
 
-### Fixed — пусковой файл активации ничего не делал при двойном клике
+### Fixed — the activation launcher did nothing on double-click
 
-- **`Activate-RAGRAF.bat` без аргументов не выполнял ни одной команды** и при этом
-  печатал `[OK] activation finished, edition is active`. Причина — вложенное условие
-  `if not "%~1"=="" if exist "%~1" ( … ) else ( … )`: `else` привязывается к
-  ВНУТРЕННЕМУ `if`, поэтому при отсутствии аргументов не срабатывала ни одна ветвь, а
-  код возврата оставался нулевым. Замер 30.10.2026 на копии поставки: `bat` печатал
-  «[OK]», а `ragraf edition` отвечал `community`, 6 возможностей — то есть ровно
-  молчаливый отказ, который комплект и должен был исключить.
-- **Исправление:** имя перетащенного файла собирается в переменную `DROP`, ветвление
-  идёт по `if defined DROP`. Проверено в четырёх режимах на копии поставки: без
-  аргументов (активация), `--status`, лицензия аргументом (перетаскивание),
-  `--request`. Метки и `goto` не используются намеренно: договор проекта держит все
-  файлы поставки в LF, а в LF-батниках ломаются именно метки и `goto`.
-- **Код возврата теперь приходит от скрипта активации**, а не от последней команды,
-  которая ничего не сделала: `0` — издание действует, иначе bat печатает `[FAIL]`.
+- **`Activate-RAGRAF.bat` with no arguments executed no command at all** and
+  still printed `[OK] activation finished, edition is active`. The cause is the
+  nested condition `if not "%~1"=="" if exist "%~1" ( … ) else ( … )`: `else`
+  binds to the INNER `if`, so with no arguments no branch ran and the return code
+  stayed zero. Measured 30.10.2026 on a copy of the distribution: the `bat`
+  printed "[OK]", while `ragraf edition` answered `community`, 6 capabilities —
+  exactly the silent refusal the kit was supposed to rule out.
+- **Fix:** the name of the dropped file is assembled into the `DROP` variable, and
+  branching goes by `if defined DROP`. Verified in four modes on a copy of the
+  distribution: no arguments (activation), `--status`, license as an argument
+  (drag-and-drop), `--request`. Labels and `goto` are deliberately not used: the
+  project contract keeps all distribution files in LF, and in LF batch files it
+  is exactly labels and `goto` that break.
+- **The return code now comes from the activation script**, not from the last
+  command that did nothing: `0` means the edition is active, otherwise the bat
+  prints `[FAIL]`.
 
 ## [0.5.1] — 2026-10-30
 
-### Added — активация поставки: комплект и доверенный ключ
+### Added — distribution activation: kit and trusted key
 
-- **Комплект активации едет в поставке:** `enterprise/activation/` — `activate_ragraf.py`,
-  `Activate-RAGRAF.bat`, `Activate-RAGRAF.ps1`, `ACTIVATION.md`. Активация — не «вписать
-  ключ»: продукт читает ПОДПИСАННЫЙ файл лицензии, проверяет подпись Ed25519 и сверяет
-  автора подписи с доверенным открытым ключом. Поэтому комплект раскладывает три вещи
-  (лицензию, файл подписи и ключ `catalog/edition.pub`) и проверяет результат вызовом
-  `ragraf edition`, а не обещанием. Замер 30.10.2026 на копии поставки: активация с нуля
-  дала `издание: enterprise` и 15 возможностей; строгая сверка `--bind` по заявке
-  установки — `accepted`.
-- **Открытый ключ лицензии входит в поставку** (`catalog/edition.pub`). Раньше его не
-  было ни в одной сборке, и подписанная лицензия читалась как `untrusted`: платное
-  издание молча оставалось закрытым, без единой ошибки на экране. Замер: та же лицензия
-  с ключом даёт `enterprise` и 15 возможностей, без ключа — `community` и 6 при коде
-  возврата 0. Ключ публичный; закрытый ключ подписи (`catalog/audit-signing.key`) в
-  поставку не входит ни при каком расширении манифеста.
+- **The activation kit ships in the distribution:** `enterprise/activation/` —
+  `activate_ragraf.py`, `Activate-RAGRAF.bat`, `Activate-RAGRAF.ps1`,
+  `ACTIVATION.md`. Activation is not "paste a key": the product reads a SIGNED
+  license file, verifies the Ed25519 signature and compares the signature's author
+  with the trusted public key. Therefore the kit lays out three things (the
+  license, the signature file and the key `catalog/edition.pub`) and verifies the
+  result by calling `ragraf edition`, not by a promise. Measured 30.10.2026 on a
+  copy of the distribution: activation from scratch gave `издание: enterprise`
+  and 15 capabilities; strict `--bind` verification against the installation
+  request — `accepted`.
+- **The license public key is included in the distribution**
+  (`catalog/edition.pub`). Earlier it was in no build at all, and a signed
+  license read as `untrusted`: the paid edition silently stayed closed, with no
+  error on screen. Measured: the same license with the key gives `enterprise`
+  and 15 capabilities; without the key, `community` and 6 with return code 0.
+  The key is public; the signing private key (`catalog/audit-signing.key`) never
+  enters the distribution under any manifest extension.
 
 ### Changed
 
-- Версия 0.5.1 меняет только состав поставки и способ активации. Поведение операций,
-  схема хранилищ и нумерация ревизий не менялись — обновление не требует переиндексации.
+- Version 0.5.1 changes only the distribution contents and the activation method.
+  Operation behaviour, the storage schema and revision numbering are unchanged —
+  the update does not require reindexing.
 
 ## [0.5.0] — 2026-10-29
 
-### Added — документный слой: документ как узел индекса, а не как текст рядом
+### Added — document layer: a document as an index node, not text alongside
 
-- **Разбор документов стал отдельным слоем того же индекса.** Формат решает читателя,
-  а не расширение: содержимое определяет семейство (`OLE`, `zip`, `RTF`, `HTML`), и
-  каждая подмена названа в провенансе. Форматы: Word (`.docx`, `.docm`, `.dotx`,
-  `.doc` через собственный разбор OLE), Excel (`.xlsx`, `.xlsm`, `.xls` BIFF8),
-  PowerPoint, PDF, OpenDocument, EPUB, RTF, почта `.eml`/`.msg`, HTML, архивы, данные
-  (CSV/TSV/JSON/JSONL/XML/YAML/TOML).
-- **Адрес чанка разрешается обратно.** Раздел — `путь#заголовок/часть`, блок ячеек —
-  `путь#лист:Лист1!A1:C20`, цитата письма — `путь#msg-id/часть`, вложенный файл
-  архива — `архив!внутри.md`. `doc_get` принимает адрес и возвращает текст, поэтому
-  ссылка проверяема, а не принимается на веру.
-- **Валидатор как гейт запечатывания ревизии.** Восемь проверок идут между
-  `finish_rev` и `seal_rev`; при нарушении ревизия не запечатывается, а прежний
-  индекс остаётся рабочим. Проверки найдены замером, а не придуманы: имена листов с
-  пробелом, NUL в тексте (FTS считает строку кончившейся), части над бюджетом.
-- **Бюджет чанка обязателен при любом статусе разбора**: 1200 токенов, 950 для
-  листов и длинных процедурных документов; последняя гарантия — обрезка по символам.
-- **Новые операции:** `doc_search`, `doc_get`, `doc_status`, `doc_validate` (издание
-  Community) и `doc_ocr` (Pro).
-- **Запасной разбор PDF.** Зашифрованные AES файлы (2 из 626 в массовом замере)
-  основной извлекатель не открывает, запасной (PyMuPDF) открывает и читает 15 057 и
-  27 696 символов. Обычные PDF оба читают одинаково (3,5 % мусорных букв на 40
-  файлах), поэтому замена не делалась — только запасной путь, и он назван полем
-  `converter` (`pypdf`, `pypdf+ocr`, `pymupdf`).
-- **Распознавание сканов — возможность Pro, выключена по умолчанию.** Русский
-  языковой пакет ставится в каталог пользователя, каталог задаётся настройкой
-  `documents_ocr_tessdata`; точность измерена по настоящему текстовому слою: 74,3 %
-  верных слов в среднем на пяти файлах, разброс 21–95 %. Поэтому по умолчанию
-  `documents_ocr_enabled` = false, а состояние `missing_language` называет пакет.
+- **Document parsing became a separate layer of the same index.** The format, not
+  the extension, chooses the reader: the content determines the family (`OLE`,
+  `zip`, `RTF`, `HTML`), and every substitution is named in provenance. Formats:
+  Word (`.docx`, `.docm`, `.dotx`, `.doc` via its own OLE parser), Excel
+  (`.xlsx`, `.xlsm`, `.xls` BIFF8), PowerPoint, PDF, OpenDocument, EPUB, RTF,
+  mail `.eml`/`.msg`, HTML, archives, data (CSV/TSV/JSON/JSONL/XML/YAML/TOML).
+- **A chunk address resolves back.** A section — `путь#заголовок/часть`, a cell
+  block — `путь#лист:Лист1!A1:C20`, a mail quote — `путь#msg-id/часть`, a nested
+  archive file — `архив!внутри.md`. `doc_get` accepts an address and returns
+  text, so a link is verifiable rather than taken on faith.
+- **A validator as a gate for sealing a revision.** Eight checks run between
+  `finish_rev` and `seal_rev`; on violation the revision is not sealed, and the
+  previous index stays usable. The checks were found by measurement, not invented:
+  sheet names with a space, NUL in text (FTS treats the string as ended), parts
+  over budget.
+- **The chunk budget is mandatory at any parse status**: 1200 tokens, 950 for
+  sheets and long procedural documents; the last guarantee is truncation by
+  characters.
+- **New operations:** `doc_search`, `doc_get`, `doc_status`, `doc_validate`
+  (Community edition) and `doc_ocr` (Pro).
+- **A fallback PDF parser.** AES-encrypted files (2 of 626 in the bulk
+  measurement) are not opened by the main extractor; the fallback (PyMuPDF) opens
+  them and reads 15 057 and 27 696 characters. Regular PDFs are read the same by
+  both (3.5 % junk letters over 40 files), so no replacement was made — only a
+  fallback path, and it is named by the `converter` field (`pypdf`, `pypdf+ocr`,
+  `pymupdf`).
+- **Scan recognition is a Pro capability, off by default.** The Russian language
+  pack is installed into the user directory, configured by
+  `documents_ocr_tessdata`; accuracy was measured against a real text layer:
+  74.3 % correct words on average over five files, spread 21–95 %. Therefore by
+  default `documents_ocr_enabled` = false, and the `missing_language` state names
+  the pack.
 
-### Fixed — девять дефектов, которые нашлись только на реальных файлах
+### Fixed — nine defects found only on real files
 
-- Имя листа с пробелом («О выгрузке») не разбиралось грамматикой адреса: валидатор
-  завернул всю ревизию (123 нарушения). Форма `sheet` расширена до любых символов,
-  кроме `:` и `!`.
-- NUL в тексте делал чанк невидимым для FTS: 932 914 символов выглядели как 7304
-  (22 чанка). Текст очищается при создании узла.
-- Узлы в состоянии `degraded` не резались вовсе (чанк 190 303 «токена»): бюджет теперь
-  применяется при любом статусе, статус переносится на части.
-- Повторяемый заголовок приклеивался после упаковки (1204 при бюджете 1200): добавлен
-  резерв `reserve_tokens`.
-- Заголовок сам больше бюджета у широкого листа (часть 55 919): усечение до четверти
-  бюджета и флаг `header_truncated`.
-- HTML под расширением `.doc` в cp1251 падал с `UnicodeDecodeError` (10 файлов):
-  цепочка `utf-8 → cp1251 → windows-1252` с названием выбора.
-- Заголовки DOCX искались только по имени стиля: добавлен `w:outlineLvl` (3 документа
-  дали 42 раздела).
-- Семь «документов» оказались указателями Git LFS: состояние `lfs` с причиной
-  «содержимого на диске нет» вместо пустого текста.
-- Настройки слоя нельзя было сохранить через хранилище («принимает только целое
-  число»): добавлены строковые ключи и проверка списка агентов.
+- A sheet name with a space ("О выгрузке") was not parsed by the address grammar:
+  the validator rolled back the whole revision (123 violations). The `sheet` form
+  is extended to any characters except `:` and `!`.
+- NUL in text made a chunk invisible to FTS: 932 914 characters looked like 7304
+  (22 chunks). Text is cleaned when a node is created.
+- Nodes in the `degraded` state were not cut at all (a chunk of 190 303 "tokens"):
+  the budget now applies at any status, and the status is carried over to the
+  parts.
+- A repeated header was glued on after packing (1204 against a budget of 1200): a
+  `reserve_tokens` reserve was added.
+- The header itself exceeds the budget on a wide sheet (part 55 919): truncation
+  to a quarter of the budget and the `header_truncated` flag.
+- HTML under the `.doc` extension in cp1251 failed with `UnicodeDecodeError`
+  (10 files): the chain `utf-8 → cp1251 → windows-1252` with the choice named.
+- DOCX headings were looked up by style name only: `w:outlineLvl` was added
+  (3 documents yielded 42 sections).
+- Seven "documents" turned out to be Git LFS pointers: the `lfs` state with the
+  reason "no content on disk" instead of empty text.
+- Layer settings could not be saved through the store ("accepts only an integer"):
+  string keys and agent-list validation were added.
 
-### Fixed — что нашлось при закрытии этапа
+### Fixed — what surfaced while closing the stage
 
-- Помощник тестов писал настройки на верхнем уровне файла, тогда как хранилище пишет
-  внутрь секции `settings`: файл получал две формы, и тест незаметно менял настройки
-  инструмента для последующих прогонов. Помощник пишет через хранилище; свойство
-  «файл настроек имеет одну форму» добавлено в набор.
-- Проверка объявленных чисел в чекере считала операции и инструменты и ни с чем их не
-  сравнивала: массив документов был объявлен и не использован. Сверка восстановлена —
-  проверяются все совпадения образца, включая alt-текст и пять переводов; отсутствие
-  образца в документе стало находкой. Первый прогон дал 31 расхождение в 10 файлах
-  (54 и 59 операций, 61 и 66 инструментов), все исправлены.
+- The test helper wrote settings at the top level of the file, whereas the store
+  writes inside the `settings` section: the file got two shapes, and the test
+  silently changed the tool's settings for subsequent runs. The helper now writes
+  through the store; the property "the settings file has one shape" was added to
+  the suite.
+- The checker's documented-numbers check counted operations and tools and
+  compared them with nothing: the documents array was declared and never used.
+  The comparison is restored — all matches of the pattern are checked, including
+  alt text and five translations; absence of the pattern in a document became a
+  finding. The first run gave 31 mismatches in 10 files (54 and 59 operations, 61
+  and 66 tools), all fixed.
 
-### Changed — числа, снятые замером
+### Changed — numbers taken from measurement
 
-- Массовый замер: 626 документов, 19 897 675 символов; чанков сверх бюджета 3188 → 0,
-  NUL 22 → 0, частичные векторы 59,7 % → 0,9 %, попадание в раздел 8 из 10.
-- Чужой корпус (`z.batteryservice.ru`, 524 документа): `ok` 95,2 %, `degraded` 4,2 %,
-  `failed` 0,6 % — расхождение с массовым замером объясняется составом выборки.
+- Bulk measurement: 626 documents, 19 897 675 characters; chunks over budget
+  3188 → 0, NUL 22 → 0, partial vectors 59.7 % → 0.9 %, hit on the section 8 of
+  10.
+- Another corpus (`z.batteryservice.ru`, 524 documents): `ok` 95.2 %, `degraded`
+  4.2 %, `failed` 0.6 % — the difference from the bulk measurement is explained
+  by the sample composition.
 
 ## [0.4.1] — 2026-10-28
 
-### Added — строка реестра и размеры индекса пишутся генератором
-- `tools/registry_line.py` — одна сверка строки «по реестру на <дата>: N корпусов,
-  M проиндексированы» с ТРЕМЯ исходами: «совпал» (молчание), «отстал»
-  (предупреждение с датой), «врёт» (ошибка). Режим `--write` переписывает ровно
-  три куска — дату, число корпусов, число проиндексированных — во всех шести
-  документах (`README.md` и пять переводов), сохраняя формулировку каждого языка;
-  повторный прогон не меняет ни байта. Тем же прогоном обновляются столбцы
-  «sha256 в дереве» и «совпадает» таблицы источников; столбец
-  «sha256 в публичном main» не трогается никогда — это утверждение об
-  опубликованной копии, и генератор её не видит.
-- `src/ragraf/registry_facts.py` — единственное правило счёта («проиндексирован»
-  = непустой `rev_id`). Его вызывают `Catalog.save` при записи журнала и
-  инструмент сверки, поэтому второй редакции правила не существует.
-- `catalog/registry_history.jsonl` — журнал прежних состояний реестра,
-  append-only: пополняется только сменой состава корпусов, а не датой
-  обновления. Лежит вне корпуса индексации (`**/catalog/**` исключён в конфиге
-  корпуса), иначе его рост сдвигал бы контрольную сумму и зацикливал сторожа.
+### Added — the registry line and index sizes are written by a generator
+- `tools/registry_line.py` — one verification of the line "as of the registry on
+  <date>: N corpora, M indexed" with THREE outcomes: "matches" (silence), "stale"
+  (warning with the date), "false" (error). The `--write` mode rewrites exactly
+  three pieces — the date, the number of corpora, the number indexed — across all
+  six documents (`README.md` and five translations), preserving each language's
+  wording; a repeat run changes not a single byte. The same run updates the
+  "sha256 in the tree" and "matches" columns of the sources table; the "sha256 in
+  public main" column is never touched — it is a claim about the published copy,
+  and the generator does not see it.
+- `src/ragraf/registry_facts.py` — the single counting rule ("indexed" = non-empty
+  `rev_id`). It is called by `Catalog.save` when writing the journal and by the
+  verification tool, so a second version of the rule does not exist.
+- `catalog/registry_history.jsonl` — an append-only journal of previous registry
+  states: it grows only when the set of corpora changes, not with the update
+  date. It lives outside the indexed corpus (`**/catalog/**` is excluded in the
+  corpus config), otherwise its growth would shift the checksum and loop the
+  watcher.
 
-### Changed — дата и размеры перестали быть подвижным литералом
-- Сменён класс утверждения: дата реестра и размеры индекса пишутся генератором;
-  отставание — предупреждение, на публикации — отказ (ворота поставки вызывают
-  `tools/registry_line.py --strict`). Прежде строка сверялась точным равенством
-  с датой обновления `catalog/catalog.json`, а эта дата двигается при индексации
-  ЛЮБОГО корпуса: честный документ с вчерашней датой валил прогон наравне
-  с выдуманными числами. Замер до правки: `checks: 40, errors: 2, warnings: 0`,
-  и обе ошибки — про одну и ту же дату.
-- Размеры индекса в тех же шести документах берутся из записи активной ревизии
-  (`rev_history`), а не из документа и не из памяти: правка любой строки README
-  сдвигает корпус, и переписывать числа руками — тот же источник расхождения.
-- Чекер (шестнадцатая запись реестра, `Test-DocumentedNumbers`) и сторож цикла
-  качества (`tests/test_quality_loop.py`, раздел 12.7) больше не повторяют сверку
-  каждый по-своему: оба вызывают инструмент, а чекер раскладывает его ответ на
-  находки и предупреждения и ничего не решает заново.
-- Номер ревизии (`rev-NNNN`) заменён в README и пяти переводах словами «по записи
-  активной ревизии». Документы входят в корпус: литерал порождает следующую
-  ревизию и сдвигается сам. Замер на момент начала работы: README называл
-  `rev-0424`, активной была `rev-0426`.
-- Схема хранилища не менялась (`SCHEMA_VERSION` прежний), число операций фасада
-  и инструментов MCP не менялось: обновление — замена файлов, миграции нет.
+### Changed — the date and sizes are no longer a shifting literal
+- The class of assertion changed: the registry date and index sizes are written
+  by the generator; lag is a warning, at release it is a refusal (the release
+  gate calls `tools/registry_line.py --strict`). Previously the line was verified
+  by exact equality with the update date of `catalog/catalog.json`, and that date
+  moves when ANY corpus is indexed: an honest document with yesterday's date
+  failed the run just like invented numbers did. Measured before the fix:
+  `checks: 40, errors: 2, warnings: 0`, and both errors were about the same date.
+- The index sizes in the same six documents are taken from the active revision's
+  record (`rev_history`), not from the document and not from memory: editing any
+  line of README shifts the corpus, and rewriting numbers by hand is the same
+  source of drift.
+- The checker (the sixteenth registry entry, `Test-DocumentedNumbers`) and the
+  quality-loop watcher (`tests/test_quality_loop.py`, section 12.7) no longer
+  repeat the comparison each in its own way: both call the tool, and the checker
+  splits its answer into findings and warnings and decides nothing on its own.
+- The revision number (`rev-NNNN`) was replaced in README and five translations
+  by the words "from the active revision record". Documents are part of the
+  corpus: a literal spawns the next revision and shifts itself. Measured when
+  work began: README named `rev-0424`, while the active one was `rev-0426`.
+- The storage schema is unchanged (`SCHEMA_VERSION` the same), the number of
+  facade operations and MCP tools is unchanged: the update replaces files, there
+  is no migration.
 
-### Fixed — тест трёх исходов не работал вовсе
-- `tests/test_documented_numbers.py` останавливался на «подменять нечего»:
-  образец размеров индекса был записан по-русски, а `README.md` с 27.10.2026
-  написан по-английски. Свойства не проверялись ни разу — при зелёном гейте по
-  остальным проверкам. Образец приведён к форме README, песочница дополнена
-  объявлением состояния переводов и манифестом поставки, добавлены свойства
-  строки реестра: отставание — предупреждение, вымысел — ошибка, шесть
-  документов согласованы между собой, генератор идемпотентен и пишет только
-  в свои шесть файлов. Прогон: 61 проверка, 0 провалов.
+### Fixed — the three-outcome test did not work at all
+- `tests/test_documented_numbers.py` stopped at "nothing to substitute": the
+  sample for index sizes was written in Russian, while `README.md` has been in
+  English since 27.10.2026. The properties were never checked — with the gate
+  green on the other checks. The sample was brought to README's form, the sandbox
+  was supplemented with a translations-state declaration and the release
+  manifest, and registry-line properties were added: lag is a warning,
+  fabrication is an error, the six documents agree with each other, the generator
+  is idempotent and writes only to its own six files. Run: 61 checks, 0 failures.
 
 ## [0.4.0] — 2026-10-26
 
-### Added — брокер секретов: выдача по запросу и плановая смена значения
-- `secret-broker` стал **написанной** возможностью уровня Pro: `src/ragraf/broker.py`
-  плюс две операции (`broker_issue` — аренда значения со сроком, распорядителем и
-  причиной; `broker_rotate` — плановая смена значения). Свойств проверки — 44
+### Added — secret broker: on-demand issuance and scheduled value rotation
+- `secret-broker` became a **written** Pro-tier capability: `src/ragraf/broker.py`
+  plus two operations (`broker_issue` — leasing a value with a term, a steward and
+  a reason; `broker_rotate` — scheduled value rotation). Verification properties: 44
   (`tests/test_broker.py`).
-- Схема хранилища секретов **не менялась**: аренда и ротация работают поверх
-  записей, которые уже ведутся, `SCHEMA_VERSION` прежний. Обновление — замена
-  файлов, миграции нет.
-- В Community-сборке брокера нет: `broker.py` исключён манифестом, импорт
-  `ragraf.broker` невозможен, а `broker_issue` и `broker_rotate` отвечают отказом
-  с названной причиной. Отказ приходит двумя путями, и путать их нельзя:
-  `EditionRefusal` — когда действует лицензия `community` (право проверяется
-  раньше наличия файла); `FeatureUnavailable` с названием отсутствующего модуля —
-  когда уровень лицензии открыт, а кода в сборке нет. Граница держится
-  отсутствием файла, а не проверкой права.
+- The secret vault schema **did not change**: leasing and rotation work on top of
+  records that are already maintained, `SCHEMA_VERSION` stays the same. Upgrade is a
+  file replacement, no migration.
+- The Community build has no broker: `broker.py` is excluded by the manifest, importing
+  `ragraf.broker` is impossible, and `broker_issue` and `broker_rotate` answer with a refusal
+  with a named reason. The refusal arrives by two paths, and they must not be confused:
+  `EditionRefusal` — when a `community` licence is in force (the right is checked
+  before the presence of the file); `FeatureUnavailable` naming the absent module —
+  when the licence tier is open but the code is not in the build. The boundary is held
+  by the absence of the file, not by a rights check.
 
-### Changed — уровень Pro перечисляет три написанные возможности
-- `quality-loop`, `shared-index`, `secret-broker` — все три написаны и проверены.
-  Объявленных и не написанных возможностей в сборке не осталось ни одной.
-- `enterprise/README.md` приведён к факту: брокер больше не «объявлен, не написан»,
-  и уровень Pro назван тремя возможностями, а не двумя.
+### Changed — the Pro tier lists three written capabilities
+- `quality-loop`, `shared-index`, `secret-broker` — all three are written and verified.
+  Not a single declared-but-unwritten capability remains in the build.
+- `enterprise/README.md` brought in line with the facts: the broker is no longer
+  "declared, not written", and the Pro tier is named as three capabilities, not two.
 
-### Removed — `connectors` и `fleet` сняты из предмета уровней
-- Решение 26.10.2026: обе позиции перенесены в раздел `roadmap` файла
-  `src/ragraf/edition_baseline.json` — с причиной и датой. Они не продаются,
-  не обещаются и в ответе уровня не появляются.
-- Условия возврата названы прямо: коннектору нужен контракт запуска (адрес, права,
-  повторы) и живая внешняя система, на которой поведение можно доказать; управлению
-  парком — канал доставки настроек и парк зарегистрированных установок.
-- Снятое не удалено: перечень операций, которые понадобятся при возврате
-  (`connector_list`, `connector_run`, `fleet_status`, `fleet_apply`), остался в
-  `roadmap`, а формулировки — в `community/ROADMAP.md` (R-VIS-6, R-VIS-7).
+### Removed — `connectors` and `fleet` withdrawn from the scope of the tiers
+- Decision of 26.10.2026: both items were moved to the `roadmap` section of the file
+  `src/ragraf/edition_baseline.json` — with a reason and a date. They are not sold,
+  not promised and do not appear in the tier response.
+- The return conditions are stated explicitly: a connector needs a launch contract
+  (address, rights, retries) and a live external system on which the behaviour can be
+  proven; fleet management needs a settings delivery channel and a fleet of registered
+  installations.
+- What was withdrawn is not deleted: the list of operations that will be needed on
+  return (`connector_list`, `connector_run`, `fleet_status`, `fleet_apply`) remained in
+  `roadmap`, and the wording in `community/ROADMAP.md` (R-VIS-6, R-VIS-7).
 
 ## [0.3.1] — 2026-10-26
 
-### Changed — одна закрытая поставка вместо двух
-- Решение владельца: переход с Pro на Enterprise не требует установки. Поставка
-  одна — Enterprise; Pro остаётся **уровнем лицензии** внутри неё. Активация
-  лицензии открывает написанные возможности, ничего не устанавливая.
-- Манифест один: `tools/release/manifest-enterprise.toml` наследует Community
-  (`inherit_chain = 1`), объявляет закрытые модули и папку `enterprise/`.
-  `tools/release/manifest-pro.toml` и папка `pro/` сняты по §8.23 и лежат в
-  `archive/20261026-195355-i15-single-delivery` с sha256 каждого файла.
-- Инвентарь прав один (`enterprise/inventory.toml`): девять возможностей, у
-  каждой поле `edition` — уровень лицензии, а не отдельный пакет.
-- `enterprise/PRO-TIER.md` — документ уровня Pro (бывший `pro/PRO-DELIVERY.md`).
+### Changed — one closed delivery instead of two
+- Owner's decision: moving from Pro to Enterprise requires no installation. The
+  delivery is one — Enterprise; Pro remains a **licence tier** inside it. Activating a
+  licence opens the written capabilities without installing anything.
+- One manifest: `tools/release/manifest-enterprise.toml` inherits Community
+  (`inherit_chain = 1`), declares the closed modules and the `enterprise/` folder.
+  `tools/release/manifest-pro.toml` and the `pro/` folder were withdrawn under §8.23 and
+  lie in `archive/20261026-195355-i15-single-delivery` with the sha256 of every file.
+- One rights inventory (`enterprise/inventory.toml`): nine capabilities, each with
+  an `edition` field — the licence tier, not a separate package.
+- `enterprise/PRO-TIER.md` — the Pro-tier document (formerly `pro/PRO-DELIVERY.md`).
 
-### Fixed — числа и адреса, разошедшиеся с фактом
-- README называл размеры индекса прошлой ревизии и числа реестра от 25.10.
-  Теперь числа индекса сверяются с активной записью ревизии, а реестр — с
-  `catalog/catalog.json` (число корпусов, проиндексированных и дата обновления).
-- `EDITIONS-PRO.md` держал `shared-index` в статусе `declared` («ничего в сборке»)
-  при `shipped` в базовой линии и называл 10 и 6 возможностей при фактических 11
-  и 7; раздел проверок называл 73 и 83 свойства при 95 и 154.
-- `AGENTS.md` занимал 64 711 Б при бюджете 65 536 (запас 825 вместо ≥ 2 000):
-  три места, дублировавшие другие файлы, сжаты; бюджет не поднимался.
-- Проверка адресов документов: ссылка `AGENTS.md → pyproject.toml:64` объявлена
-  парой «утверждение → объект» вместо непроверенной.
+### Fixed — numbers and addresses that diverged from the facts
+- README named index sizes of the previous revision and registry numbers from 25.10.
+  Now index numbers are checked against the active revision record, and the registry
+  against `catalog/catalog.json` (corpus count, indexed count and update date).
+- `EDITIONS-PRO.md` kept `shared-index` in `declared` status ("nothing in the build")
+  while the baseline had `shipped`, and named 10 and 6 capabilities against the actual
+  11 and 7; the checks section named 73 and 83 properties against 95 and 154.
+- `AGENTS.md` took 64 711 B against a budget of 65 536 (margin 825 instead of ≥ 2 000):
+  three places duplicating other files were compressed; the budget was not raised.
+- Document address check: the link `AGENTS.md → pyproject.toml:64` is declared
+  as a "statement → object" pair instead of an unverified one.
 
 ## [0.3.0] — 2026-10-25
 
-### Changed — граница изданий стала границей кода
-- Закрытые модули платных изданий исключены из сборки Community манифестом:
-  `sso.py`, `siem.py`, `attest.py`, `license_offline.py`, `shared_index.py`
-  и их проверки. Граница держится отсутствием файла, а не проверкой права.
-- Контур качества вынесен в `src/ragraf/quality_loop.py` (Pro и Enterprise).
-  Измерение индекса осталось в `quality.py`: его читает базовая операция
-  `index_status` (`facade.py:2175-2198`), поэтому оно не может быть платным.
-- Константы предела журнала читаются платным модулем через модуль, а не
-  копируются при импорте: иначе смена предела не влияла бы на умолчание
-  прореживания (измеренный регресс первой попытки разделения).
+### Changed — the edition boundary became a code boundary
+- Closed modules of paid editions were excluded from the Community build by the
+  manifest: `sso.py`, `siem.py`, `attest.py`, `license_offline.py`, `shared_index.py`
+  and their tests. The boundary is held by the absence of the file, not by a rights check.
+- The quality loop was moved to `src/ragraf/quality_loop.py` (Pro and Enterprise).
+  Index measurement stayed in `quality.py`: it is read by the base operation
+  `index_status` (`facade.py:2175-2198`), so it cannot be paid.
+- Journal limit constants are read by the paid module through the module, not
+  copied at import: otherwise a change of the limit would not affect the pruning
+  default (the measured regression of the first split attempt).
 
 ### Added
-- `EULA.md` — условия использования платных изданий (Pro, Enterprise).
-- Проверки слоя изданий изолированы от лицензии, выпущенной на машине
-  разработчика: раньше действующая Enterprise-лицензия отменяла проверки отказа.
+- `EULA.md` — terms of use for paid editions (Pro, Enterprise).
+- Tests of the edition layer are isolated from a licence issued on the developer's
+  machine: previously an active Enterprise licence cancelled the refusal tests.
 
-### Changed — история публикации
-- История репозитория схлопнута, прежние теги и релизы сняты с публикации.
-  Права, выданные ранее, не отозваны; копия истории сохранена в архиве
-  правообладателя. Ссылки на снятые теги из этого файла убраны.
+### Changed — publication history
+- Repository history was squashed, previous tags and releases were withdrawn from
+  publication. Rights granted earlier are not revoked; a copy of the history is kept
+  in the rights holder's archive. Links to withdrawn tags were removed from this file.
 
 ## [Unreleased]
 
-### Added — пиннинг подписи операций (этап X6, 2026-11-09)
-- **Возможность `contract-pin`** (enterprise): канонический хеш описания
-  операции (имя, параметры с умолчаниями, ключи ответа) берётся из
-  `surface` — второго описания поверхности нет. Пин ставится человеком
-  (`contract_pin_approve`), автоматического подтверждения нет.
-- **Наблюдение на каждом вызове:** колонка `observed_hash` в журнале
-  вызовов (догоняющая миграция; у старых записей NULL — «не наблюдалось»).
-- **События в `control.sqlite`:** `pin_mismatch` (описание разошлось с
-  пином; оба хеша и возраст пина) и `pin_break` (вызов имени, которого уже
-  нет в описании, — только после расхождения и со ссылкой на него).
-- **Операции** `contract_pin_status` и `contract_pin_approve`, инструменты
-  `ragraf_contract_pin_status`, `ragraf_contract_pin_approve`; проверка
-  `tests/test_contract_pin.py` (30 свойств); документ —
+### Added — pinning the operation signature (stage X6, 2026-11-09)
+- **Capability `contract-pin`** (enterprise): the canonical hash of the operation
+  description (name, parameters with defaults, response keys) is taken from
+  `surface` — there is no second description of the surface. The pin is set by a human
+  (`contract_pin_approve`), there is no automatic confirmation.
+- **Observation on every call:** the `observed_hash` column in the call journal
+  (catch-up migration; older records have NULL — "not observed").
+- **Events in `control.sqlite`:** `pin_mismatch` (the description diverged from
+  the pin; both hashes and the age of the pin) and `pin_break` (a call of a name that
+  is no longer in the description — only after a mismatch and with a reference to it).
+- **Operations** `contract_pin_status` and `contract_pin_approve`, tools
+  `ragraf_contract_pin_status`, `ragraf_contract_pin_approve`; test
+  `tests/test_contract_pin.py` (30 properties); document —
   `docs/03_implementation/CONTRACT-PIN.md`.
 
-### Added — цена и границы до старта (этап X5, 2026-11-09)
-- **Возможность `preflight`** (pro) и операция `preflight`: осмотр
-  каталога ДО индексации, который ничего не создаёт (проверяется снимком
-  каталога до и после). Ответ: распределение по расширениям и число
-  файлов, доля сгенерированного кода, найденные миграции, ожидаемое время
-  разбора (замер на выборке тем же парсером с погрешностью по расхождению
-  половин), слепые зоны динамики по языкам с адресами `файл:строка`,
-  готовность векторов и Joern, эффект исключений.
-- **Единый текст отказа.** Один помощник `util.next_action(operation,
-  arg)` даёт четыре обязательные части: что не так, почему, ОДНА команда,
-  возможно ли это вообще. Подключён в отказах «индекса нет», «возможность
-  не в сборке», «издание закрыто», «лицензия недействительна», «режим ниже
-  full» и в исключении `IndexNotBuilt`. Виды отказа — закрытый список;
-  отказ не превращается в трассировку при неполном совете.
-- Инструмент MCP `ragraf_preflight`; проверки — `tests/test_preflight.py`
-  (34 свойства); документ — `docs/03_implementation/PREFLIGHT.md`.
+### Added — price and boundaries before start (stage X5, 2026-11-09)
+- **Capability `preflight`** (pro) and operation `preflight`: inspection of
+  the directory BEFORE indexing, which creates nothing (checked by a snapshot of
+  the directory before and after). Response: distribution by extension and file count,
+  share of generated code, discovered migrations, expected parse time
+  (measured on a sample by the same parser, with error from the difference of the halves),
+  dynamic blind spots by language with `file:line` addresses, readiness of vectors
+  and Joern, effect of exclusions.
+- **One refusal text.** One helper `util.next_action(operation,
+  arg)` gives four mandatory parts: what is wrong, why, ONE command,
+  whether it is possible at all. Wired into the refusals "no index", "capability
+  not in the build", "edition closed", "licence invalid", "mode below
+  full" and into the `IndexNotBuilt` exception. Refusal kinds are a closed list;
+  a refusal does not turn into a traceback on an incomplete piece of advice.
+- MCP tool `ragraf_preflight`; tests — `tests/test_preflight.py`
+  (34 properties); document — `docs/03_implementation/PREFLIGHT.md`.
 
-### Added — кейсы поведения и парный прогон (этап X4, 2026-11-09)
-- **Формат кейса** `quality-cases.yaml` (закрытая схема): `id`, `kind`
+### Added — behaviour cases and a paired run (stage X4, 2026-11-09)
+- **Case format** `quality-cases.yaml` (closed schema): `id`, `kind`
   (`index` | `trace` | `bench`), `expected`, `required_steps`, `forbidden`,
-  `rev`, `note`. Лишний ключ и дубль идентификатора — отказ с причиной.
-- **Трасса кейса** читается по фактам: шаги — из журнала вызовов
-  (`usage_call`), обход — из решений гейта (`GateState.decisions`, вердикты
-  `deny`/`ask`). Верный ответ, полученный обходным путём, кейс не проходит.
-- **`quality_pair`** (новая операция, инструмент `ragraf_quality_pair`):
-  сравнение двух прогонов по кейсам, `better`/`worse`/`not_sure`;
-  блокирующее правило — упавший ранее проходивший кейс не даёт вердикта
-  «не хуже». `quality_diff` не менялся: он по-прежнему не выносит вердикт
-  между ревизиями.
-- **Бенчмарк без модели:** задачи `bench/tasks.yaml` становятся машинной
-  проверкой путей при `machine: true`; задача без пути получает `unknown`
-  с причиной `not_machine_checkable`, а не «ok».
-- **Отпечаток индекса от кейсов не зависит** (C7): `digest` считается без
-  блока `cases`, поэтому правка файла кейсов не искажает сравнение прогонов.
-- Проверки: `tests/test_quality_cases.py` (49 свойств); документ —
+  `rev`, `note`. An extra key and a duplicate identifier are a refusal with a reason.
+- **Case trace** is read from facts: steps from the call journal
+  (`usage_call`), bypass from gate decisions (`GateState.decisions`, verdicts
+  `deny`/`ask`). A correct answer obtained by a workaround does not pass the case.
+- **`quality_pair`** (new operation, tool `ragraf_quality_pair`):
+  comparison of two runs by cases, `better`/`worse`/`not_sure`;
+  blocking rule — a case that failed while previously passing does not yield a
+  "not worse" verdict. `quality_diff` is unchanged: it still does not issue a verdict
+  between revisions.
+- **Model-free benchmark:** tasks in `bench/tasks.yaml` become a machine
+  check of paths when `machine: true`; a task without a path gets `unknown`
+  with reason `not_machine_checkable`, not "ok".
+- **The index fingerprint does not depend on cases** (C7): `digest` is computed without
+  the `cases` block, so editing the cases file does not distort the comparison of runs.
+- Tests: `tests/test_quality_cases.py` (49 properties); document —
   `docs/03_implementation/QUALITY-CASES.md`.
 
-### Added — якоря замысла в коде (этап X3, 2026-11-09)
-- **Якоря как проверяемый вход.** `src/ragraf/anchors.py` разбирает
+### Added — anchors of intent in code (stage X3, 2026-11-09)
+- **Anchors as a checkable input.** `src/ragraf/anchors.py` parses
   `START_MODULE_CONTRACT` (`PURPOSE`, `SCOPE`, `DEPENDS`, `LINKS`, `ROLE`,
-  `MAP_MODE`), `START_CONTRACT: имя` (`INPUTS`, `OUTPUTS`, `SIDE_EFFECTS`),
-  `MODULE_MAP` и парность `START_BLOCK_*`. Списки ключей закрыты, у каждой
-  находки адрес `путь:строка`.
-- **Операция `contract_drift` получила `source`** (`manifest` по умолчанию,
-  `anchors`, `both`). При `source=manifest` поведение не меняется ни на бит;
-  в ответ добавлены разделы `declared` и `anchors`.
-- **Пять новых видов расхождения** (`DRIFT_KINDS` 6 → 11):
+  `MAP_MODE`), `START_CONTRACT: name` (`INPUTS`, `OUTPUTS`, `SIDE_EFFECTS`),
+  `MODULE_MAP` and the pairing of `START_BLOCK_*`. Key lists are closed, every
+  finding has a `path:line` address.
+- **Operation `contract_drift` gained `source`** (`manifest` by default,
+  `anchors`, `both`). With `source=manifest` behaviour does not change by a single bit;
+  the `declared` and `anchors` sections were added to the response.
+- **Five new kinds of divergence** (`DRIFT_KINDS` 6 → 11):
   `declared_edge_missing`, `computed_edge_unexpected`, `anchor_conflict`,
-  `markup_malformed`, `map_mismatch`. Список остаётся закрытым.
-- **Манифест главнее якоря:** расхождение даёт находку с двумя адресами,
-  действует манифест. Исходники не переписываются — sha256 до и после
-  вызова совпадают.
-- Проверки: `tests/test_contracts_anchors.py` (35 свойств), прежние 44
-  свойства `tests/test_contracts.py` остаются зелёными. Документ:
+  `markup_malformed`, `map_mismatch`. The list remains closed.
+- **The manifest takes precedence over the anchor:** a divergence yields a finding
+  with two addresses, the manifest applies. Sources are not rewritten — sha256 before
+  and after the call match.
+- Tests: `tests/test_contracts_anchors.py` (35 properties), the previous 44
+  properties of `tests/test_contracts.py` remain green. Document:
   `docs/03_implementation/CONTRACT-ANCHORS.md`.
 
 ### Shared index for a team (stage И15, 2026-10-25)
@@ -2785,7 +2938,7 @@ Linux, Community, без модели смыслового поиска): 14 з�
 - **C-04 closed.** Joern's `.bat` is launched as `cmd.exe /d /s /v:off /c` with every
   argument quoted by `util.cmd_command`. Measured before the fix on a live wrapper:
   `a&b` **split the command** (`probe.bat a` plus an attempt to run `b`, exit 1),
-  `a^b` arrived as `ab`, `%TEMP%\x` expanded to a real path. `%` and `"` cannot be
+  `a^b` arrived as `ab`, `%TEMP%\x` expanded to a real path. `%` and `\"` cannot be
   passed through `cmd.exe` at all, so such a path is refused with a named reason and
   the index degrades to no code-property graph instead of running a different
   command. Verified by `tests/test_cmd_quoting.py` (18 properties).
@@ -2891,13 +3044,13 @@ Linux, Community, без модели смыслового поиска): 14 з�
 
 ### Changed (repository presentation, 2026-10-16)
 - `.github/workflows/ci.yml`: the doctrine step no longer comments a fixed baseline («2 known pre-existing errors»); it states that the checker prints its own verdict and that the baseline differs between the published subset and the private working tree (`R-REL-1`). The same file was placed in the working tree together with the rest of `.github/`, `LICENSE`, `.gitattributes` and `.editorconfig`, so the publication source carries them instead of losing them on the next pass.
-- Working tree (not published as such): `README.md` licence section corrected from MIT to PolyForm Noncommercial 1.0.0 with the same note as the published Russian README, and a «Проект в числах и измеренный полигон» section added. The working tree's doctrine checker still reports **19 checks, 0 errors, 0 warnings**.
+- Working tree (not published as such): `README.md` licence section corrected from MIT to PolyForm Noncommercial 1.0.0 with the same note as the published Russian README, and a "The project in numbers and the measured polygon" section added. The working tree's doctrine checker still reports **19 checks, 0 errors, 0 warnings**.
 
 ### Changed (statistics re-measured from the sources, 2026-10-16)
 - **Every count in the documentation was re-measured, not copied from earlier prose.** Measured on the published tree: **38** facade operations, **40** MCP tools (6 of them the live-database layer), 3 MCP resources + 1 URI template and 2 prompts, **14** CLI subcommands and **39** `query` operations, **16** tree-parsed languages (13 generic profiles + dedicated PHP/CSS/HTML extractors), **11** text-attached languages — Rust had been missing from the list — 55 mapped extensions, 32 admin-panel API routes, 7 runtime dependencies; `src/` is 50 files / 37 592 lines, PowerShell 5 files / 3 423 lines, the shipped tree 136 files / 3.5 MB; the portable suites are 6 with **164 checks, 0 failures**, and the defect register holds **61 findings** (43 of them counted by severity in the audited revision).
-- `README.md`, `README.ru.md`: new **By the numbers** / **Проект в числах** section naming, for every count, the file it was measured from; the text-attached language list corrected to eleven; the benchmark section now says what actually ships — the navigation run's raw artifacts are *not* in the public tree (`R-REL-1`), while `bench/results/M2_rev-0012.json` and `M2_rev-0025.json` **are** the shipped artifacts of the graph metric (mean recall 0.771 → 0.917, median 1.0, precision 0.072 → 0.020, naive baseline 0.0); the checker's behaviour on the published subset is stated plainly (14 checks: 11 pass, 3 report files that are deliberately absent).
-- `src/ragraf/facade.py`, `src/ragraf/mcp_server.py`: stale docstrings corrected — the facade announced «17 операций» where the file defines **38** (roadmap `R-DOC-1`), and the server listed 5 protocol methods where **12** are handled, with the tool/resource/prompt surface now named.
-- Sync of the remaining documents: `docs/architecture/SPECIFICATION.md` (22 → **38** facade operations, **39** CLI ops), `docs/architecture/ACCEPTANCE.md` and `docs/ru/02_architecture/ACCEPTANCE.md` (M4-T1: the 17-operation scope is labelled as release 1), `docs/ru/02_architecture/TZ.md` (sync note), `docs/ru/skills/ragraf-core/SKILL.md` («39 инструментов и 37 операций» → **40 и 38** with the date), `docs/skills/ragraf-core/SKILL.md` and `reference/repair.md` (checker baseline), `docs/DEFECTS.md` (the register has grown to 60 findings; the 43-finding summary describes the audited revision), `ROADMAP.md` (`R-DOC-1` progress, `R-T1` 23 → **40**), and `tools/Invoke-ProjectDoctrine.ps1` (the rule's own description).
+- `README.md`, `README.ru.md`: new **By the numbers** / **Project in numbers** section naming, for every count, the file it was measured from; the text-attached language list corrected to eleven; the benchmark section now says what actually ships — the navigation run's raw artifacts are *not* in the public tree (`R-REL-1`), while `bench/results/M2_rev-0012.json` and `M2_rev-0025.json` **are** the shipped artifacts of the graph metric (mean recall 0.771 → 0.917, median 1.0, precision 0.072 → 0.020, naive baseline 0.0); the checker's behaviour on the published subset is stated plainly (14 checks: 11 pass, 3 report files that are deliberately absent).
+- `src/ragraf/facade.py`, `src/ragraf/mcp_server.py`: stale docstrings corrected — the facade announced "17 operations" where the file defines **38** (roadmap `R-DOC-1`), and the server listed 5 protocol methods where **12** are handled, with the tool/resource/prompt surface now named.
+- Sync of the remaining documents: `docs/architecture/SPECIFICATION.md` (22 → **38** facade operations, **39** CLI ops), `docs/architecture/ACCEPTANCE.md` and `docs/ru/02_architecture/ACCEPTANCE.md` (M4-T1: the 17-operation scope is labelled as release 1), `docs/ru/02_architecture/TZ.md` (sync note), `docs/ru/skills/ragraf-core/SKILL.md` ("39 tools and 37 operations" → **40 and 38** with the date), `docs/skills/ragraf-core/SKILL.md` and `reference/repair.md` (checker baseline), `docs/DEFECTS.md` (the register has grown to 60 findings; the 43-finding summary describes the audited revision), `ROADMAP.md` (`R-DOC-1` progress, `R-T1` 23 → **40**), and `tools/Invoke-ProjectDoctrine.ps1` (the rule's own description).
 - The wiki was re-synced to the same numbers and gained the shipped-artifact benchmark plus the dogfooding measurement (RAGRAF indexing its own working tree).
 
 ### Added (repository presentation, 2026-10-16)
@@ -2944,7 +3097,7 @@ Linux, Community, без модели смыслового поиска): 14 з�
 
 ## [0.1.0] — 2026-10-12
 
-First public release («Публикация RAGRAF: установщик, README, обезличенное дерево», `df7c1be`).
+First public release («RAGRAF publication: installer, README, anonymized tree», `df7c1be`).
 
 ### Added
 - Core: 22 facade operations, 23 MCP tools, three SQLite stores (graph / lexvec / control), immutable revisions with an append-only drift ledger, checksum guard with auto-reindex and locking (pid-liveness aware).
@@ -2963,10 +3116,10 @@ First public release («Публикация RAGRAF: установщик, READM
 ### Found by
 - Installation-verification runs of the maintainer environment (see the release commit message for the full protocol: clean-environment install, synthetic-project init→index→search→symbol→code, 6 portable suites, syntax of 49 files, BOM/CRLF clean).
 
-[Unreleased]: сравнение ведётся по коммитам; теги прежних выпусков сняты с публикации
+[Unreleased]: comparison is by commits; tags of earlier releases have been withdrawn from publication
 [0.12.0]: https://github.com/paulmann/RAGRAF/releases/tag/v0.12.0
 [0.11.0]: https://github.com/paulmann/RAGRAF/releases/tag/v0.11.0
 [0.10.0]: https://github.com/paulmann/RAGRAF/releases/tag/v0.10.0
 [0.4.1]: https://github.com/paulmann/RAGRAF/compare/v0.4.0...main
-[0.2.0]: выпуск снят с публикации, история в архиве
-[0.1.0]: выпуск снят с публикации, история в архиве
+[0.2.0]: release withdrawn from publication, history in archive
+[0.1.0]: release withdrawn from publication, history in archive

@@ -164,7 +164,8 @@ N корпусов, M проиндексированы» переписана г
 
 | файл в дереве | источник (URL + коммит) | sha256 в публичном main | sha256 в дереве | совпадает | путь в поставке |
 |---|---|---|---|---|---|
-| community/CHANGELOG.md | https://github.com/paulmann/RAGRAF/blob/5fa6147059a6aa52978c883146b5f8d9b9a08ddb/CHANGELOG.md | 8e0248d264deab327c99df195532df717de3850cac34ab7319081da614b449c7 | 6479be4f95768bb71a66ef344ee239c5838ee50f7dbcc5c40ff64ce407cefeb6 | нет | CHANGELOG.md |
+| community/CHANGELOG.md | https://github.com/paulmann/RAGRAF/blob/5fa6147059a6aa52978c883146b5f8d9b9a08ddb/CHANGELOG.md | 6479be4f95768bb71a66ef344ee239c5838ee50f7dbcc5c40ff64ce407cefeb6 | edc1d9106914aa8cde571218126011aef423a23b265e43990443bc218dfe5e9b | нет | CHANGELOG.md |
+| community/CHANGELOG.ru.md | https://github.com/paulmann/RAGRAF/blob/5fa6147059a6aa52978c883146b5f8d9b9a08ddb/CHANGELOG.md | 6479be4f95768bb71a66ef344ee239c5838ee50f7dbcc5c40ff64ce407cefeb6 | 6479be4f95768bb71a66ef344ee239c5838ee50f7dbcc5c40ff64ce407cefeb6 | да | CHANGELOG.ru.md |
 | community/CITATION.cff | https://github.com/paulmann/RAGRAF/blob/5fa6147059a6aa52978c883146b5f8d9b9a08ddb/CITATION.cff | 03998a7d564446955f07c613dad605f9093a72d13622f053c0a349663bf4144c | 52007e0e8b8f4dea75549e12205048ac4d34c86797d61e5d6f0473283bb6a0cf | нет | CITATION.cff |
 | community/CODE_OF_CONDUCT.md | https://github.com/paulmann/RAGRAF/blob/5fa6147059a6aa52978c883146b5f8d9b9a08ddb/CODE_OF_CONDUCT.md | 34596ad809e62b3c5a0f9cfb3106c971c21b4f145b18c7e70704959d6996b580 | 34596ad809e62b3c5a0f9cfb3106c971c21b4f145b18c7e70704959d6996b580 | да | CODE_OF_CONDUCT.md |
 | community/CONTRIBUTING.md | https://github.com/paulmann/RAGRAF/blob/5fa6147059a6aa52978c883146b5f8d9b9a08ddb/CONTRIBUTING.md | 4702989e9f57c205f752d6e5977b692316fae0fa4c61c32355d5289e05d98689 | 4702989e9f57c205f752d6e5977b692316fae0fa4c61c32355d5289e05d98689 | да | CONTRIBUTING.md |
