@@ -777,14 +777,14 @@ def check(
             try:
                 from . import db_index as db_index_mod
 
-                verdict = db_index_mod.db_structure_changed(cfg)
+                verdict = db_index_mod.db_structure_changed(cfg) if _db_enabled else None
                 fresh.db_check = verdict
-                if verdict.get("checked") and verdict.get("changed"):
+                if verdict and verdict.get("checked") and verdict.get("changed"):
                     fresh.changed = True
                     fresh.stale = True
                     fresh.note = ("структура баз изменилась: " +
                                   str(verdict.get("reason") or ""))
-                elif verdict.get("error"):
+                elif verdict and verdict.get("error"):
                     # Это НЕ устаревание: корпус кода в порядке, недоступна база.
                     fresh.db_check = {**verdict, "harmless": True}
             except Exception as exc:

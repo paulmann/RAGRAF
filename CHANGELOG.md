@@ -3,6 +3,61 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [0.25.0] — 2026-12-16
+
+### Added
+
+- **Answer rubric: judge the answer, not only the retrieval.** Operation
+  `answer_rubric` (tool `ragraf_answer_rubric`, capability `answer-generation`,
+  enterprise, 9/10): a separate layer over saved generations (`answers`, a
+  YAML/JSON file — reproducible without a model) or a live run (`live=true`
+  calls `answer` per scenario). The rubric in `bench/answer_rubric.yaml` gives
+  each scenario an expected behaviour (`answer` / `refuse` / `clarify`),
+  required facts, allowed source prefixes and a minimum of citations. The judge
+  is deterministic: behaviour, fact coverage by tokens (threshold 0.8),
+  citation precision (`citations` against `invented`), allowed sources and the
+  citation minimum. The summary reports the share that passed the rubric, fact
+  coverage, citation precision and coverage, correct / false / missed refusals;
+  scenarios without a model are counted as `unavailable` and stay out of the
+  denominator, and a scenario with no answer is a `no_answer` failure, not a
+  pass. Surface: 111 operations, 118 tools. Check — `tests/test_generate.py`
+  (53 properties, 31 in the rubric section).
+
+- **Recheck before write: live file against the active revision.** Operation
+  `recheck` (tool `ragraf_recheck`, capability `recheck-source`, enterprise,
+  8/10): the on-disk file's sha256 (no cache) is compared with `file.sha256`
+  of the active revision; claims `path:line|needle` are checked against live
+  text. On a stale file a claim is not confirmed even when the needle still
+  matches (`stale_source`); `verified` is true only when every path is fresh
+  and every claim is ok; a path escaping the root via `..` is never read.
+  Check — `tests/test_recheck.py` (20 properties).
+
+- **Bench bootstrap: paired CI over questions, set hash, dev/holdout split.**
+  `bench_run`/`ragraf_bench_run` accept `baseline` (JSON of a previous run),
+  `split` (dev by default; holdout is not used for tuning) and `seed`. The
+  answer always carries `set.sha256`, `set.holdout_sha256`, `set.splits`,
+  `config.rev`, `config.split`, `config.seed` and raw `rows`; with `baseline`
+  it adds `bootstrap`: paired percentile bootstrap of the current-minus-
+  baseline score difference (hit=1, partial=0.5, miss=0), 95 % CI,
+  `significant`, `n_pairs` — the unit is a QUESTION, repeats are averaged
+  first (120 scenarios × 3 repeats → n=120), `unknown` is excluded, the seed
+  is fixed and `same_set` compares the set hash. Check —
+  `tests/test_bench_harness.py` (50 properties).
+
+- **Temporal model for facts: validity intervals, `fact_asof`, `fact_timeline`.**
+  `fact` and `fact_history` get three additive columns — `valid_from`, `valid_to`
+  (NULL means still valid) and `recorded_at` — and `fact_history` also keeps the
+  `reason` of the closure. The interval is half-open `[valid_from, valid_to)`:
+  `store` opens it, `replace` closes the previous version and opens a new one,
+  `forget` closes it with the reason. The migration fills old rows from
+  `created_at` and closes forgotten ones at `updated_at`. New operations:
+  `fact_asof` returns the versions whose interval covered the moment (including
+  ones replaced or forgotten later — `superseded_later` / `deleted_later`), and
+  `fact_timeline` lists intervals and closure reasons. A moment is an epoch
+  number or `YYYY-MM-DD` (UTC midnight). Same model as the document layer
+  (`doc_asof`). Surface: 111 operations, 118 tools. Check —
+  `tests/test_fact_temporal.py` (31 properties).
+
 ## [0.24.0] — 2026-12-13
 
 ### Added
@@ -2828,14 +2883,6 @@ changes below belong to stage 11, not to 0.5.6-original.
   in the rights holder's archive. Links to withdrawn tags were removed from this file.
 
 ## [Unreleased]
-
-- **Recheck перед записью: живой файл против активной ревизии.** Операция
-  `recheck` (инструмент `ragraf_recheck`, возможность `recheck-source`, enterprise,
-  8/10): sha256 файла на диске (без кэша) сравнивается с `file.sha256` активной
-  ревизии; заявки `путь:строка|иголка` проверяются по живому тексту. На stale
-  заявка не подтверждается даже при совпавшей игле (`stale_source`); `verified`
-  истинно только когда все пути fresh и все заявки ok; путь через `..` за корень не
-  читается. Проверка — 20 свойств.
 
 ### Added — pinning the operation signature (stage X6, 2026-11-09)
 - **Capability `contract-pin`** (enterprise): the canonical hash of the operation

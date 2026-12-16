@@ -93,6 +93,9 @@ CORE = [
     # Запись с предусловием версии (toctou): compare-and-swap на replace и
     # forget, отказ гонки за ключ от индекса. Набор герметичен.
     "test_fact_cas.py",
+    # Временная модель факта (fact-temporal-model): интервалы действия,
+    # fact_asof, fact_timeline, миграция старой базы. Герметичный (sqlite в памяти).
+    "test_fact_temporal.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",

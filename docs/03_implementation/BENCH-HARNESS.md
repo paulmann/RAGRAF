@@ -5,7 +5,7 @@
 > run_ragraf.py и прогон официального eval». Реализовано 06.12.2026.
 > Модуль: `src/ragraf/bench.py`; операция `bench_run`; инструмент
 > `ragraf_bench_run`; адаптер `tools/bench/run_ragraf.py`; набор
-> `bench/eval.yaml`; проверка `tests/test_bench_harness.py` (30 свойств).
+> `bench/eval.yaml`; проверка `tests/test_bench_harness.py` (50 свойств).
 
 ## 1. Задача
 
@@ -264,3 +264,43 @@ python tools/bench/run_ragraf.py report
    1 600–3 186 токенов на короткий ответ. Добавлена настройка
    `llm_reasoning_effort` (по умолчанию пустая), проверка —
    `tests/test_docgraph_foundation.py`, раздел 3a.
+
+## 7. Bootstrap, хеш набора и holdout (15.12.2026)
+
+Идея очереди `bench-bootstrap-ci`. Точечная сводка не говорит, шум ли разница:
+при 16 вопросах один голос двигает метрику на 6,25 п.п.
+
+- **`set.sha256` и `set.holdout_sha256`** — SHA-256 канонической нормализованной
+  формы набора (`sort_keys`, без пробелов); правка вопроса меняет хеш, правка
+  комментария YAML — нет. Смена набора видна отдельно от смены поиска.
+- **`split`** — необязательный ключ вопроса `dev` (по умолчанию) или `holdout`.
+  `op_bench_run` по умолчанию исполняет только `dev` (holdout не используется
+  при настройке); `split=holdout` или `split=all` — явный выбор. В ответе
+  `set.splits`, `set.selected`, `config.split`, `config.seed`, `config.rev`,
+  `config.k` и сырые `rows` (у каждой строки свой `split`).
+- **Парный percentile bootstrap** (`bench.paired_bootstrap`): разница баллов
+  «текущий минус baseline» в п.п., 95 % интервал, `significant`, `n_pairs`.
+  Единица пересчёта — ВОПРОС: повторы одного id усредняются (`hit=1`,
+  `partial=0.5`, `miss=0`), поэтому 120 сценариев × 3 повтора дают n=120, а не
+  360. `unknown` в пары не входит. Seed фиксирован (константа
+  `BOOTSTRAP_SEED=20261215`), один вход и seed дают один интервал. Менее двух
+  пар — `ci95=None` и причина, а не выдуманный ноль.
+- **`baseline`** — путь к JSON прошлого прогона (результат `bench_run --json`
+  или его `result`): в ответе появляется `bootstrap` с `same_set` по SHA-256,
+  ревизиями обоих прогонов и по-вопросными парами. Нечитаемый baseline —
+  `bootstrap.error` с причиной, текущий прогон не падает. Разные SHA-256 —
+  `same_set=false` и строка в `limits`.
+
+Команды:
+
+```powershell
+python tools/ragraf.py --json -p config/ragraf.yaml query bench_run > .work/base.json
+python tools/ragraf.py --json -p config/ragraf.yaml query bench_run --baseline .work/base.json
+python tools/ragraf.py -p config/ragraf.yaml query bench_run --split holdout --seed 7
+```
+
+Живой замер 15.12.2026 (rev-1962, набор `bench/eval.yaml`): `set.sha256`
+`50e63e7e4704…`, `splits {dev: 16, holdout: 0}`, baseline против себя —
+`delta_pp 0.0`, `ci95 [0.0, 0.0]`, `n_pairs 16`, `same_set true`. Проверка —
+`tests/test_bench_harness.py` (50 свойств; новые — 20: хеш, split, повторы
+120×3→120, детерминизм, значимость/шум, смена набора).

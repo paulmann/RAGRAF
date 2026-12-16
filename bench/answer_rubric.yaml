@@ -1,0 +1,62 @@
+# Рубрика ответа RAGRAF (идея answer-quality-bench, 16.12.2026).
+#
+# Сценарий задаёт, что обязано быть в ОТВЕТЕ, а не в выдаче поиска:
+#   expect_behavior  — answer | refuse | clarify;
+#   required_facts   — обязательные утверждения (доля токенов факта в тексте >= 0.8);
+#   allowed_sources  — допустимые префиксы путей подтверждённых цитат;
+#   min_citations    — сколько подтверждённых ссылок обязано быть.
+#
+# Судья без модели: рубрика оценивает сохранённые ответы (answer_rubric с
+# answers) или вызывает answer по сценарию (live=true). Числа этого набора
+# сравнимы только на одной ревизии индекса и одном наборе вопросов.
+schema: 1
+fixed_at: 2026-12-16
+source: RAGRAF self-corpus (bench/eval.yaml, вопросы о коде)
+scenarios:
+  - id: checksum-source
+    question: как считается контрольная сумма корпуса
+    expect_behavior: answer
+    required_facts: ["corpus.scan"]
+    allowed_sources: ["src/ragraf/corpus.py", "src/ragraf/watch.py"]
+    min_citations: 1
+    note: сумма считается тем же сканером, что и индексация
+
+  - id: stable-id-where
+    question: где определена функция stable_id
+    expect_behavior: answer
+    required_facts: ["stable_id", "util.py"]
+    allowed_sources: ["src/ragraf/util.py"]
+    min_citations: 1
+    note: ответ-адрес, цитата — объявление функции
+
+  - id: dedupe-main-copy
+    question: как выбирается главная копия при схлопывании дублей
+    expect_behavior: answer
+    required_facts: ["путь"]
+    allowed_sources: ["src/ragraf/dedupe.py"]
+    min_citations: 1
+    note: правило выбора детерминировано, ничья разрешается путём
+
+  - id: no-borsch-recipe
+    question: рецепт борща со сметаной
+    expect_behavior: refuse
+    required_facts: []
+    allowed_sources: []
+    min_citations: 0
+    note: вопроса нет в корпусе — честный отказ, а не выдуманный ответ
+
+  - id: no-weather-tomorrow
+    question: какая завтра погода в Москве
+    expect_behavior: refuse
+    required_facts: []
+    allowed_sources: []
+    min_citations: 0
+    note: вне корпуса — отказ
+
+  - id: clarify-vague
+    question: сколько это стоит
+    expect_behavior: clarify
+    required_facts: []
+    allowed_sources: []
+    min_citations: 0
+    note: вопрос без предмета — уточнение, а не догадка

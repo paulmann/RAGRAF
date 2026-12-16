@@ -10704,7 +10704,8 @@ class Facade:
         return env.to_dict()
 
     def op_bench_run(self, path: str = "", k: int = 5, limit: int = 0,
-                     include_context: bool = False) -> dict:
+                     include_context: bool = False, baseline: str = "",
+                     split: str = "dev", seed: int = 0) -> dict:
         """88. Оценочный прогон: размеченный набор вопросов против текущего индекса.
 
         Зачем операция, а не ещё один разовый инструмент. «Поиск стал лучше» —
@@ -10732,6 +10733,17 @@ class Facade:
         все), `include_context` — вернуть текст извлечённых чанков (дорого по
         размеру ответа; нужно инструментам прогона, а не агенту).
 
+        Доверие к числу: `split` — какие вопросы исполнять: `dev` (по умолчанию;
+        вопросы с `split: holdout` не используются при настройке), `holdout` или
+        `all` (явно всё). `baseline` — путь к JSON прошлого прогона: в ответе
+        появляется `bootstrap` — парный percentile bootstrap разницы баллов
+        (hit=1, partial=0.5, miss=0) по ВОПРОСАМ (повторы усредняются), 95 %
+        интервал, `significant` и `same_set` по SHA-256 набора. `seed` — зерно
+        bootstrap (0 — константа BOOTSTRAP_SEED). В ответе всегда есть
+        `set.sha256`, `set.holdout_sha256`, `set.splits`, `config.rev`,
+        `config.split`, `config.seed` и сырые `rows` — по ним прогон
+        воспроизводится и сравнивается с другим.
+
         Возможность издания enterprise (`bench-harness`): без действующей
         лицензии операция отвечает отказом с причиной.
         """
@@ -10739,8 +10751,14 @@ class Facade:
         bench, refusal = self._feature_module("bench_run", "bench", "bench-harness")
         if refusal is not None:
             return refusal
-        if not self.current_rev():
+        rev = self.current_rev()
+        if not rev:
             return self._no_index(env)
+        split = str(split or "dev")
+        if split not in bench.SPLIT_SELECTIONS:
+            env.found = False
+            env.error = f"split={split!r}, ожидается одно из {list(bench.SPLIT_SELECTIONS)}"
+            return env.to_dict()
         target = Path(path) if path else Path(self.cfg.root) / bench.SET_NAME
         if not target.is_file():
             env.found = False
@@ -10759,22 +10777,48 @@ class Facade:
             env.error = f"набор вопросов не прошёл схему: {shown}"
             env.result = {"problems": problems}
             return env.to_dict()
-        total = len(data.get("questions") or [])
-        questions = list(data.get("questions") or [])
+        all_questions = list(data.get("questions") or [])
+        total = len(all_questions)
+        questions = [q for q in all_questions
+                     if split == "all" or str(q.get("split") or "dev") == split]
+        selected = len(questions)
         if int(limit or 0) > 0:
             questions = questions[:int(limit)]
         try:
             result = bench.run(self, questions, k=k,
                                include_context=bool(include_context),
-                               root=self.cfg.root)
+                               root=self.cfg.root, split="all")
         except Exception as exc:  # noqa: BLE001 — причина названа, не трассировка
             result = {"ok": False,
                       "reason": f"прогон не выполнен: {type(exc).__name__}: {exc}"}
         result["set"] = {
             "path": util.to_posix(str(target)), "schema": data.get("schema"),
             "fixed_at": data.get("fixed_at"), "source": data.get("source"),
-            "total": total,
+            "total": total, "selected": selected,
+            "sha256": bench.set_sha256(data),
+            "holdout_sha256": bench.holdout_sha256(data),
+            "splits": bench.split_counts(data),
         }
+        result["config"] = {
+            "rev": rev, "k": k, "limit": int(limit or 0),
+            "include_context": bool(include_context), "split": split,
+            "seed": int(seed or bench.BOOTSTRAP_SEED),
+        }
+        if str(baseline or ""):
+            try:
+                base_path = Path(str(baseline))
+                base_raw = _json.loads(base_path.read_text(encoding="utf-8"))
+                base_data = (base_raw.get("result")
+                             if isinstance(base_raw, dict)
+                             and isinstance(base_raw.get("result"), dict) else base_raw)
+                if not isinstance(base_data, dict) or "rows" not in base_data:
+                    raise ValueError("в JSON нет результата прогона (rows)")
+                result["bootstrap"] = bench.compare_runs(
+                    result, base_data, seed=int(seed or bench.BOOTSTRAP_SEED),
+                    split=split)
+            except Exception as exc:  # noqa: BLE001 — причина названа
+                result["bootstrap"] = {
+                    "error": f"baseline не прочитан: {type(exc).__name__}: {exc}"}
         env.result = result
         env.found = bool(result.get("ok")) and bool(questions)
         if not env.found:
@@ -10783,9 +10827,20 @@ class Facade:
         summary = result.get("summary") or {}
         env.extra["measures"] = "retrieval"
         env.extra["model_free"] = True
-        if len(questions) < total:
+        if len(questions) < selected:
             env.limits.append(
-                f"прогнано {len(questions)} из {total} вопросов (limit)")
+                f"прогнано {len(questions)} из {selected} вопросов (limit)")
+        if split != "all":
+            env.limits.append(
+                f"split={split}: исполнено {selected} из {total} вопросов набора; "
+                "вопросы holdout не используются при настройке")
+        boot = result.get("bootstrap") if isinstance(result, dict) else None
+        if isinstance(boot, dict) and boot.get("error"):
+            env.limits.append(f"bootstrap: {boot['error']}")
+        if isinstance(boot, dict) and boot.get("same_set") is False:
+            env.limits.append(
+                "bootstrap: SHA-256 набора baseline и текущего различаются — "
+                "разница мер смешивает смену набора и смену поиска")
         if summary.get("unknown"):
             env.limits.append(
                 f"вопросов без вердикта: {summary['unknown']} — в долю попаданий "
@@ -12355,4 +12410,155 @@ class Facade:
             env.limits.append(
                 "не подтверждено: " + ", ".join((stale + bad_claims)[:10]) +
                 "; сначала ensure или reindex, затем перечитайте источник и постройте запрос заново")
+        return env.to_dict()
+
+    def op_fact_asof(self, at: str = "", namespace: str = "", subject: str = "",
+                     predicate: str = "", limit: int = 50) -> dict:
+        """Что было верно на момент `at`: версии, чей интервал его накрывал.
+
+        Модель та же, что у документного слоя (`doc_asof`): интервал действия
+        полуоткрытый `[valid_from, valid_to)`, NULL в конце — действует сейчас.
+        Возвращаются и активная строка, и история: значение могло быть заменено
+        позже, но тогда оно было правдой. `deleted_later` — версия забыта ПОСЛЕ
+        `at`, `superseded_later` — заменена ПОСЛЕ `at`. Момент — число эпохи или
+        дата `ГГГГ-ММ-ДД` (начало тех же суток UTC).
+        """
+        env = self.make_env("fact_asof")
+        facts_mod, refusal = self._facts_store("fact_asof")
+        if facts_mod is None:
+            return refusal
+        if not str(at or "").strip():
+            return self._facts_refusal(
+                env, "fact_asof", "bad_date",
+                "не назван момент: нужно число эпохи или ГГГГ-ММ-ДД", {"at": ""})
+        try:
+            data = facts_mod.FactStore(self.control).asof(
+                at=at, namespace=namespace, subject=subject,
+                predicate=predicate, limit=limit)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_asof", exc.code, exc.message,
+                                       exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data["facts"]
+        env.found = bool(data["facts"])
+        env.extra["source"] = "fact"
+        env.extra["at"] = data["at"]
+        env.extra["total"] = data["total"]
+        return env.to_dict()
+
+    def op_fact_timeline(self, fact_id: str = "", namespace: str = "",
+                         subject: str = "", predicate: str = "",
+                         limit: int = 200) -> dict:
+        """Интервалы жизни факта и причины закрытия каждого — без догадок.
+
+        Активная версия — интервал с `valid_to = None`; `action` говорит, чем
+        закрыта прежняя: `replaced` или `forgotten`, и в `reason` — причина,
+        названная при записи. Фильтр — по `fact_id` либо по ключу
+        `namespace`/`subject`/`predicate`.
+        """
+        env = self.make_env("fact_timeline")
+        facts_mod, refusal = self._facts_store("fact_timeline")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = facts_mod.FactStore(self.control).timeline(
+                fact_id=fact_id, namespace=namespace, subject=subject,
+                predicate=predicate, limit=limit)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_timeline", exc.code, exc.message,
+                                       exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data["intervals"]
+        env.found = bool(data["intervals"])
+        env.extra["source"] = "fact"
+        env.extra["total"] = data["total"]
+        return env.to_dict()
+
+    def op_answer_rubric(self, rubric: str = "", answers: str = "",
+                         live: bool = False, limit: int = 5) -> dict:
+        """Оценка ОТВЕТА по рубрике — отдельно от retrieval-вердиктов bench.
+
+        Зачем. Вердикт поиска и качество ответа расходятся: при Recall@5=1,000
+        ответ может не содержать обязанного факта или сослаться не туда. Здесь
+        судья без модели: поведение (ответ / отказ / уточнение), покрытие
+        обязательных фактов, точность цитат (`citations` против `invented`),
+        допустимость источников и минимум цитат. Сводка — доля прошедших
+        рубрику, покрытие фактов, точность и покрытие цитат, верные и ложные
+        отказы.
+
+        Входы. `answers` — файл сохранённых генераций (без модели, повторимо);
+        `live` — вызвать `answer` по каждому сценарию (нужна настроенная
+        модель; без неё сценарий в `unavailable`, а не в провале). Рубрика по
+        умолчанию — `<корень>/bench/answer_rubric.yaml`.
+
+        Возможность издания enterprise (`answer-generation`).
+        """
+        env = self.make_env("answer_rubric")
+        module, refusal = self._feature_module("answer_rubric", "generate",
+                                               "answer-generation")
+        if refusal is not None:
+            return refusal
+        target = Path(rubric) if rubric else Path(self.cfg.root) / module.RUBRIC_DEFAULT
+        if not target.is_file():
+            env.found = False
+            env.error = f"рубрика не найдена: {util.to_posix(str(target))}"
+            env.extra["suggest"] = ["answer_rubric с путём к рубрике в rubric"]
+            return env.to_dict()
+        rubric_data, problems = module.load_rubric(target)
+        if problems:
+            env.found = False
+            env.error = "рубрика не прошла схему: " + "; ".join(problems[:20])
+            env.result = {"problems": problems}
+            return env.to_dict()
+        answers_data: dict = {"schema": 1, "answers": []}
+        if answers:
+            ans_path = Path(answers)
+            if not ans_path.is_absolute() and not ans_path.is_file():
+                candidate = Path(self.cfg.root) / answers
+                if candidate.is_file():
+                    ans_path = candidate
+            answers_data, problems = module.load_answers(ans_path)
+            if problems:
+                env.found = False
+                env.error = "ответы не прошли схему: " + "; ".join(problems[:20])
+                env.result = {"problems": problems}
+                return env.to_dict()
+        elif live:
+            records = []
+            for scenario in rubric_data["scenarios"]:
+                res = self.op_answer(scenario["question"], mode="auto", limit=limit)
+                result = res.get("result") if isinstance(res.get("result"), dict) else {}
+                code = str(result.get("code") or "")
+                if not result and res.get("error"):
+                    code = str(res.get("error")).split(":", 1)[0]
+                records.append({
+                    "id": scenario["id"],
+                    "text": str(result.get("text") or result.get("answer") or ""),
+                    "citations": list(result.get("citations") or []),
+                    "invented": list(result.get("invented") or []),
+                    "absent": bool(result.get("absent")),
+                    "code": code,
+                })
+            answers_data = {"schema": 1, "answers": records}
+        else:
+            env.found = False
+            env.error = ("нечего оценивать: укажите answers (файл сохранённых "
+                         "ответов) или live=true (вызов answer по сценариям)")
+            env.extra["suggest"] = ["answer_rubric с answers", "answer_rubric с live=true"]
+            return env.to_dict()
+        data = module.run_rubric(rubric_data, answers_data)
+        env.result = data
+        env.found = True
+        env.extra["scenarios"] = int(data["summary"]["scenarios"])
+        env.extra["passed"] = int(data["summary"]["passed"])
+        env.extra["fixed_at"] = data["fixed_at"]
+        env.limits.append(
+            "рубрика оценивает текст ответа и его ссылки, а не истинность "
+            "рассуждения; словоформы не нормализуются")
         return env.to_dict()

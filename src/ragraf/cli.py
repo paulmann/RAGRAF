@@ -60,6 +60,7 @@ OPS = [
     "diff", "note", "notes",
     # Память фактов (уровень pro): версии, история замещений, срок жизни.
     "fact_store", "fact_recall", "fact_replace", "fact_forget", "fact_history",
+    "fact_asof", "fact_timeline",
     # Каталог навыков (уровень pro): что есть и что читать по требованию.
     "skill_catalog", "skill_load", "skill_reference",
     # Обмен навыками: источники и запись по SEP-2640 (community), бандл и
@@ -103,6 +104,9 @@ OPS = [
     # Ответ модели по найденному контексту (идея generation-layer): цитаты
     # сверяются с выдачей. Возможность `answer-generation` — enterprise.
     "answer",
+    # Оценка ответа по рубрике (идея answer-quality-bench): поведение, факты,
+    # цитаты, отказы. Возможность `answer-generation` — enterprise.
+    "answer_rubric",
     # Маршрут вопроса (идея query-modes-router): режим, ключи и план операций.
     # Возможность `query-router` — enterprise.
     "route_question",
@@ -1503,6 +1507,13 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             limit=max(1, int(getattr(args, "limit", 0) or 5)),
             max_passages=max(1, int(getattr(args, "max_passages", 0) or 8)),
         )
+    if op == "answer_rubric":
+        return fc.op_answer_rubric(
+            rubric=getattr(args, "rubric", "") or "",
+            answers=getattr(args, "answers", "") or "",
+            live=bool(getattr(args, "live", False)),
+            limit=max(1, int(getattr(args, "limit", 0) or 5)),
+        )
     if op == "communities":
         wanted = str(getattr(args, "mode", "") or "")
         return fc.op_communities(
@@ -1521,6 +1532,9 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_bench_run(
             path=str(getattr(args, "file", "") or ""),
             k=int(given) if given is not None and int(given) != 50 else 5,
+            baseline=str(getattr(args, "baseline", "") or ""),
+            split=str(getattr(args, "split", "") or "dev"),
+            seed=int(getattr(args, "seed", 0) or 0),
         )
     if op == "quality_pair":
         # Парный прогон по ФИКСИРОВАННЫМ кейсам (X4). От `quality_diff` отличается
@@ -1640,6 +1654,22 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         )
     if op == "fact_history":
         return fc.op_fact_history(fact_id=getattr(args, "fact_id", "") or "")
+    if op == "fact_asof":
+        return fc.op_fact_asof(
+            at=str(getattr(args, "asof", "") or ""),
+            namespace=getattr(args, "namespace", "") or "",
+            subject=getattr(args, "subject", "") or "",
+            predicate=getattr(args, "predicate", "") or "",
+            limit=int(getattr(args, "limit", 50) or 50),
+        )
+    if op == "fact_timeline":
+        return fc.op_fact_timeline(
+            fact_id=getattr(args, "fact_id", "") or "",
+            namespace=getattr(args, "namespace", "") or "",
+            subject=getattr(args, "subject", "") or "",
+            predicate=getattr(args, "predicate", "") or "",
+            limit=int(getattr(args, "limit", 50) or 50),
+        )
     # --- каталог навыков (возможность skills-catalog, уровень pro) ---
     if op == "skill_catalog":
         return fc.op_skill_catalog()
@@ -3335,9 +3365,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="diff: ревизия, с которой сравнивать (по умолчанию предыдущая)")
     pq.add_argument("--date", default=None,
                     help="doc_asof: дата действия (ГГГГ-ММ-ДД или ДД.ММ.ГГГГ)")
-    pq.add_argument("--asof", default=None,
+    pq.add_argument("--asof", "--at", dest="asof", default=None,
                     help="doc_search/doc_get/entity_neighbors/doc_relations: "
-                         "редакция на дату (ГГГГ-ММ-ДД или ДД.ММ.ГГГГ)")
+                         "редакция на дату (ГГГГ-ММ-ДД или ДД.ММ.ГГГГ); "
+                         "fact_asof: момент — число эпохи или ГГГГ-ММ-ДД")
     pq.add_argument("--fact", default=None, help="dependents: идентификатор факта")
     pq.add_argument("--changed", default=None,
                     help="stale_cascade: что изменилось — факты или адреса "
@@ -3372,12 +3403,26 @@ def build_parser() -> argparse.ArgumentParser:
                     help="fact_recall: показать истёкшие")
     pq.add_argument("--reason", default="",
                     help="fact_replace/fact_forget: причина действия")
+    pq.add_argument("--rubric", default="",
+                    help="answer_rubric: путь к рубрике (по умолчанию bench/answer_rubric.yaml)")
+    pq.add_argument("--answers", default="",
+                    help="answer_rubric: файл сохранённых ответов (YAML/JSON)")
+    pq.add_argument("--live", action="store_true",
+                    help="answer_rubric: вызвать answer по каждому сценарию")
     pq.add_argument("--expected-version", dest="expected_version", type=int, default=0,
                     help="факты: версия, на которой основано решение; изменилась — отказ")
     # Каталог навыков. Отдельные `--chars` и `--offset`, а не общий `--limit`:
     # у `--limit` умолчание 50 (его ждут операции чтения), и страница навыка по
     # умолчанию в 50 символов — тихая обрезка вместо явного выбора.
     pq.add_argument("--file", default="", help="skill_reference: имя файла справки")
+    # bench_run: доверие к числу — baseline, split (dev|holdout|all), seed.
+    pq.add_argument("--baseline", dest="baseline", default="",
+                    help="bench_run: JSON прошлого прогона для парного bootstrap")
+    pq.add_argument("--split", dest="split", default="dev",
+                    choices=["dev", "holdout", "all"],
+                    help="bench_run: какие вопросы исполнять (по умолчанию dev)")
+    pq.add_argument("--seed", dest="seed", type=int, default=0,
+                    help="bench_run: зерно bootstrap (0 — константа)")
     pq.add_argument("--offset", type=int, default=0,
                     help="skill_load: с какого символа тела читать")
     pq.add_argument("--chars", type=int, default=0,

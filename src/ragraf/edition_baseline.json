@@ -309,7 +309,9 @@
         "fact_recall",
         "fact_replace",
         "fact_forget",
-        "fact_history"
+        "fact_history",
+        "fact_asof",
+        "fact_timeline"
       ]
     },
     {
@@ -386,7 +388,8 @@
       "status": "shipped",
       "importance": 9,
       "operations": [
-        "answer"
+        "answer",
+        "answer_rubric"
       ]
     },
     {

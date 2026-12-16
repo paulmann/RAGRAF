@@ -933,6 +933,32 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_answer_rubric",
+        "description": (
+            "ОЦЕНКА ОТВЕТА ПО РУБРИКЕ — отдельно от retrieval-вердиктов: поведение "
+            "(answer/refuse/clarify), обязательные факты, точность цитат "
+            "(citations против invented), допустимые источники, минимум цитат; "
+            "сводка — доля прошедших, покрытие фактов, точность и покрытие "
+            "цитат, верные и ложные отказы. Судья без модели; answers — "
+            "сохранённые генерации (повторимо) или live=true — вызов answer по "
+            "сценариям. Возможность издания enterprise (answer-generation)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rubric": {"type": "string",
+                           "description": "путь к рубрике (по умолчанию bench/answer_rubric.yaml)"},
+                "answers": {"type": "string",
+                            "description": "файл сохранённых ответов (YAML/JSON)"},
+                "live": {"type": "boolean", "default": False,
+                         "description": "вызвать answer по каждому сценарию"},
+                "limit": {"type": "integer", "default": 5,
+                          "description": "live: сколько хитов идёт в пассажи"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_communities",
         "description": (
             "ИЕРАРХИЯ СООБЩЕСТВ: на какие подсистемы распадается корпус и что в них. "
@@ -980,8 +1006,14 @@ TOOLS: list[dict[str, Any]] = [
             "не входит. Эталон строгий: если записанная строка определения "
             "уехала, попадание по строке не засчитывается, а расхождение видно "
             "(truth, truth_drift). Набор по умолчанию — bench/eval.yaml в корне "
-            "корпуса, другой — именем в path. Возможность издания enterprise "
-            "(bench-harness)."
+            "корпуса, другой — именем в path. Доверие к числу: split=dev (по "
+            "умолчанию; holdout не используется при настройке), holdout или all; "
+            "baseline — путь к JSON прошлого прогона: в ответе bootstrap — парный "
+            "percentile bootstrap 95 % разницы баллов ПО ВОПРОСАМ (hit=1, "
+            "partial=0.5, miss=0; повторы усредняются), significant и same_set по "
+            "SHA-256 набора; seed — зерно (0 — константа). В ответе всегда есть "
+            "set.sha256, set.holdout_sha256, config.rev, config.split, config.seed "
+            "и сырые rows. Возможность издания enterprise (bench-harness)."
         ),
         "inputSchema": {
             "type": "object",
@@ -994,6 +1026,13 @@ TOOLS: list[dict[str, Any]] = [
                          "description": "сколько вопросов прогонять (0 — все)"},
                 "include_context": {"type": "boolean", "default": False,
                                     "description": "вернуть текст извлечённых чанков"},
+                "baseline": {"type": "string", "default": "",
+                             "description": "JSON прошлого прогона для парного bootstrap"},
+                "split": {"type": "string", "enum": ["dev", "holdout", "all"],
+                          "default": "dev",
+                          "description": "какие вопросы исполнять (dev не трогает holdout)"},
+                "seed": {"type": "integer", "default": 0,
+                         "description": "зерно bootstrap (0 — константа)"},
             },
             "additionalProperties": False,
         },
@@ -2485,6 +2524,47 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_fact_asof",
+        "description": (
+            "Что было верно на момент at: версии фактов, чей интервал действия "
+            "[valid_from, valid_to) его накрывал (включая заменённые и забытые "
+            "позже — superseded_later/deleted_later). Момент — число эпохи или "
+            "ГГГГ-ММ-ДД. Возможность уровня pro (memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "at": {"type": ["string", "number"],
+                       "description": "момент: число эпохи или ГГГГ-ММ-ДД"},
+                "namespace": {"type": "string", "description": "фильтр по пространству имён"},
+                "subject": {"type": "string", "description": "фильтр по subject"},
+                "predicate": {"type": "string", "description": "фильтр по predicate"},
+                "limit": {"type": "integer", "description": "предел выдачи (по умолчанию 50)"},
+            },
+            "required": ["at"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_timeline",
+        "description": (
+            "Интервалы жизни факта и причины закрытия каждого: активная версия — "
+            "valid_to=null, заменённая/забытая — action и reason. Фильтр по "
+            "fact_id либо по ключу. Возможность уровня pro (memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {"type": "string", "description": "идентификатор факта"},
+                "namespace": {"type": "string", "description": "фильтр по пространству имён"},
+                "subject": {"type": "string", "description": "фильтр по subject"},
+                "predicate": {"type": "string", "description": "фильтр по predicate"},
+                "limit": {"type": "integer", "description": "предел выдачи (по умолчанию 200)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_skill_catalog",
         "description": (
             "Что есть в каталоге навыков корпуса: имя, описание, размер тела и "
@@ -2859,6 +2939,11 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": False,
         "openWorldHint": True,
     },
+    "ragraf_answer_rubric": {
+        "title": "Оценка ответа по рубрике: факты, цитаты, отказы (без модели)",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
     "ragraf_communities": {
         "title": "Иерархия сообществ: подсистемы корпуса и отчёты (связи помечены)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -3159,6 +3244,16 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     },
     "ragraf_fact_history": {
         "title": "Память фактов: история версий факта",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_asof": {
+        "title": "Память фактов: что было верно на момент",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_timeline": {
+        "title": "Память фактов: интервалы и причины закрытия",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
@@ -4814,6 +4909,12 @@ class McpServer:
                 limit=int(a.get("limit") or 5),
                 max_passages=int(a.get("max_passages") or 8),
             ),
+            "ragraf_answer_rubric": lambda a: f().op_answer_rubric(
+                rubric=str(a.get("rubric") or ""),
+                answers=str(a.get("answers") or ""),
+                live=bool(a.get("live")),
+                limit=int(a.get("limit") or 5),
+            ),
             "ragraf_communities": lambda a: f().op_communities(
                 mode=str(a.get("mode") or "paths"),
                 level=int(a.get("level") or 0),
@@ -4826,6 +4927,9 @@ class McpServer:
                 k=int(a.get("k") or 5),
                 limit=int(a.get("limit") or 0),
                 include_context=bool(a.get("include_context")),
+                baseline=str(a.get("baseline") or ""),
+                split=str(a.get("split") or "dev"),
+                seed=int(a.get("seed") or 0),
             ),
             "ragraf_quality_pair": lambda a: f().op_quality_pair(
                 from_run=int(a.get("from_run") or 0),
@@ -5139,6 +5243,20 @@ class McpServer:
             ),
             "ragraf_fact_history": lambda a: f().op_fact_history(
                 fact_id=str(a.get("fact_id") or ""),
+            ),
+            "ragraf_fact_asof": lambda a: f().op_fact_asof(
+                at=str(a.get("at") if a.get("at") is not None else ""),
+                namespace=str(a.get("namespace") or ""),
+                subject=str(a.get("subject") or ""),
+                predicate=str(a.get("predicate") or ""),
+                limit=int(a.get("limit") or 50),
+            ),
+            "ragraf_fact_timeline": lambda a: f().op_fact_timeline(
+                fact_id=str(a.get("fact_id") or ""),
+                namespace=str(a.get("namespace") or ""),
+                subject=str(a.get("subject") or ""),
+                predicate=str(a.get("predicate") or ""),
+                limit=int(a.get("limit") or 200),
             ),
             "ragraf_skill_catalog": lambda a: f().op_skill_catalog(),
             "ragraf_skill_load": lambda a: f().op_skill_load(
@@ -5870,7 +5988,7 @@ CORPUS_AWARE_TOOLS = frozenset({
     "ragraf_db_cross", "ragraf_contract_drift", "ragraf_communities",
     "ragraf_duplicates", "ragraf_entrypoints", "ragraf_dead_code",
     "ragraf_diff", "ragraf_excludes", "ragraf_route_question",
-    "ragraf_recheck", "ragraf_answer", "ragraf_neighbors", "ragraf_preflight",
+    "ragraf_recheck", "ragraf_answer", "ragraf_answer_rubric", "ragraf_neighbors", "ragraf_preflight",
 })
 
 

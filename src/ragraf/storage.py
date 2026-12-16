@@ -233,6 +233,12 @@ def cpg_artifacts(cfg: ProjectConfig) -> dict:
                         result["unknown"].append({"path": str(item), "bytes": item.stat().st_size})
                 elif name.startswith("out_") or name.startswith("query_"):
                     result["temp"].append({"path": str(item), "bytes": item.stat().st_size})
+                else:
+                    # Неопознанный файл верхнего уровня тоже занимает диск:
+                    # его объём обязан войти в total_bytes, иначе ответ
+                    # `storage.cpg.bytes` меньше факта (находка 16.12.2026:
+                    # каталог `logs` и прочие незасчитанные имена).
+                    result["unknown"].append({"path": str(item), "bytes": item.stat().st_size})
                 continue
             if not item.is_dir():
                 continue
@@ -242,6 +248,15 @@ def cpg_artifacts(cfg: ProjectConfig) -> dict:
                     result["exports"][rev] = {"path": str(item), "bytes": path_bytes(item)}
                 else:
                     result["unknown"].append({"path": str(item), "bytes": path_bytes(item)})
+            elif name in ("workspace", "tmp"):
+                # Считаются отдельно ниже (`workspace` — по ревизиям,
+                # `tmp` — в tmp_bytes), в unknown попасть не должны.
+                continue
+            else:
+                # Каталог без имени ревизии (`logs` — журналы сборки CPG):
+                # не удаляется (неопознанное имя), но занимает диск и входит
+                # в общий объём каталога cpg.
+                result["unknown"].append({"path": str(item), "bytes": path_bytes(item)})
         except OSError:
             continue
 
