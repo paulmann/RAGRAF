@@ -64,6 +64,13 @@ the file"). Silence is not an opt-out.
 Access: the CLI (default) and the MCP tools ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<corpus config>" query <operation> ...
 
+Use the CLI, not the MCP tools, whenever a shell is available; MCP is only the
+fallback when there is no terminal. `<python>` is the interpreter that holds the
+dependencies: on Windows `<repo>\.venv\Scripts\python.exe` (or the one named by
+`RAGRAF_PYTHON` / `.interpreter`). Bare `python` from PATH can be a foreign Python
+with another `tree_sitter_language_pack`: on 17.12.2026 such an interpreter (2.1.1,
+no `get_parser`) left 59.3 % of PHP files unparsed in corpus iya-platform.
+
 ## Mandatory procedure before the first substantive answer
 Run it in full; do not skip a step because the answer looks obvious.
 
@@ -143,6 +150,13 @@ RAGRAF», «просто прочитай файл»). Молчание отка
 
 Доступ: CLI (по умолчанию) и инструменты MCP ragraf_*.
   <python> <repo>/tools/ragraf.py -p "<конфиг корпуса>" query <операция> ...
+
+При живом терминале работать ТОЛЬКО через CLI, инструменты MCP `ragraf_*` не
+вызывать; MCP — запасной путь, когда терминала нет. `<python>` — интерпретатор,
+у которого стоят зависимости: на Windows `<repo>\.venv\Scripts\python.exe` (или
+названный `RAGRAF_PYTHON` / `.interpreter`). Голый `python` из PATH может быть
+чужим Python с другим `tree_sitter_language_pack`: 17.12.2026 такой (2.1.1, без
+`get_parser`) оставил неразобранными 59,3 % PHP-файлов корпуса iya-platform.
 
 ## Обязательная процедура до первого ответа по существу
 Выполняется целиком; шаг не пропускается из-за того, что ответ кажется

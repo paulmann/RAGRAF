@@ -4415,7 +4415,12 @@ class Facade:
             table_target = target.split(":", 1)[-1].lower()
 
         if table_target:
-            return self._impact_table(env, rev, table_target, mode)
+            out = self._impact_table(env, rev, table_target, mode)
+            out["coverage"] = {
+                "known": False,
+                "reason": "цель — таблица БД: граф связей схемы, не граф кода",
+            }
+            return out
 
         rows = self._symbol_rows(rev, target, None, 5)
         if not rows:
@@ -4424,6 +4429,7 @@ class Facade:
             env.extra["suggest"] = ["symbol", "search", "live_read"]
             if answer:
                 self._answer_mode(env, f"Символ «{target}» не найден", [])
+            self._attach_coverage(env, rev)
             return env.to_dict()
 
         # Цель-заглушка: узел в индексе есть, но он вне корпуса. Пустой срез и
@@ -4516,6 +4522,7 @@ class Facade:
                 items,
                 notes=["связи `derived` — вывод по имени/порядку, а не факт"],
             )
+        self._attach_coverage(env, rev)
         return env.to_dict()
 
     def op_slice(self, fqn: str, direction: str = "back", limit: int = 200,
@@ -9473,6 +9480,7 @@ class Facade:
             env.found = False
             env.error = f"символ не найден: {fqn}"
             env.extra["suggest"] = ["symbol", "search"]
+            self._attach_coverage(env, rev)
             return env.to_dict()
         reverse = op == "callers"
         threshold = edge_floor(min_confidence)
@@ -9612,6 +9620,7 @@ class Facade:
                 env, f"{verb} `{rows[0]['fqn']}`: связей {len(steps)}", items,
                 notes=notes,
             )
+        self._attach_coverage(env, rev)
         return env.to_dict()
 
     def _unresolved_name_links(self, rev: str, name: str, *, limit: int = 20) -> list[dict]:
@@ -12561,4 +12570,113 @@ class Facade:
         env.limits.append(
             "рубрика оценивает текст ответа и его ссылки, а не истинность "
             "рассуждения; словоформы не нормализуются")
+        return env.to_dict()
+
+    def op_answer_validator_regressions(self, rubric: str = "",
+                                        generations: str = "") -> dict:
+        """Валидатор ответа включён/выключен на ОДНИХ сохранённых генерациях.
+
+        Зачем. Faithfulness-гейт не бесплатен: отвергая ссылку вне выдачи или
+        ответ без ссылок, он может отклонить и правильный ответ. Здесь видна
+        ЦЕНА числом: исправления (сырой провал → с валидатором прошло),
+        регрессии (сырой проход → валидатор отверг), ложные отказы валидатора,
+        точность и покрытие цитат до и после — раздельно.
+
+        Входы: `rubric` — та же рубрика, что у `answer_rubric` (по умолчанию
+        `bench/answer_rubric.yaml`); `generations` — файл сырых генераций:
+        текст модели и пассажи контекста (без них нельзя отличить
+        подтверждённую ссылку от придуманной). Модель не нужна.
+
+        Возможность издания enterprise (`answer-generation`).
+        """
+        env = self.make_env("answer_validator_regressions")
+        module, refusal = self._feature_module(
+            "answer_validator_regressions", "generate", "answer-generation")
+        if refusal is not None:
+            return refusal
+        target = Path(rubric) if rubric else Path(self.cfg.root) / module.RUBRIC_DEFAULT
+        if not target.is_file():
+            env.found = False
+            env.error = f"рубрика не найдена: {util.to_posix(str(target))}"
+            env.extra["suggest"] = ["answer_validator_regressions с путём к рубрике"]
+            return env.to_dict()
+        rubric_data, problems = module.load_rubric(target)
+        if problems:
+            env.found = False
+            env.error = "рубрика не прошла схему: " + "; ".join(problems[:20])
+            env.result = {"problems": problems}
+            return env.to_dict()
+        if not str(generations or "").strip():
+            env.found = False
+            env.error = "нужен файл сохранённых генераций: generations"
+            env.extra["suggest"] = ["answer_rubric с answers", "answer с живой моделью"]
+            return env.to_dict()
+        gen_path = Path(generations)
+        if not gen_path.is_absolute() and not gen_path.is_file():
+            candidate = Path(self.cfg.root) / generations
+            if candidate.is_file():
+                gen_path = candidate
+        gen_data, problems = module.load_generations(gen_path)
+        if problems:
+            env.found = False
+            env.error = "генерации не прошли схему: " + "; ".join(problems[:20])
+            env.result = {"problems": problems}
+            return env.to_dict()
+        data = module.validator_compare(rubric_data, gen_data)
+        env.result = data
+        env.found = True
+        summary = data["summary"]
+        env.extra["scenarios"] = int(summary["scenarios"])
+        env.extra["passed_off"] = int(summary["passed_off"])
+        env.extra["passed_on"] = int(summary["passed_on"])
+        env.extra["corrections"] = int(summary["corrections"])
+        env.extra["regressions"] = int(summary["regressions"])
+        env.limits.append(
+            "сравнение идёт на сохранённых генерациях, без повторной генерации; "
+            "точность цитат с валидатором считается только по выданным ответам")
+        return env.to_dict()
+
+    def _graph_coverage(self, rev: str) -> dict:
+        """Покрытие графа кода активной ревизии; без модуля — unknown с причиной."""
+        try:
+            from . import graph_coverage
+        except ImportError as exc:
+            return {"known": False,
+                    "reason": "покрытие не посчитано: модуля graph_coverage.py "
+                              f"нет в этой сборке ({type(exc).__name__})"}
+        return graph_coverage.compute(self.graph, rev)
+
+    def _attach_coverage(self, env, rev: str) -> None:
+        """Поле `coverage` стоит в ответе и при пустом результате, и без графа."""
+        env.extra["coverage"] = self._graph_coverage(rev)
+
+    def op_graph_coverage(self) -> dict:
+        """Покрытие графа кода: предел доказательства назван числом.
+
+        Зачем. Ответ на основе графа (кто вызывает, что затронет изменение) звучит
+        уверенно и тогда, когда граф знает только часть целей: ребро в внешнюю
+        заглушку — это вызов по имени БЕЗ определения в корпусе. Здесь числом
+        названо: сколько извлечённых сущностей, сколько внешних заглушек, из
+        рёбер вызова — сколько разрешено, сколько ведёт во внешнее или в
+        отсутствующий узел, доля разрешённых и примеры неразрешённых имён.
+
+        Поле `coverage` с той же формой стоит в ответах `callers`, `callees` и
+        `impact`; когда посчитать нельзя — `known: false` с причиной, а не
+        пустота. Считаются рёбра вызова; документный граф и схема БД — другие
+        слои. Возможность издания enterprise (`graph-coverage`).
+        """
+        env = self.make_env("graph_coverage")
+        module, refusal = self._feature_module(
+            "graph_coverage", "graph_coverage", "graph-coverage")
+        if refusal is not None:
+            return refusal
+        rev = self.current_rev()
+        if not rev:
+            return self._no_index(env)
+        data = module.compute(self.graph, rev)
+        env.result = data
+        env.found = bool(data.get("known"))
+        env.extra["coverage"] = data
+        if not env.found:
+            env.error = str(data.get("reason") or "покрытие не посчитано")
         return env.to_dict()

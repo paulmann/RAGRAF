@@ -118,9 +118,9 @@ def _sqlite_version() -> str:
 
 def _tree_sitter_php_available() -> bool:
     try:
-        from tree_sitter_language_pack import get_parser  # type: ignore
+        from .extract.php_ast import build_parser
 
-        get_parser("php")
+        build_parser("php")
         return True
     except Exception:
         return False

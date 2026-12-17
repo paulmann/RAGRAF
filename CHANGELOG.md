@@ -3,6 +3,60 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [0.26.0] — 2026-12-17
+
+### Added
+
+- **Graph coverage: the limit of the evidence named in the answer itself.**
+  New closed module `graph_coverage.py`, operation `graph_coverage` (tool
+  `ragraf_graph_coverage`, capability `graph-coverage`, enterprise, 8/10) and a
+  `coverage` field in the answers of `callers`, `callees` and `impact`: how many
+  code entities were extracted, how many external stubs exist, and for call
+  edges (`calls`, `calls_heuristic`, `calls_builtin`) — total, resolved, to an
+  external stub, to a missing node — plus `resolved_share`, `complete`, the
+  number and the top examples of unresolved names. The field stands in every
+  answer: non-empty, empty, unknown symbol, and when the evidence cannot be
+  computed it is `{known: false, reason}` instead of a silent gap. Measured on
+  rev-1982: 123 144 call edges, 85 956 to external stubs, resolved share
+  30.2 %. Cached per (connection, revision). Surface: 113 operations, 120 tools,
+  32 capabilities. Check — `tests/test_graph_coverage.py` (19 properties).
+
+- **Answer validator on and off over the same generations: the price of the
+  faithfulness gate in numbers.** Operation `answer_validator_regressions`
+  (tool `ragraf_answer_validator_regressions`, capability `answer-generation`,
+  enterprise, 8/10) judges the SAME saved generations (model text plus context
+  passages) twice — with citation validation off (raw text delivered; citations
+  split into confirmed and invented by the passages) and on (`validate`: an
+  answer without citations or with an address outside the passages is rejected
+  with its code). The summary counts corrections (raw failure → passed with the
+  validator), regressions (raw pass → validator rejected), false refusals of
+  the validator, rejections by code (`rejected_no_citations`,
+  `rejected_invented_citations`, `rejected_other`), and citation precision and
+  coverage before and after, separately. An acceptance rule is enforced in the
+  report: rejecting a correct answer shows up in `regressed_ids` and
+  `false_refusals_on` instead of being hidden behind "became cautious". No
+  model and no regeneration are needed. Surface: 113 operations, 120 tools.
+  Check — `tests/test_generate.py` (78 properties, 25 in the validator
+  section).
+
+### Fixed
+
+- **PHP structure survives tree_sitter_language_pack 2.x.** The PHP extractor
+  imported `get_parser` without a fallback, so an interpreter with 2.1.1
+  (which exposes only `get_language`) failed every PHP file: on corpus
+  iya-platform 1 240 of 2 090 files (59.3 %) were reported unparsed, while
+  generic languages parsed through their own fallback. `php_ast.build_parser()`
+  now tries `get_parser` first and falls back to `Parser(get_language(...))`;
+  the same helper is used by the generic extractor, the `preflight` timing
+  sample and the pipeline grammar probe. Check — `tests/test_lang_routing.py`
+  (58 properties, 2 for the fallback).
+
+- **`query excludes --action add --target <dir> --force` is honored by the
+  CLI.** In the query parser `--force` is stored in `force_check` (shared with
+  `freshness`), while the excludes dispatch read only `args.force`; the flag
+  was silently dropped and adding a directory with code files always refused.
+  Check — `tests/test_exclude_settings.py` (59 properties).
+
 ## [0.25.0] — 2026-12-16
 
 ### Added
@@ -2883,6 +2937,8 @@ changes below belong to stage 11, not to 0.5.6-original.
   in the rights holder's archive. Links to withdrawn tags were removed from this file.
 
 ## [Unreleased]
+
+- **Bench judge validation: word forms, strict and normalized measures, κ, rescoring.** `judge_passage` now keeps both measures side by side: the strict `answer_recall`/`evidence_recall` (unchanged, old runs stay comparable) and the normalized `answer_recall_norm`/`evidence_recall_norm` over light Russian stems (`stem_ru`), so «32 часа» and «32 часов» no longer turn a correct answer into a miss; the judge version is `passage-v2-forms`. Added `cohen_kappa` (agreement, expected agreement, κ; degenerate pe=1 → None with a reason), `verdict_agreement` (by question id, deterministic sample, disagreements listed) and `rescore_saved` (recomputes saved passage rows with a shift report; missing `context` is named, not hidden). Check — `tests/test_bench_harness.py` (81 properties).
 
 ### Added — pinning the operation signature (stage X6, 2026-11-09)
 - **Capability `contract-pin`** (enterprise): the canonical hash of the operation

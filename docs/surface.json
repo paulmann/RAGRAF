@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 111,
-    "tools": 118,
+    "ops": 113,
+    "tools": 120,
     "cli": 28,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 31,
+    "caps": 32,
     "caps_pro": 19,
-    "caps_enterprise": 31
+    "caps_enterprise": 32
   },
   "ops": [
     {
@@ -71,6 +71,25 @@
           "name": "limit",
           "type": "int",
           "default": "5"
+        }
+      ],
+      "returns": [
+        "problems"
+      ],
+      "returns_from": "literal"
+    },
+    {
+      "name": "answer_validator_regressions",
+      "params": [
+        {
+          "name": "rubric",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "generations",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [
@@ -1505,6 +1524,12 @@
           "default": "20"
         }
       ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "graph_coverage",
+      "params": [],
       "returns": [],
       "returns_from": "variable"
     },
@@ -3002,6 +3027,7 @@
   "tools": [
     "ragraf_answer",
     "ragraf_answer_rubric",
+    "ragraf_answer_validator_regressions",
     "ragraf_attest_bundle",
     "ragraf_bench_run",
     "ragraf_broker_issue",
@@ -3056,6 +3082,7 @@
     "ragraf_fact_timeline",
     "ragraf_freshness",
     "ragraf_global_overview",
+    "ragraf_graph_coverage",
     "ragraf_grep",
     "ragraf_impact",
     "ragraf_index_status",
@@ -3454,6 +3481,14 @@
       ]
     },
     {
+      "name": "graph-coverage",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "graph_coverage"
+      ]
+    },
+    {
       "name": "query-router",
       "edition": "enterprise",
       "status": "shipped",
@@ -3467,7 +3502,8 @@
       "status": "shipped",
       "operations": [
         "answer",
-        "answer_rubric"
+        "answer_rubric",
+        "answer_validator_regressions"
       ]
     },
     {
@@ -3503,13 +3539,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "80c7aa083a699e73fa2e2ad140b5b70b3834566f5b1152043b7629e33245634b",
+  "digest": "3af20e43e2845a81b371e13fc9912214a15f1f3033ed3e27674d4222f05d490e",
   "revision": {
-    "rev_id": "rev-1967",
-    "files": 1155,
-    "nodes": 8935,
-    "edges": 133915,
-    "sealed_at": "2026-12-15T22:54:29+03:00",
+    "rev_id": "rev-1983",
+    "files": 1171,
+    "nodes": 9023,
+    "edges": 134813,
+    "sealed_at": "2026-12-17T01:03:48+03:00",
     "source": "graph",
     "notes": []
   }

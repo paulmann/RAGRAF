@@ -219,7 +219,8 @@ def _parse_sample(root: Path, files: list[Path], sample: int) -> dict[str, Any]:
         out["reason"] = "файлов с разбором деревом нет: оценивать нечего"
         return out
     try:
-        from tree_sitter_language_pack import get_parser  # type: ignore
+        import tree_sitter_language_pack  # noqa: F401  # type: ignore
+        from .extract.php_ast import build_parser
     except Exception as exc:  # noqa: BLE001 — причина называется
         out["reason"] = f"парсер деревом недоступен ({type(exc).__name__}): оценить время нечем"
         return out
@@ -237,7 +238,7 @@ def _parse_sample(root: Path, files: list[Path], sample: int) -> dict[str, Any]:
         try:
             parser = parsers.get(lang)
             if parser is None:
-                parser = get_parser(lang)
+                parser = build_parser(lang)
                 parsers[lang] = parser
             data = path.read_bytes()
             started = time.perf_counter()

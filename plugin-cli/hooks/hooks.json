@@ -1,0 +1,58 @@
+{
+  "_readme": [
+    "Хуки CLI-плагина RAGRAF для Claude Code.",
+    "Команда: `python` из PATH запускает обёртку плагина scripts/ragraf.py,",
+    "та находит рабочую копию RAGRAF (RAGRAF_HOME → известные места → пакет)",
+    "и передаёт стадию `tools/harness_gate.py` с RAGRAF_GATE_CHANNEL=cli.",
+    "Тот же гейт обслуживает MCP-плагин, поэтому логика стадий одна.",
+    "Пути без кавычек в начале команды: PowerShell не принимает строку,",
+    "начинающуюся с кавычки. Режим гейта: RAGRAF_GATE_MODE=warn|ask|deny|off."
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/ragraf.py\" hook session-start",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/ragraf.py\" hook prompt",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "pwsh|Bash|read|Read|grep|Grep|glob|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/ragraf.py\" hook pre-tool",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/ragraf.py\" hook stop",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -618,6 +618,27 @@ def _collapse_signature(head: str, params: list[dict], limit: int = 200) -> tupl
 # --------------------------------------------------------------------------
 
 
+def build_parser(lang: str):
+    """Парсер tree-sitter для языка: новый API и прежний.
+
+    tree_sitter_language_pack 2.x убрал get_parser (измерено 17.12.2026:
+    2.1.1 отдаёт только get_language), прежний get_parser есть в 1.21.0.
+    Сначала пробуем штатный get_parser; при ImportError/AttributeError —
+    собираем Parser из get_language. Без этого обхода отказ импорта валил
+    разбор PHP целиком (и только PHP: generic.py уже имел такой обход),
+    а отчёт индекса называл 59.3 % файлов неразобранными.
+    """
+    try:
+        from tree_sitter_language_pack import get_parser  # type: ignore
+
+        return get_parser(lang)
+    except (ImportError, AttributeError, TypeError):
+        from tree_sitter import Parser
+        from tree_sitter_language_pack import get_language  # type: ignore
+
+        return Parser(get_language(lang))
+
+
 class PhpExtractor:
     """Разбор PHP-файлов. Один экземпляр на ревизию (парсер переиспользуется)."""
 
@@ -638,9 +659,7 @@ class PhpExtractor:
 
     def parser(self):
         if self._parser is None:
-            from tree_sitter_language_pack import get_parser  # type: ignore
-
-            self._parser = get_parser("php")
+            self._parser = build_parser("php")
         return self._parser
 
     def grammar_available(self) -> bool:

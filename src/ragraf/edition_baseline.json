@@ -372,6 +372,16 @@
       ]
     },
     {
+      "name": "graph-coverage",
+      "title": "покрытие графа кода: извлечённые сущности, внешние заглушки, доля разрешённых вызовов — числом в самом ответе",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 8,
+      "operations": [
+        "graph_coverage"
+      ]
+    },
+    {
       "name": "query-router",
       "title": "маршрут вопроса: режим local/global/hybrid/naive, ключи двух уровней и план операций с причинами",
       "edition": "enterprise",
@@ -389,7 +399,8 @@
       "importance": 9,
       "operations": [
         "answer",
-        "answer_rubric"
+        "answer_rubric",
+        "answer_validator_regressions"
       ]
     },
     {

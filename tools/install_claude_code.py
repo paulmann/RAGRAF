@@ -65,6 +65,12 @@ SKILL_NAMES = ("ragraf-core", "ragraf-secrets")
 #: Оба лежат в дереве проекта, потому что репозиторий сам является маркетплейсом:
 #: `claude plugin marketplace add <репозиторий>` читает `.claude-plugin/marketplace.json`.
 PLUGIN_DIR = REPO / "plugin"
+#: CLI-плагин Claude Code: тот же товар без MCP-сервера, вызовы через CLI.
+#: Лежит в отдельной папке, потому что у него другой канал (scripts/ragraf.py)
+#: и нет .mcp.json; каталог тот же — `.claude-plugin/marketplace.json`.
+PLUGIN_CLI_DIR = REPO / "plugin-cli"
+PLUGIN_CLI_NAME = "ragraf-cli"
+PLUGIN_CLI_SKILLS = PLUGIN_CLI_DIR / "skills" / "ragraf-cli"
 MARKETPLACE_FILE = REPO / ".claude-plugin" / "marketplace.json"
 PLUGIN_SKILLS = PLUGIN_DIR / "skills"
 #: Файлы навыка, которые идут в плагин. `VARIANTS.json` — объявление, а не текст
@@ -661,7 +667,7 @@ def _set_manifest_version(path: Path, version: str) -> bool:
         data["version"] = version
         changed = True
     for entry in data.get("plugins") or []:
-        if isinstance(entry, dict) and entry.get("name") == SERVER_NAME \
+        if isinstance(entry, dict) and entry.get("name") in (SERVER_NAME, PLUGIN_CLI_NAME) \
                 and entry.get("version") != version:
             entry["version"] = version
             changed = True
@@ -675,8 +681,10 @@ def sync_plugin(*, dry_run: bool = False) -> dict:
 
     Почему сборка, а не второй экземпляр. Навык в плагине — копия того же файла,
     что лежит в `docs/skills`; расхождение между ними ловит `check_skill_variants`
-    (вариант `claude-plugin`). Версия в двух манифестах должна совпадать с
-    `src/ragraf/__init__.py`, иначе каталог покажет одну версию, а код — другую.
+    (вариант `claude-plugin`), а у CLI-плагина `plugin-cli/` — свой текст навыка
+    (вариант `claude-plugin-cli`) и те же справочники. Версия во всех манифестах
+    (оба plugin.json и маркетплейс) должна совпадать с `src/ragraf/__init__.py`,
+    иначе каталог покажет одну версию, а код — другую.
     """
     version = code_version()
     report: dict[str, Any] = {"version": version, "copied": [], "manifests": [],
@@ -694,21 +702,37 @@ def sync_plugin(*, dry_run: bool = False) -> dict:
         if not dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(src.read_bytes())
+    # CLI-плагин: справочники навыка — те же копии из docs/skills, текст
+    # SKILL.md свой (он написан под CLI-канал и не перезаписывается).
+    for relative in PLUGIN_SKILL_FILES:
+        src, dst = source / relative, PLUGIN_CLI_SKILLS / relative
+        if not src.is_file():
+            report["copied"].append(f"нет источника: {src}")
+            continue
+        if dst.is_file() and dst.read_bytes() == src.read_bytes():
+            continue
+        report["copied"].append(str(dst.relative_to(REPO)))
+        if not dry_run:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(src.read_bytes())
     # Объявление варианта в плагин не идёт: это машинный файл проекта.
     stale = target / "VARIANTS.json"
     if stale.exists() and not dry_run:
         stale.unlink()
     for name, source in PLUGIN_LEGAL_FILES.items():
-        destination = PLUGIN_DIR / name
-        if not source.is_file():
-            report["copied"].append(f"нет источника: {source}")
-            continue
-        if destination.is_file() and destination.read_bytes() == source.read_bytes():
-            continue
-        report["copied"].append(str(destination.relative_to(REPO)))
-        if not dry_run:
-            destination.write_bytes(source.read_bytes())
-    for path in (PLUGIN_DIR / ".claude-plugin" / "plugin.json", MARKETPLACE_FILE):
+        for plugin_dir in (PLUGIN_DIR, PLUGIN_CLI_DIR):
+            destination = plugin_dir / name
+            if not source.is_file():
+                report["copied"].append(f"нет источника: {source}")
+                continue
+            if destination.is_file() and destination.read_bytes() == source.read_bytes():
+                continue
+            report["copied"].append(str(destination.relative_to(REPO)))
+            if not dry_run:
+                destination.write_bytes(source.read_bytes())
+    for path in (PLUGIN_DIR / ".claude-plugin" / "plugin.json",
+                 PLUGIN_CLI_DIR / ".claude-plugin" / "plugin.json",
+                 MARKETPLACE_FILE):
         if not path.is_file():
             report["manifests"].append(f"нет манифеста: {path}")
             continue
@@ -753,6 +777,50 @@ def plugin_info() -> dict:
                for relative in PLUGIN_SKILL_FILES):
         info["ok"] = False
         info["why"].append("навык в плагине неполон")
+    # CLI-плагин проверяется тем же способом: свой манифест, без MCP,
+    # справочники навыка на месте и версия совпадает с кодом.
+    cli_manifest_path = PLUGIN_CLI_DIR / ".claude-plugin" / "plugin.json"
+    if not cli_manifest_path.is_file():
+        info["ok"] = False
+        info["why"].append("в дереве нет plugin-cli/.claude-plugin/plugin.json")
+    else:
+        try:
+            cli_manifest = load_json(cli_manifest_path)
+        except Exception as exc:  # noqa: BLE001 — сломанный манифест — находка
+            info["ok"] = False
+            info["why"].append(f"манифест CLI-плагина не разобрался: {type(exc).__name__}")
+        else:
+            if cli_manifest.get("name") != PLUGIN_CLI_NAME:
+                info["ok"] = False
+                info["why"].append(f"имя CLI-плагина {cli_manifest.get('name')!r} "
+                                   f"вместо {PLUGIN_CLI_NAME!r}")
+            if version and cli_manifest.get("version") != version:
+                info["ok"] = False
+                info["why"].append(f"версия CLI-плагина {cli_manifest.get('version')} "
+                                   f"вместо {version}")
+            if "mcpServers" in cli_manifest:
+                info["ok"] = False
+                info["why"].append("в манифесте CLI-плагина есть mcpServers")
+    cli_listed = [p for p in market.get("plugins") or [] if isinstance(p, dict)
+                  and p.get("name") == PLUGIN_CLI_NAME]
+    if not cli_listed:
+        info["ok"] = False
+        info["why"].append("маркетплейс не объявляет плагин ragraf-cli")
+    elif version and cli_listed[0].get("version") != version:
+        info["ok"] = False
+        info["why"].append(f"версия ragraf-cli в маркетплейсе {cli_listed[0].get('version')} "
+                           f"вместо {version}")
+    if not (PLUGIN_CLI_SKILLS / "SKILL.md").is_file():
+        info["ok"] = False
+        info["why"].append("в CLI-плагине нет skills/ragraf-cli/SKILL.md")
+    for name in PLUGIN_LEGAL_FILES:
+        if not (PLUGIN_CLI_DIR / name).is_file():
+            info["ok"] = False
+            info["why"].append(f"в CLI-плагине нет {name}")
+    if not all((PLUGIN_CLI_SKILLS / relative).is_file()
+               for relative in PLUGIN_SKILL_FILES):
+        info["ok"] = False
+        info["why"].append("навык CLI-плагина неполон")
     info["version"] = manifest.get("version")
     return info
 

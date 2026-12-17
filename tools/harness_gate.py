@@ -141,6 +141,25 @@ ACTUALIZE_HINT = (
     "иначе гейт отклонит файловый поиск."
 )
 
+#: Тот же смысл для CLI-плагина: у него нет MCP-инструмента `ragraf_ensure`,
+#: поэтому подсказка называет команду CLI, а не несуществующий инструмент.
+ACTUALIZE_HINT_CLI = (
+    " RAGRAF: индекс отстал — первым вызовом выполните `ensure <каталог>` "
+    "через CLI плагина (`scripts/ragraf.py ensure <каталог>`): он сам "
+    "пересоберёт корпус (замер на GIT: до ~3 мин при полном пересборе), иначе "
+    "гейт отклонит файловый поиск."
+)
+
+
+def hook_channel() -> str:
+    """Канал клиента: `cli` (плагин Claude Code через CLI) или `mcp` (умолчание).
+
+    Единственная реализация стадий остаётся одна; различается только текст
+    подсказки: MCP-плагину нужен `ragraf_ensure`, CLI-плагину — `scripts/ragraf.py`.
+    """
+    value = str(os.environ.get("RAGRAF_GATE_CHANNEL") or "").strip().lower()
+    return "cli" if value == "cli" else "mcp"
+
 
 def _actualize_hint(corpus: dict | None, fresh: bool | None) -> str:
     """Строка о необходимости актуализации — без запуска пересборки.
@@ -153,7 +172,7 @@ def _actualize_hint(corpus: dict | None, fresh: bool | None) -> str:
     """
     if corpus is None or fresh is True:
         return ""
-    return ACTUALIZE_HINT
+    return ACTUALIZE_HINT_CLI if hook_channel() == "cli" else ACTUALIZE_HINT
 
 
 def session_start(payload: dict) -> int:
@@ -173,14 +192,26 @@ def session_start(payload: dict) -> int:
         project_hint = f"`use_project` (`ragraf_use_project`) с project={cwd!r}"
     else:
         project_hint = "`use_project` (`ragraf_use_project`) с путём к каталогу проекта"
-    text = (
-        (facts + " " if facts else "")
-        + actualize
-        + f" Гейт использования индекса активен (режим {mode}). "
-        "MCP-сервер стартует с корпусом RAGRAF, поэтому первым делом выберите корпус "
-        f"проекта: {project_hint}, затем берите факты из индекса "
-        "(`search_multi`, `symbol`, `impact`) — вместо файлового поиска."
-    )
+    if hook_channel() == "cli":
+        target = f"ensure {cwd!r}" if cwd else "ensure <каталог>"
+        text = (
+            (facts + " " if facts else "")
+            + actualize
+            + f" Гейт использования индекса активен (режим {mode}). "
+            "Канал — CLI плагина (`scripts/ragraf.py`): первым вызовом выполните "
+            f"`{target}`, конфиг корпуса называет `catalog`, затем берите факты из "
+            "индекса (`-p <конфиг> query search_multi|symbol|impact`) — вместо "
+            "файлового поиска."
+        )
+    else:
+        text = (
+            (facts + " " if facts else "")
+            + actualize
+            + f" Гейт использования индекса активен (режим {mode}). "
+            "MCP-сервер стартует с корпусом RAGRAF, поэтому первым делом выберите корпус "
+            f"проекта: {project_hint}, затем берите факты из индекса "
+            "(`search_multi`, `symbol`, `impact`) — вместо файлового поиска."
+        )
     # hookEventName — имя события протокола, а не наше: SessionStart.
     return emit({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                         "additionalContext": text}})

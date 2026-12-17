@@ -85,6 +85,10 @@ pro_only = [
     # Recheck перед записью (идея recheck-against-source): модуль и проверка.
     "src/ragraf/recheck.py",
     "tests/test_recheck.py",
+    # Покрытие графа кода (идея graph-coverage-report): модуль и проверка.
+    # Граница издания — отсутствие файла в Community-сборке.
+    "src/ragraf/graph_coverage.py",
+    "tests/test_graph_coverage.py",
     # Память фактов (уровень pro): версии, история замещений, срок жизни и
     # запрет противоречий. Граница издания — отсутствие файла в Community,
     # как у остальных платных модулей: код в сборке есть, а без лицензии

@@ -385,6 +385,7 @@ def main() -> int:
         # поймал его только тест интеграции, и только при удачном порядке прогона.
         for relative, label in (
             ("plugin/.claude-plugin/plugin.json", "plugin.json"),
+            ("plugin-cli/.claude-plugin/plugin.json", "plugin-cli/plugin.json"),
             (".claude-plugin/marketplace.json", "marketplace.json"),
         ):
             manifest = BUILT_TREE / relative

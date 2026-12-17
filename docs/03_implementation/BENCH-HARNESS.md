@@ -5,7 +5,7 @@
 > run_ragraf.py и прогон официального eval». Реализовано 06.12.2026.
 > Модуль: `src/ragraf/bench.py`; операция `bench_run`; инструмент
 > `ragraf_bench_run`; адаптер `tools/bench/run_ragraf.py`; набор
-> `bench/eval.yaml`; проверка `tests/test_bench_harness.py` (50 свойств).
+> `bench/eval.yaml`; проверка `tests/test_bench_harness.py` (81 свойство).
 
 ## 1. Задача
 
@@ -304,3 +304,42 @@ python tools/ragraf.py -p config/ragraf.yaml query bench_run --split holdout --s
 `delta_pp 0.0`, `ci95 [0.0, 0.0]`, `n_pairs 16`, `same_set true`. Проверка —
 `tests/test_bench_harness.py` (50 свойств; новые — 20: хеш, split, повторы
 120×3→120, детерминизм, значимость/шум, смена набора).
+
+## 8. Проверка судьи: словоформы, строгая и нормализованная мера, κ и пересчёт (16.12.2026)
+
+Идея очереди `bench-judge-validation`. Измеренный дефект: `token_recall`
+сравнивал casefold-токены без словоформ — «32 часа» и «32 часов» не совпадали,
+и верный ответ получал промах.
+
+- **Две меры раздельные.** Строгая `token_recall` не изменилась (`answer_recall`,
+  `evidence_recall` — прежние числа, старые прогоны сопоставимы). Новая
+  `token_recall_normalized` сравнивает лёгкие основы (`stem_ru`: до двух
+  окончаний, минимум 3 символа, только кириллица; латиница/цифры/короткие
+  токены не трогаются). В `judge_passage` обе пары в метриках:
+  `answer_recall_norm`, `evidence_recall_norm`. Вердикт — по дословному или
+  нормализованному порогу; `judge = "passage-v2-forms"` в строке результата и
+  `summary.judges.passage`. `summary.by_kind.passage` получает средние обеих
+  нормализованных мер.
+- **Согласие и κ Коэна.** `cohen_kappa(first, second)` — наблюдаемое и ожидаемое
+  согласие, κ, матрица; вырожденная матрица (pe=1) → `kappa=None` с причиной, а
+  не ноль. Согласие само по себе доказательством не является (93 % согласия
+  живут при κ≈0,3).
+- **Независимая сверка вердиктов.** `verdict_agreement(rows_a, rows_b, sample=0,
+  seed=0)` сопоставляет строки по `id`, даёт согласие/κ, детерминированную
+  выборку `random.Random(seed)`, список расхождений по id и отдельно лишние id
+  (`only_a`/`only_b`), которые в согласие не входят.
+- **Пересчёт сохранённых строк.** `rescore_saved(saved)` пересчитывает passage-
+  строки сохранённого `bench_run` (нужны `context` из `include_context=True` и
+  `expected.answer`/`evidence` — теперь evidence входит в `expected` строки).
+  Отчёт сдвига: `judge_before`/`judge_now`, `hits_before`/`hits_after`,
+  `became_hit`/`became_miss`, `shifts` с обеими мерами. Строки без `context` не
+  пропадают молча: `missing_context` и причина «сохраните с include_context=True».
+
+Живой прогон 16.12.2026 (rev-1964, `bench/eval.yaml`): `summary.judges.passage
+== "passage-v2-forms"`, по passage-вопросам n=0 (набор их не содержит),
+итог прежний — 7 hit / 9 miss / 0 unknown. Проверка — `tests/
+test_bench_harness.py` (81 свойство; новые — 31: стеммер, две меры, вердикт,
+summary, κ 0.5/1.0/pe=1, сверка с выборкой, пересчёт со сдвигом и без context).
+
+Найденный по пути дефект: `judge_passage` падал `IndexError` на хите без `path`
+(`_addresses(hits)[0] if hits` вместо проверки непустого `_addresses`); исправлено.

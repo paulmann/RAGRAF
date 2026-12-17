@@ -107,6 +107,12 @@ OPS = [
     # Оценка ответа по рубрике (идея answer-quality-bench): поведение, факты,
     # цитаты, отказы. Возможность `answer-generation` — enterprise.
     "answer_rubric",
+    # Валидатор ответа включён/выключен на одних генерациях (идея
+    # answer-validator-regressions): цена faithfulness-гейта числом.
+    "answer_validator_regressions",
+    # Покрытие графа кода (идея graph-coverage-report): предел доказательства
+    # числом в ответе callers/callees/impact и отдельной операцией.
+    "graph_coverage",
     # Маршрут вопроса (идея query-modes-router): режим, ключи и план операций.
     # Возможность `query-router` — enterprise.
     "route_question",
@@ -1319,7 +1325,11 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_excludes(
             action=getattr(args, "action", "show") or "show",
             dirs=getattr(args, "target", "") or "",
-            force=bool(getattr(args, "force", False)),
+            # В query-парсере `--force` — это dest force_check (общий флаг с
+            # freshness). Без второго имени `excludes --action add --force`
+            # молча терял согласие владельца и отказывал.
+            force=bool(getattr(args, "force", False)
+                       or getattr(args, "force_check", False)),
         )
     if op == "write_check":
         # Сверка плана записи со схемой (U1): закрывает дефект вроде 42S22
@@ -1514,6 +1524,13 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             live=bool(getattr(args, "live", False)),
             limit=max(1, int(getattr(args, "limit", 0) or 5)),
         )
+    if op == "answer_validator_regressions":
+        return fc.op_answer_validator_regressions(
+            rubric=getattr(args, "rubric", "") or "",
+            generations=getattr(args, "generations", "") or "",
+        )
+    if op == "graph_coverage":
+        return fc.op_graph_coverage()
     if op == "communities":
         wanted = str(getattr(args, "mode", "") or "")
         return fc.op_communities(
@@ -3404,9 +3421,12 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--reason", default="",
                     help="fact_replace/fact_forget: причина действия")
     pq.add_argument("--rubric", default="",
-                    help="answer_rubric: путь к рубрике (по умолчанию bench/answer_rubric.yaml)")
+                    help="answer_rubric/answer_validator_regressions: путь к рубрике "
+                         "(по умолчанию bench/answer_rubric.yaml)")
     pq.add_argument("--answers", default="",
                     help="answer_rubric: файл сохранённых ответов (YAML/JSON)")
+    pq.add_argument("--generations", default="",
+                    help="answer_validator_regressions: файл сырых генераций (текст + пассажи)")
     pq.add_argument("--live", action="store_true",
                     help="answer_rubric: вызвать answer по каждому сценарию")
     pq.add_argument("--expected-version", dest="expected_version", type=int, default=0,
@@ -3657,7 +3677,7 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--operation", default="insert", choices=["insert", "update", "delete"],
                     help="write_check: вид записи")
     pq.add_argument("--force", dest="force_check", action="store_true",
-                    help="freshness: проверить минуя кэш")
+                    help="freshness: проверить минуя кэш; excludes: разрешить потерю файлов кода")
     # P3 (§3.2/§3.4): гейт и отчёт по задаче.
     pq.add_argument("--payload", default=None,
                     help="gate: JSON вызова (файл, '-' для stdin или строка)")

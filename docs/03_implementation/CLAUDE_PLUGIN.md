@@ -138,6 +138,60 @@ plugin/
 Стало: дочерний процесс с наследованным stdio (`subprocess.call`), одинаково на
 всех платформах.
 
+## 4а. CLI-плагин `ragraf-cli`: тот же индекс без MCP-сервера
+
+У плагина `plugin-cli/` (имя `ragraf-cli`, маркетплейс тот же — `.claude-plugin/marketplace.json`)
+другой канал: **MCP-сервера нет вовсе**, модель вызывает CLI RAGRAF через
+обёртку `scripts/ragraf.py`. Причина — измеренная цена списка инструментов:
+MCP-сервер отдаёт 118 схем инструментов в каждую сессию (44 148 токенов на
+замере `CLI-FIRST.md`), а CLI платит только за фактически выполненные операции.
+
+Что внутри:
+
+```
+plugin-cli/
+├── .claude-plugin/plugin.json      # манифест ragraf-cli, без mcpServers
+├── .claude-plugin/icon.png         # та же иконка каталога
+├── hooks/hooks.json                # SessionStart, UserPromptSubmit, PreToolUse, Stop
+├── skills/ragraf-cli/SKILL.md      # ритуал входа и выбор операции через CLI
+├── skills/ragraf-cli/reference/    # побайтовые копии справочников проекта
+├── commands/ragraf-status.md       # /ragraf-status — состояние корпуса таблицей
+├── commands/ragraf-task.md         # /ragraf-task <имя> — метка задачи
+├── commands/ragraf-search.md       # /ragraf-search <запрос> — поиск через CLI
+├── scripts/ragraf.py               # обёртка: находит RAGRAF, зовёт tools/ragraf.py
+└── README.md                       # что даёт, установка, границы
+```
+
+Обёртка `scripts/ragraf.py` ищет установку в том же порядке, что и лаунчер MCP
+(`RAGRAF_HOME` → известные каталоги → пакет), выбирает интерпретатор `.venv` (или
+`RAGRAF_PYTHON`), помечает вызовы агентом `claude-code` и передаёт аргументы в
+`tools/ragraf.py` (либо `-m ragraf.cli`). Хуки идут в ту же единственную
+реализацию стадий `tools/harness_gate.py` с переменной
+`RAGRAF_GATE_CHANNEL=cli`: текст подсказок сеанса тогда говорит о CLI-командах
+(`scripts/ragraf.py ensure`, `catalog`, `query ...`), а не о несуществующем в
+этом плагине MCP-инструменте `ragraf_ensure`. Гейт уже распознаёт CLI-вызовы по
+`ragraf.py` в команде (`src/ragraf/gate.py`, `CLI_RE`).
+
+Установка:
+
+```text
+/plugin marketplace add paulmann/RAGRAF
+/plugin install ragraf-cli@ragraf
+```
+
+Оба плагина одновременно не включают: они ставят одни и те же четыре хука, и они
+сработали бы дважды. Для CLI-канала: `claude plugin disable ragraf` после
+установки `ragraf-cli`.
+
+Проверено 16.12.2026: `claude plugin validate plugin-cli` — `Validation passed`;
+`claude plugin validate .claude-plugin/marketplace.json` — `Validation passed`
+(единственное предупреждение `homepage` у маркетплейса было и раньше);
+`python plugin-cli/scripts/ragraf.py where` находит рабочую копию, а
+`... -p config/ragraf.yaml query symbol --name corpus_hash` отвечает
+`[symbol] rev=rev-1975 ... corpus.py:75-86`; `... hook session-start` отдаёт
+`hookEventName=SessionStart` с текстом про CLI-канал. Проверка —
+`python tests/test_claude_cli_plugin.py`.
+
 ## 5. Установка и миграция
 
 Из репозитория (сборка + проверка):
@@ -203,7 +257,7 @@ MCP-сервер, раздел правил `CLAUDE.md` и каталог нав
 
 ```powershell
 python tools/install_claude_code.py --sync-plugin   # лицензии и версии — из проекта
-python tools/package_plugin.py                      # dist/ + проверки + бланк
+python tools/package_plugin.py --all                 # оба плагина: zip + проверки + бланки
 ```
 
 Замер 03.11.2026: пакет `dist/ragraf-community-0.5.6.zip`, 14 файлов,
@@ -215,7 +269,11 @@ sha256 пакета).
 
 **Как подать (портал, а не форма в репозитории).** Каталог Anthropic принимает
 заявки из портала `https://claude.ai/directory/manage`; порядок описан на
-`https://claude.com/docs/plugins/submit`. Существенное:
+`https://claude.com/docs/plugins/submit`. Пошаговая инструкция на английском для
+обоих плагинов (`ragraf` MCP и `ragraf-cli` CLI), включая готовые поля заявки и
+заметки ревьюеру, — [PLUGINS-PUBLISHING.en.md](PLUGINS-PUBLISHING.en.md).
+
+Существенное:
 
 1. к `claude.ai` должен быть подключён GitHub-аккаунт с правом push в
    репозиторий; проверка выполняется при создании и подаче заявки;
@@ -263,13 +321,15 @@ README (гейт выпуска их сверяет). Отправка не ав
 | манифест плагина | `plugin/.claude-plugin/plugin.json` |
 | каталог (маркетплейс) | `.claude-plugin/marketplace.json` |
 | MCP-сервер плагина | `plugin/.mcp.json`, `plugin/scripts/ragraf_launcher.py` |
-| хуки плагина | `plugin/hooks/hooks.json` |
-| навык плагина | `plugin/skills/ragraf-core/SKILL.md` + `reference/` |
-| команды | `plugin/commands/ragraf-status.md`, `ragraf-task.md` |
+| CLI-плагин `ragraf-cli` | `plugin-cli/` (обёртка `plugin-cli/scripts/ragraf.py`, навык `ragraf-cli`, хуки и три команды; `.mcp.json` нет) |
+| хуки плагина | `plugin/hooks/hooks.json`, `plugin-cli/hooks/hooks.json` |
+| навык плагина | `plugin/skills/ragraf-core/SKILL.md` + `reference/`, `plugin-cli/skills/ragraf-cli/SKILL.md` + `reference/` |
+| команды | `plugin/commands/ragraf-status.md`, `ragraf-task.md`; `plugin-cli/commands/ragraf-status.md`, `ragraf-task.md`, `ragraf-search.md` |
 | иконка | `plugin/.claude-plugin/icon.png`, генератор — `tools/make_plugin_icon.py` |
 | сборка и установка | `tools/install_claude_code.py` (`--sync-plugin`, `--plugin`, `--replace`) |
 | объявление варианта навыка | `docs/skills/ragraf-core/VARIANTS.json`, вариант `claude-plugin` |
 | распознавание плагинных имён | `src/ragraf/gate.py`, `is_index_tool` |
-| проверки | `tests/test_claude_code_integration.py` |
+| проверки | `tests/test_claude_code_integration.py`, `tests/test_claude_cli_plugin.py` |
+| публикация обоих плагинов (EN) | `docs/03_implementation/PLUGINS-PUBLISHING.en.md` |
 
 Ручная установка без плагина — `docs/03_implementation/CLAUDE_CODE_INTEGRATION.md`.

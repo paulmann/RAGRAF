@@ -237,6 +237,15 @@ to = "plugin"
 kind = "tree"
 why = "плагин: манифест, MCP-сервер, хуки, навык и команды одной установкой"
 
+# CLI-плагин Claude Code: тот же товар без MCP-сервера — вызовы через
+# scripts/ragraf.py и CLI RAGRAF. Публикуется из того же маркетплейса, отдельной
+# папкой, потому что у него другой канал и нет .mcp.json.
+[[include]]
+from = "plugin-cli"
+to = "plugin-cli"
+kind = "tree"
+why = "CLI-плагин Claude Code: манифест, хуки, навык, команды и обёртка скриптов без MCP-сервера"
+
 [[include]]
 from = ".claude-plugin"
 to = ".claude-plugin"
@@ -571,6 +580,16 @@ why = "закрытый модуль Enterprise: recheck перед запись
 pattern = "tests/test_recheck.py"
 state = "active"
 why = "проверка закрытого модуля: импортирует ragraf.recheck, которого в Community нет"
+
+[[exclude]]
+pattern = "src/ragraf/graph_coverage.py"
+state = "active"
+why = "закрытый модуль Enterprise: покрытие графа кода числом в ответе (возможность graph-coverage). Операция op_graph_coverage в facade.py на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module; поле coverage в callers/callees/impact без модуля даёт known=false с причиной"
+
+[[exclude]]
+pattern = "tests/test_graph_coverage.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.graph_coverage, которого в Community нет"
 
 # ---------------------------------------------------------------------------
 # Слой ответа (answer-generation, 11.12.2026).

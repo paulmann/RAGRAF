@@ -959,6 +959,45 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_answer_validator_regressions",
+        "description": (
+            "ВАЛИДАТОР ОТВЕТА ВКЛЮЧЁН/ВЫКЛЮЧЕН НА ОДНИХ СОХРАНЁННЫХ ГЕНЕРАЦИЯХ: "
+            "исправления (сырой провал → с валидатором прошло), регрессии "
+            "(сырой проход → валидатор отверг), ложные отказы валидатора, "
+            "точность и покрытие цитат до и после — раздельно; отказы по кодам "
+            "no_citations / invented_citation. Модель не нужна: нужны rubric и "
+            "generations (текст + пассажи). Возможность издания enterprise "
+            "(answer-generation)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rubric": {"type": "string",
+                           "description": "путь к рубрике (по умолчанию bench/answer_rubric.yaml)"},
+                "generations": {"type": "string",
+                                "description": "файл сырых генераций (YAML/JSON): текст и пассажи"},
+            },
+            "required": ["generations"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_graph_coverage",
+        "description": (
+            "ПОКРЫТИЕ ГРАФА КОДА: сколько извлечённых сущностей, сколько внешних "
+            "заглушек, из рёбер вызова — сколько разрешено, сколько ведёт во "
+            "внешнее или в отсутствующий узел, доля разрешённых, число и примеры "
+            "неразрешённых имён. То же поле coverage стоит в ответах callers, "
+            "callees, impact; когда посчитать нельзя — known=false и причина. "
+            "Возможность издания enterprise (graph-coverage)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_communities",
         "description": (
             "ИЕРАРХИЯ СООБЩЕСТВ: на какие подсистемы распадается корпус и что в них. "
@@ -2944,6 +2983,16 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
+    "ragraf_answer_validator_regressions": {
+        "title": "Валидатор ответа включён/выключен: исправления и регрессии на одних генерациях",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_graph_coverage": {
+        "title": "Покрытие графа кода: извлечено, внешние заглушки, доля разрешённых",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
     "ragraf_communities": {
         "title": "Иерархия сообществ: подсистемы корпуса и отчёты (связи помечены)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -4915,6 +4964,11 @@ class McpServer:
                 live=bool(a.get("live")),
                 limit=int(a.get("limit") or 5),
             ),
+            "ragraf_answer_validator_regressions": lambda a: f().op_answer_validator_regressions(
+                rubric=str(a.get("rubric") or ""),
+                generations=str(a.get("generations") or ""),
+            ),
+            "ragraf_graph_coverage": lambda a: f().op_graph_coverage(),
             "ragraf_communities": lambda a: f().op_communities(
                 mode=str(a.get("mode") or "paths"),
                 level=int(a.get("level") or 0),
@@ -5988,7 +6042,7 @@ CORPUS_AWARE_TOOLS = frozenset({
     "ragraf_db_cross", "ragraf_contract_drift", "ragraf_communities",
     "ragraf_duplicates", "ragraf_entrypoints", "ragraf_dead_code",
     "ragraf_diff", "ragraf_excludes", "ragraf_route_question",
-    "ragraf_recheck", "ragraf_answer", "ragraf_answer_rubric", "ragraf_neighbors", "ragraf_preflight",
+    "ragraf_recheck", "ragraf_answer", "ragraf_answer_rubric", "ragraf_answer_validator_regressions", "ragraf_graph_coverage", "ragraf_neighbors", "ragraf_preflight",
 })
 
 

@@ -132,6 +132,34 @@ for name in ("a.qqq", "Makefile", "a.php5"):
 
 print()
 print("=" * 78)
+print("4. ДВА API tree-sitter: get_parser (1.21) И get_language (2.x)")
+print("=" * 78)
+# Замер 17.12.2026: у корпуса iya-platform интерпретатор из профиля Roaming
+# имел tree_sitter_language_pack 2.1.1 без get_parser — и 1240 PHP-файлов
+# (59.3 %) остались неразобранными, хотя generic.py этот обход уже имел.
+# Проверяем, что общий build_parser() работает без get_parser.
+import types  # noqa: E402
+import tree_sitter_language_pack as _real_tsp  # noqa: E402
+from ragraf.extract import php_ast as _php_ast  # noqa: E402
+
+_stub = types.ModuleType("tree_sitter_language_pack")
+_stub.get_language = _real_tsp.get_language  # type: ignore[attr-defined]
+_saved_tsp = sys.modules.get("tree_sitter_language_pack")
+sys.modules["tree_sitter_language_pack"] = _stub
+try:
+    _tree = _php_ast.build_parser("php").parse(b"<?php function f() { return 1; }")
+    _fallback_ok = _tree.root_node.type == "program"
+finally:
+    if _saved_tsp is not None:
+        sys.modules["tree_sitter_language_pack"] = _saved_tsp
+    else:
+        sys.modules.pop("tree_sitter_language_pack", None)
+check(_fallback_ok, "build_parser('php') работает без get_parser (tsp 2.x)")
+check(_php_ast.PhpExtractor().grammar_available(),
+      "PHP-экстрактор видит грамматику при штатном API")
+
+print()
+print("=" * 78)
 print(f"ИТОГ: пройдено {PASS}, провалено {FAIL}")
 print("=" * 78)
 raise SystemExit(0 if FAIL == 0 else 1)

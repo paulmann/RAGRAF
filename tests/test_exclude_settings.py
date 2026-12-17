@@ -259,6 +259,18 @@ check("nope" in ((out.get("result") or {}).get("missing") or []),
       "несуществующее имя — факт ответа, а не ошибка",
       repr((out.get("result") or {}).get("missing")))
 
+# CLI-проводка --force: в query-парсере флаг имеет dest force_check (общий с
+# freshness). Замер 17.12.2026: op_excludes читал args.force, поэтому `--force`
+# из инструкции молча терялся и команда add .tmp всегда отказывала.
+from ragraf import cli as _cli  # noqa: E402
+_ns = _cli.build_parser().parse_args(
+    ["query", "excludes", "--action", "add", "--target", ".tmp", "--force"])
+check(bool(getattr(_ns, "force_check", False)),
+      "query --force доходит до excludes (dest force_check)")
+_cli_src = pathlib.Path(_cli.__file__).read_text(encoding="utf-8")
+check('or getattr(args, "force_check", False)' in _cli_src,
+      "op_excludes читает force_check из query-парсера")
+
 shutil.rmtree(root, ignore_errors=True)
 print()
 print("=" * 78)

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "ragraf-cli",
+  "displayName": "RAGRAF CLI",
+  "version": "0.26.0",
+  "description": "Use the local RAGRAF code index from Claude Code through its CLI — no MCP server and no tool-list token cost. Catalog, ensure, search, symbol, callers, impact and schema with path:line evidence; code never leaves the machine. Community edition.",
+  "author": {
+    "name": "Mikhail Deynekin",
+    "email": "Mikhail@Deynekin.com",
+    "url": "https://Deynekin.com"
+  },
+  "homepage": "https://ragraf.ru",
+  "repository": "https://github.com/paulmann/RAGRAF",
+  "license": "BUSL-1.1",
+  "keywords": [
+    "code-search",
+    "code-index",
+    "code-navigation",
+    "graph",
+    "impact-analysis",
+    "offline",
+    "cli"
+  ],
+  "hooks": "./hooks/hooks.json"
+}
