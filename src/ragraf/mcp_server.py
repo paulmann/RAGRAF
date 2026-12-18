@@ -998,6 +998,31 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_ranking",
+        "description": (
+            "PAGERANK И ПЕРСОНАЛЬНЫЙ PAGERANK ПО ГРАФУ КОДА: с чего начать чтение "
+            "и что важнее для impact. seeds — имена/fqn через запятую → PPR от них; "
+            "без семян — глобальный PageRank. reverse — по входящим связям (кто "
+            "вызывает), иначе по исходящим (кого вызывает). Топ детерминирован, "
+            "оценки нормированы; движок (torch/python) в status. Возможность "
+            "издания enterprise (graph-ranking)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "seeds": {"type": "string",
+                          "description": "семена PPR — имена/fqn через запятую"},
+                "limit": {"type": "integer", "default": 20,
+                          "description": "сколько узлов в топе"},
+                "reverse": {"type": "boolean", "default": False,
+                            "description": "по входящим связям (кто вызывает)"},
+                "damping": {"type": "number", "default": 0.85},
+                "iterations": {"type": "integer", "default": 30},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_communities",
         "description": (
             "ИЕРАРХИЯ СООБЩЕСТВ: на какие подсистемы распадается корпус и что в них. "
@@ -2471,6 +2496,8 @@ TOOLS: list[dict[str, Any]] = [
                                "description": "URL, путь или идентификатор источника (обязателен для stated/document)"},
                 "stated_at": {"type": "number", "description": "когда утверждено (unix-время)"},
                 "author": {"type": "string", "description": "кто утверждает"},
+                "importance": {"type": "integer", "minimum": 1, "maximum": 10,
+                               "description": "важность 1..10 для порядка recall (по умолчанию 5)"},
             },
             "required": ["subject", "predicate", "value"],
             "additionalProperties": False,
@@ -2491,6 +2518,14 @@ TOOLS: list[dict[str, Any]] = [
                 "tags": {"type": "string", "description": "метки через запятую (все обязательны)"},
                 "include_expired": {"type": "boolean", "description": "показать истёкшие"},
                 "limit": {"type": "integer", "description": "сколько вернуть (до 500)"},
+                "order_by": {"type": "string",
+                             "enum": ["updated", "confidence", "relevance", "importance"],
+                             "default": "updated",
+                             "description": "порядок: свежие (по умолчанию), достоверность, релевантность FTS5 или важность"},
+                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1,
+                                   "description": "порог уверенности 0..1"},
+                "as_of": {"type": ["string", "number"],
+                          "description": "что действовало на момент: число эпохи или ГГГГ-ММ-ДД"},
             },
             "additionalProperties": False,
         },
@@ -2510,6 +2545,8 @@ TOOLS: list[dict[str, Any]] = [
                 "reason": {"type": "string", "description": "почему значение изменилось"},
                 "confidence": {"type": "number", "description": "новая достоверность (не указана — не меняется)"},
                 "ttl_days": {"type": "integer", "description": "новый срок жизни (не указан — не меняется)"},
+                "importance": {"type": "integer", "minimum": 1, "maximum": 10,
+                               "description": "новая важность 1..10 (не указана — не меняется)"},
                 "expected_version": {
                     "type": "integer",
                     "description": (
@@ -2990,6 +3027,11 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     },
     "ragraf_graph_coverage": {
         "title": "Покрытие графа кода: извлечено, внешние заглушки, доля разрешённых",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_ranking": {
+        "title": "PageRank/PPR по графу кода: с чего начать чтение",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
@@ -4969,6 +5011,13 @@ class McpServer:
                 generations=str(a.get("generations") or ""),
             ),
             "ragraf_graph_coverage": lambda a: f().op_graph_coverage(),
+            "ragraf_ranking": lambda a: f().op_ranking(
+                seeds=str(a.get("seeds") or ""),
+                limit=int(a.get("limit") or 20),
+                reverse=bool(a.get("reverse")),
+                damping=float(a.get("damping") or 0.85),
+                iterations=int(a.get("iterations") or 30),
+            ),
             "ragraf_communities": lambda a: f().op_communities(
                 mode=str(a.get("mode") or "paths"),
                 level=int(a.get("level") or 0),
@@ -5270,6 +5319,7 @@ class McpServer:
                 source_ref=str(a.get("source_ref") or ""),
                 stated_at=float(a.get("stated_at") or 0.0),
                 author=str(a.get("author") or ""),
+                importance=int(a.get("importance") or 5),
             ),
             "ragraf_fact_recall": lambda a: f().op_fact_recall(
                 query=str(a.get("query") or ""),
@@ -5277,6 +5327,9 @@ class McpServer:
                 tags=str(a.get("tags") or ""),
                 include_expired=bool(a.get("include_expired", False)),
                 limit=int(a.get("limit") or 50),
+                order_by=str(a.get("order_by") or "updated"),
+                min_confidence=float(a.get("min_confidence") or 0.0),
+                as_of=("" if a.get("as_of") is None else str(a.get("as_of"))),
             ),
             "ragraf_fact_replace": lambda a: f().op_fact_replace(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5288,6 +5341,8 @@ class McpServer:
                           else int(a.get("ttl_days"))),
                 expected_version=(None if a.get("expected_version") is None
                                   else int(a.get("expected_version"))),
+                importance=(None if a.get("importance") is None
+                            else int(a.get("importance"))),
             ),
             "ragraf_fact_forget": lambda a: f().op_fact_forget(
                 fact_id=str(a.get("fact_id") or ""),
@@ -6042,7 +6097,7 @@ CORPUS_AWARE_TOOLS = frozenset({
     "ragraf_db_cross", "ragraf_contract_drift", "ragraf_communities",
     "ragraf_duplicates", "ragraf_entrypoints", "ragraf_dead_code",
     "ragraf_diff", "ragraf_excludes", "ragraf_route_question",
-    "ragraf_recheck", "ragraf_answer", "ragraf_answer_rubric", "ragraf_answer_validator_regressions", "ragraf_graph_coverage", "ragraf_neighbors", "ragraf_preflight",
+    "ragraf_recheck", "ragraf_answer", "ragraf_answer_rubric", "ragraf_answer_validator_regressions", "ragraf_graph_coverage", "ragraf_ranking", "ragraf_neighbors", "ragraf_preflight",
 })
 
 

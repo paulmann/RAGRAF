@@ -93,12 +93,18 @@ CORE = [
     # Покрытие графа кода (graph-coverage-report): доля разрешённых вызовов,
     # внешние заглушки, кэш по ревизии. Набор герметичен (sqlite в памяти).
     "test_graph_coverage.py",
+    # PageRank/PPR по графу кода (graph-ranking-ppr): PPR от семян, reverse,
+    # висячие узлы, согласие torch/python. Набор герметичен.
+    "test_graph_rank.py",
     # Запись с предусловием версии (toctou): compare-and-swap на replace и
     # forget, отказ гонки за ключ от индекса. Набор герметичен.
     "test_fact_cas.py",
     # Временная модель факта (fact-temporal-model): интервалы действия,
     # fact_asof, fact_timeline, миграция старой базы. Герметичный (sqlite в памяти).
     "test_fact_temporal.py",
+    # Поиск по фактам (fact-recall-ranking): FTS5, порядок, балл, as_of.
+    # Набор герметичен (sqlite в памяти).
+    "test_fact_recall_ranking.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",

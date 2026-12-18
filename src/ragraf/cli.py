@@ -113,6 +113,9 @@ OPS = [
     # Покрытие графа кода (идея graph-coverage-report): предел доказательства
     # числом в ответе callers/callees/impact и отдельной операцией.
     "graph_coverage",
+    # PageRank и персональный PageRank по графу кода (идея graph-ranking-ppr):
+    # с чего начать чтение от названных символов. Возможность enterprise.
+    "ranking",
     # Маршрут вопроса (идея query-modes-router): режим, ключи и план операций.
     # Возможность `query-router` — enterprise.
     "route_question",
@@ -1531,6 +1534,14 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         )
     if op == "graph_coverage":
         return fc.op_graph_coverage()
+    if op == "ranking":
+        return fc.op_ranking(
+            seeds=getattr(args, "seeds", "") or "",
+            limit=int(getattr(args, "top", 20) or 20),
+            reverse=bool(getattr(args, "reverse", False)),
+            damping=float(getattr(args, "damping", 0.85) or 0.85),
+            iterations=int(getattr(args, "iterations", 30) or 30),
+        )
     if op == "communities":
         wanted = str(getattr(args, "mode", "") or "")
         return fc.op_communities(
@@ -1643,6 +1654,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             source_ref=getattr(args, "fact_source_ref", "") or "",
             stated_at=float(getattr(args, "fact_stated_at", None) or 0.0),
             author=getattr(args, "fact_author", "") or "",
+            importance=int(getattr(args, "importance", 5) or 5),
         )
     if op == "fact_recall":
         return fc.op_fact_recall(
@@ -1651,6 +1663,9 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             tags=getattr(args, "tags", "") or "",
             include_expired=bool(getattr(args, "include_expired", False)),
             limit=args.limit,
+            order_by=getattr(args, "order_by", "updated") or "updated",
+            min_confidence=float(getattr(args, "min_confidence", None) or 0.0),
+            as_of=str(getattr(args, "asof", "") or ""),
         )
     if op == "fact_replace":
         confidence = getattr(args, "confidence", None)
@@ -1662,6 +1677,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             confidence=None if confidence is None else float(confidence),
             ttl_days=getattr(args, "ttl_days", None),
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
+            importance=getattr(args, "importance", None),
         )
     if op == "fact_forget":
         return fc.op_fact_forget(
@@ -3431,6 +3447,20 @@ def build_parser() -> argparse.ArgumentParser:
                     help="answer_rubric: вызвать answer по каждому сценарию")
     pq.add_argument("--expected-version", dest="expected_version", type=int, default=0,
                     help="факты: версия, на которой основано решение; изменилась — отказ")
+    pq.add_argument("--importance", type=int, default=None,
+                    help="факты: важность 1..10 (fact_store по умолчанию 5; fact_replace без него не меняет)")
+    pq.add_argument("--order-by", dest="order_by", default="updated",
+                    help="fact_recall: updated|confidence|relevance|importance")
+    pq.add_argument("--seeds", default="",
+                    help="ranking: семена PPR — имена/fqn через запятую (пусто — глобальный PageRank)")
+    pq.add_argument("--top", type=int, default=20,
+                    help="ranking: сколько узлов в топе (по умолчанию 20)")
+    pq.add_argument("--reverse", action="store_true",
+                    help="ranking: по входящим связям (кто вызывает семя), а не по исходящим")
+    pq.add_argument("--damping", type=float, default=0.85,
+                    help="ranking: коэффициент затухания 0<d<1 (по умолчанию 0.85)")
+    pq.add_argument("--iterations", type=int, default=30,
+                    help="ranking: число итераций (по умолчанию 30)")
     # Каталог навыков. Отдельные `--chars` и `--offset`, а не общий `--limit`:
     # у `--limit` умолчание 50 (его ждут операции чтения), и страница навыка по
     # умолчанию в 50 символов — тихая обрезка вместо явного выбора.

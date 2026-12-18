@@ -54,6 +54,16 @@ FILES = {
         "def unrelated_helper(x):\n"
         "    return x\n"
     ),
+    # Имя записано транслитом: без автословаря русский запрос его не находит.
+    "src/proverka.py": (
+        "class ProverkaZapisi:\n"
+        "    def check(self, value):\n"
+        "        return value\n"
+        "\n"
+        "\n"
+        "def proverka_zapisi(value):\n"
+        "    return value\n"
+    ),
 }
 
 SYNONYMS = """# Словарь понятий корпуса: русская формулировка → идентификатор.
@@ -87,6 +97,36 @@ def main() -> int:
         check(bool(hits), "сработавшее понятие названо", str(hits))
         empty, empty_hits = concepts.expand("совсем другой вопрос")
         check(empty == "" and not empty_hits, "без совпадения добавки нет")
+        check(synonyms_mod.split_identifier("DischargePolicy") == ["discharge", "policy"],
+              "camelCase: DischargePolicy → discharge, policy")
+        check(synonyms_mod.split_identifier("proverka_zapisi") == ["proverka", "zapisi"],
+              "snake_case: proverka_zapisi → proverka, zapisi")
+        check(synonyms_mod.split_identifier("GET_PORT") == ["get", "port"],
+              "snake_case: GET_PORT → get, port")
+        check(synonyms_mod.translit_ru("проверка записи") == "proverka zapisi",
+              "транслит: проверка записи → proverka zapisi", synonyms_mod.translit_ru("проверка записи"))
+        check(synonyms_mod.translit_ru("жизнь") == "zhizn", "транслит: жизнь → zhizn",
+              synonyms_mod.translit_ru("жизнь"))
+        check(synonyms_mod.translit_latin_to_ru("proverka") == "проверка",
+              "обратный транслит: proverka → проверка", synonyms_mod.translit_latin_to_ru("proverka"))
+        check(synonyms_mod.translit_latin_to_ru("zapisi") == "записи",
+              "обратный транслит: zapisi → записи")
+        auto_added, auto_hits = synonyms_mod.auto_expand(
+            "проверка записи", {"proverka", "zapisi", "proverkazapisi"})
+        check("proverka" in auto_added and "zapisi" in auto_added
+              and "proverkazapisi" in auto_added,
+              "авто: транслит + склейка имени из vocab", str(auto_added))
+        check(all(h.get("source") == "auto" and h.get("rule") == "translit" for h in auto_hits),
+              "авто: провенанс source=auto, rule=translit", str(auto_hits))
+        check(synonyms_mod.auto_expand("проверка записи", {"proverka"}, limit=1)[0] == ["proverka"],
+              "авто: слово вне vocab не добавляется и limit соблюдён")
+        check(synonyms_mod.auto_expand("ProverkaZapisi", {"proverka", "zapisi"})[0]
+              == ["proverka", "zapisi"],
+              "авто: camelCase токен запроса разобран на части")
+        check(synonyms_mod.auto_expand("совсем другое", {"proverka"}) == ([], []),
+              "авто: без совпадений добавок нет")
+        check(synonyms_mod.auto_expand("проверка", set()) == ([], []),
+              "авто: пустой vocab — пусто")
 
         facade = Facade(config_mod.load(cfg), tool="probe", telemetry=False, watch=False)
         try:
@@ -121,6 +161,23 @@ def main() -> int:
                       str(plain.get("synonyms_applied")))
             finally:
                 (root / "synonyms.yaml.off").rename(renamed)
+
+            print("\n=== 5. Автословарь без synonyms.yaml находит транслит-имя ===")
+            (root / "synonyms.yaml").rename(root / "synonyms.yaml.off2")
+            try:
+                auto = facade.op_search("проверка записи", limit=5)
+                auto_paths = [item.get("path") for item in auto.get("result") or []]
+                check("src/proverka.py" in auto_paths,
+                      "запрос «проверка записи» нашёл src/proverka.py", str(auto_paths))
+                terms = auto.get("terms_applied") or []
+                check(any(t.get("source") == "auto" for t in terms),
+                      "ответ называет вклад source=auto в terms_applied", str(terms))
+                other = facade.op_search("совсем другой вопрос", limit=5)
+                other_terms = other.get("terms_applied") or []
+                check(not any(t.get("source") == "auto" for t in other_terms),
+                      "без совпадений auto-терминов нет", str(other_terms))
+            finally:
+                (root / "synonyms.yaml.off2").rename(root / "synonyms.yaml")
         finally:
             facade.close()
     finally:

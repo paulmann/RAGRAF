@@ -93,6 +93,11 @@ FEATURES: dict[str, dict[str, str]] = {
         "module": "src/ragraf/graph_coverage.py",
         "test": "tests/test_graph_coverage.py",
     },
+    "graph-ranking": {
+        "edition": "enterprise",
+        "module": "src/ragraf/graph_rank.py",
+        "test": "tests/test_graph_rank.py",
+    },
     # Обмен навыками (0.16.0). Модуль бандла закрыт: без него импорт не работает,
     # а объявление возможности без кода выглядело бы работающим.
     "skill-exchange": {

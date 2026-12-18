@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 113,
-    "tools": 120,
+    "ops": 114,
+    "tools": 121,
     "cli": 28,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 32,
+    "caps": 33,
     "caps_pro": 19,
-    "caps_enterprise": 32
+    "caps_enterprise": 33
   },
   "ops": [
     {
@@ -1331,6 +1331,21 @@
           "name": "now",
           "type": "float | None",
           "default": "None"
+        },
+        {
+          "name": "order_by",
+          "type": "str",
+          "default": "'updated'"
+        },
+        {
+          "name": "min_confidence",
+          "type": "float",
+          "default": "0.0"
+        },
+        {
+          "name": "as_of",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1366,6 +1381,11 @@
         },
         {
           "name": "expected_version",
+          "type": "int | None",
+          "default": "None"
+        },
+        {
+          "name": "importance",
           "type": "int | None",
           "default": "None"
         }
@@ -1440,6 +1460,11 @@
           "name": "author",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "importance",
+          "type": "int",
+          "default": "5"
         }
       ],
       "returns": [],
@@ -2158,6 +2183,38 @@
           "name": "label",
           "type": "str",
           "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "ranking",
+      "params": [
+        {
+          "name": "seeds",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "20"
+        },
+        {
+          "name": "reverse",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "damping",
+          "type": "float",
+          "default": "0.85"
+        },
+        {
+          "name": "iterations",
+          "type": "int",
+          "default": "30"
         }
       ],
       "returns": [],
@@ -3104,6 +3161,7 @@
     "ragraf_quality_prune",
     "ragraf_quality_suite",
     "ragraf_quality_trace",
+    "ragraf_ranking",
     "ragraf_recheck",
     "ragraf_references",
     "ragraf_repo_map",
@@ -3489,6 +3547,14 @@
       ]
     },
     {
+      "name": "graph-ranking",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "ranking"
+      ]
+    },
+    {
       "name": "query-router",
       "edition": "enterprise",
       "status": "shipped",
@@ -3539,13 +3605,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "3af20e43e2845a81b371e13fc9912214a15f1f3033ed3e27674d4222f05d490e",
+  "digest": "3f98798c67f375245597047a78abb8e7e59002815d82bf9835a8933e9ee4c5d7",
   "revision": {
-    "rev_id": "rev-1983",
-    "files": 1171,
-    "nodes": 9023,
-    "edges": 134813,
-    "sealed_at": "2026-12-17T01:03:48+03:00",
+    "rev_id": "rev-1994",
+    "files": 1176,
+    "nodes": 9076,
+    "edges": 135418,
+    "sealed_at": "2026-12-17T20:36:07+03:00",
     "source": "graph",
     "notes": []
   }

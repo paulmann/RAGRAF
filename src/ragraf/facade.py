@@ -5352,6 +5352,7 @@ class Facade:
         terms_added: list[str] = []
         terms_hits: list[dict] = []
         glossary_words: list[str] = []
+        auto_added: list[str] = []
         if _has_cyrillic(query):
             try:
                 from . import glossary as glossary_mod
@@ -5371,7 +5372,27 @@ class Facade:
                                             weight=int(r["weight"]))
                              for r in rows]
                     learned_added, learned_hits = termlearn.expand(pairs, query, vocab)
-                terms_added = list(dict.fromkeys([*added, *learned_added]))
+                # Автословарь из имён корпуса (term-map-query-expansion):
+                # транслит и разбор camelCase/snake_case. Только ДОБАВЛЯЕТ слова
+                # в словарь имён ревизии; кэш карты — рядом с vocab по rev.
+                auto_added = []
+                auto_hits: list[dict] = []
+                try:
+                    from . import synonyms as syn_mod
+
+                    cache = getattr(self, "_vocab_cache", None)
+                    auto_map = (cache.get("auto_map")
+                                if isinstance(cache, dict) and cache.get("rev") == rev else None)
+                    if auto_map is None:
+                        auto_map = syn_mod.build_auto_map(vocab)
+                        if isinstance(cache, dict):
+                            cache["auto_map"] = auto_map
+                    auto_added, auto_hits = syn_mod.auto_expand(
+                        query, vocab, auto_map=auto_map)
+                except Exception as exc:  # noqa: BLE001 — авто-словарь необязателен
+                    env.limits.append(
+                        f"авто-термины недоступны: {type(exc).__name__}")
+                terms_added = list(dict.fromkeys([*added, *learned_added, *auto_added]))
                 # Слова ГЛОССАРИЯ отдельно: именно они идут в текст векторного
                 # запроса, а выученные пары — нет. Замер 09.12.2026:
                 #   вектор от исходного запроса         — 7/10, ранг 3,0
@@ -5381,7 +5402,7 @@ class Facade:
                 glossary_words = list(added)
                 terms_hits = [*
                               [{**h, "source": "glossary"} for h in hits],
-                              *learned_hits]
+                              *learned_hits, *auto_hits]
                 if terms_added:
                     env.extra["terms_applied"] = terms_hits
                     env.extra["terms_terms"] = terms_added
@@ -5442,7 +5463,7 @@ class Facade:
                     id_hints.append(str(ident))
         try:
             name_hits, name_report = self._name_channel(
-                rev, [*glossary_words, *_latin_words(query)], id_hints)
+                rev, [*glossary_words, *auto_added, *_latin_words(query)], id_hints)
         except Exception as exc:  # noqa: BLE001 — канал имён не роняет поиск
             env.limits.append(f"канал имён не применён: {type(exc).__name__}")
         # ПОРОГ ДОКАЗАТЕЛЬСТВА (09.12.2026): доля слов вопроса в пассаже и
@@ -6504,7 +6525,8 @@ class Facade:
                       namespace: str = "default", confidence: float = 1.0,
                       ttl_days: int = 0, tags: str = "", path: str = "",
                       task: str = "", source_kind: str = "", source_ref: str = "",
-                      stated_at: float = 0.0, author: str = "") -> dict:
+                      stated_at: float = 0.0, author: str = "",
+                      importance: int = 5) -> dict:
         """Записать факт: короткое знание с ключом, версией и сроком жизни.
 
         Зачем. Знание «в этой базе часть колонок генерируемые, писать нельзя»
@@ -6528,7 +6550,7 @@ class Facade:
                 tags=tags, path=path, rev_id=self.current_rev() or "",
                 agent=self.agent or "", task=task,
                 source_kind=source_kind, source_ref=source_ref,
-                stated_at=stated_at, author=author,
+                stated_at=stated_at, author=author, importance=importance,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_store", exc.code, exc.message, exc.detail)
@@ -6547,12 +6569,20 @@ class Facade:
 
     def op_fact_recall(self, query: str = "", namespace: str = "", tags: str = "",
                        include_expired: bool = False, limit: int = 50,
-                       now: float | None = None) -> dict:
+                       now: float | None = None, order_by: str = "updated",
+                       min_confidence: float = 0.0,
+                       as_of: str = "") -> dict:
         """Прочитать активные факты: свежие первыми, истёкшие скрыты.
 
         Истёкшие не удалены: они скрыты из обычного чтения и видны при
         `include_expired`. Ответ говорит, СКОЛЬКО скрыто (`expired_hidden`), —
         иначе «факт пропал» выглядело бы как «факт стёрт».
+
+        Без новых параметров формат и порядок прежние. `order_by` —
+        `updated` | `confidence` | `relevance` | `importance`; `min_confidence`
+        — порог 0..1; `as_of` — что действовало на момент (временная модель).
+        `relevance` ищет через FTS5 (слова и префиксы, без морфологии) и считает
+        балл с весами `RECALL_WEIGHTS` (он в ответе полем `weights`).
         """
         env = self.make_env("fact_recall")
         facts_mod, refusal = self._facts_store("fact_recall")
@@ -6562,6 +6592,8 @@ class Facade:
             data = facts_mod.FactStore(self.control).recall(
                 query=query, namespace=namespace, tags=tags,
                 include_expired=include_expired, limit=limit, now=now,
+                order_by=order_by, min_confidence=min_confidence,
+                as_of=(as_of or None),
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_recall", exc.code, exc.message, exc.detail)
@@ -6575,6 +6607,9 @@ class Facade:
         env.extra["total"] = data["total"]
         env.extra["expired_hidden"] = data["expired_hidden"]
         env.extra["now"] = data["now"]
+        for key in ("order_by", "min_confidence", "as_of", "weights"):
+            if key in data:
+                env.extra[key] = data[key]
         if not data["facts"]:
             env.extra["suggest"] = ["fact_store"]
         return env.to_dict()
@@ -6582,7 +6617,8 @@ class Facade:
     def op_fact_replace(self, fact_id: str = "", value: str = "", reason: str = "",
                         confidence: float | None = None,
                         ttl_days: int | None = None,
-                        expected_version: int | None = None) -> dict:
+                        expected_version: int | None = None,
+                        importance: int | None = None) -> dict:
         """Заменить значение факта, сохранив прежнюю версию в истории.
 
         `ttl_days` не передан — срок жизни НЕ пересчитывается: правка текста не
@@ -6600,7 +6636,7 @@ class Facade:
             data = facts_mod.FactStore(self.control).replace(
                 fact_id=fact_id, value=value, reason=reason,
                 confidence=confidence, ttl_days=ttl_days,
-                expected_version=expected_version,
+                expected_version=expected_version, importance=importance,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_replace", exc.code, exc.message, exc.detail)
@@ -12679,4 +12715,111 @@ class Facade:
         env.extra["coverage"] = data
         if not env.found:
             env.error = str(data.get("reason") or "покрытие не посчитано")
+        return env.to_dict()
+
+    def op_ranking(self, seeds: str = "", limit: int = 20,
+                   reverse: bool = False, damping: float = 0.85,
+                   iterations: int = 30) -> dict:
+        """PageRank и персональный PageRank по графу кода: с чего начать чтение.
+
+        Зачем. PageRank по графу вызовов считался только внутри repo_map ради
+        карты; наружу ни он, ни персональный вариант не выходили. Вопрос «с чего
+        начать чтение этого узла» и приоритет для impact решается PPR: масса
+        важности стартует с названных символов (`seeds` — имена/fqn через
+        запятую) и расходится по связям. Без семян — глобальный PageRank.
+
+        Направление: `reverse=false` — по исходящим связям (кого вызывает
+        семя), `reverse=true` — по входящим (кто вызывает семя). Оценки
+        нормированы на единицу и сравнимы внутри одной ревизии; порядок топа
+        детерминирован (оценка убыв., при равенстве — node_id). Движок —
+        torch, при его отсутствии чистый Python; какой сработал — в `status`.
+
+        Границы: граф кода (вызовы, иерархия, импорты); документный граф и
+        связи схемы БД — другие слои. Ранжирование поиска не затрагивается.
+        Возможность издания enterprise (`graph-ranking`).
+        """
+        env = self.make_env("ranking")
+        module, refusal = self._feature_module(
+            "ranking", "graph_rank", "graph-ranking")
+        if refusal is not None:
+            return refusal
+        rev = self.current_rev()
+        if not rev:
+            return self._no_index(env)
+        try:
+            damping_value = float(damping)
+            iterations_value = int(iterations)
+            limit_value = int(limit)
+        except (TypeError, ValueError):
+            env.found = False
+            env.error = "damping, iterations и limit — числа"
+            return env.to_dict()
+        if not 0.0 < damping_value < 1.0:
+            env.found = False
+            env.error = f"damping={damping_value}: нужно 0 < damping < 1"
+            return env.to_dict()
+        if not 1 <= iterations_value <= module.MAX_ITERATIONS:
+            env.found = False
+            env.error = (f"iterations={iterations_value}: нужно 1.."
+                         f"{module.MAX_ITERATIONS}")
+            return env.to_dict()
+        if not 1 <= limit_value <= module.MAX_LIMIT:
+            env.found = False
+            env.error = f"limit={limit_value}: нужно 1..{module.MAX_LIMIT}"
+            return env.to_dict()
+        tokens = [part for part in str(seeds or "").replace(",", " ").split()
+                  if part]
+        resolved: list[dict] = []
+        unresolved: list[str] = []
+        for token in tokens:
+            rows = self._symbol_rows(rev, token, None, 3)
+            if not rows:
+                unresolved.append(token)
+                continue
+            resolved.append({"input": token, "node_id": str(rows[0]["node_id"]),
+                             "fqn": str(rows[0]["fqn"])})
+        if tokens and not resolved:
+            env.found = False
+            env.error = "семена не найдены в графе: " + ", ".join(unresolved[:10])
+            env.extra["unresolved_seeds"] = unresolved
+            env.extra["suggest"] = ["symbol", "search", "repo_map"]
+            return env.to_dict()
+        data = module.rank(
+            self.graph, rev, [item["node_id"] for item in resolved],
+            limit=limit_value, damping=damping_value,
+            iterations=iterations_value, reverse=bool(reverse))
+        ranked = data.get("ranked") or []
+        items: list[dict] = []
+        if ranked:
+            marks = ",".join("?" for _ in ranked)
+            rows = self.graph.execute(
+                "SELECT node_id, fqn, kind, path, start_line FROM node"
+                f" WHERE rev_id = ? AND node_id IN ({marks})",
+                (rev, *[item["node_id"] for item in ranked])).fetchall()
+            by_id = {str(row["node_id"]): row for row in rows}
+            for item in ranked:
+                row = by_id.get(str(item["node_id"]))
+                if row is None:
+                    continue
+                items.append({
+                    "rank": int(item["rank"]),
+                    "node_id": str(item["node_id"]),
+                    "fqn": str(row["fqn"] or ""),
+                    "kind": str(row["kind"] or ""),
+                    "path": str(row["path"] or ""),
+                    "start_line": int(row["start_line"] or 0),
+                    "score": float(item["score"]),
+                })
+        data.pop("ranked", None)
+        data["seeds"] = resolved
+        data["unresolved_seeds"] = unresolved
+        data["items"] = items
+        data["item_count"] = len(items)
+        env.result = data
+        env.found = bool(items)
+        env.extra["method"] = data.get("method") or ""
+        env.extra["backend"] = (data.get("status") or {}).get("backend") or ""
+        env.limits.append(
+            "PPR по графу кода (вызовы, иерархия, импорты); документный граф и "
+            "связи схемы БД — другие слои; оценки сравнимы внутри одной ревизии")
         return env.to_dict()

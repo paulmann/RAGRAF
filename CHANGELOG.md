@@ -3,6 +3,48 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [0.27.0] — 2026-12-18
+
+### Added
+
+- **Fact recall ranking: FTS5, explicit order and a scored relevance order.**
+  A virtual table `fact_fts` (subject, predicate, object_value; `unicode61`)
+  lives in `control.sqlite` next to the facts and is maintained in the same
+  transactions as `store`/`replace`/`forget`; the catch-up migration fills it
+  with active facts and drops stale rows. The index finds words and prefixes
+  (`"версия"*`) with AND across terms — no morphology, which is named as a
+  boundary; FTS keywords and quotes are neutralised, a query without letters
+  falls back to LIKE. New column `importance` 1..10 (default 5) on `fact` and
+  `fact_history`; `fact_store` accepts it and `fact_replace` keeps the old
+  value when omitted. `fact_recall` gains `order_by` (`updated` default —
+  the previous format and order unchanged — `confidence`, `relevance`,
+  `importance`), `min_confidence` and `as_of` (facts valid at a moment via the
+  temporal model, forgotten-later marked `deleted_later`). The relevance
+  order scores `0.5·relevance + 0.2·confidence + 0.2·recency + 0.1·importance/10`
+  (`RECALL_WEIGHTS` constants; relevance is normalised −bm25, recency decays
+  over 30 days), exposes `score` per fact and `weights` in the answer, ties
+  break by `fact_id DESC`. No new operations or tools: surface counts stay
+  114/121/33, fingerprint 3f98798c67f3. Check — `tests/test_fact_recall_ranking.py`
+  (41 properties).
+
+- **Graph ranking: PageRank and personalized PageRank over the code graph.**
+  New closed module `graph_rank.py`, operation `ranking` (tool `ragraf_ranking`,
+  capability `graph-ranking`, enterprise, 8/10). Without seeds — classic
+  PageRank (a node is important if important nodes link to it); with `seeds`
+  (names/fqn separated by commas) — personalized PageRank whose restart mass
+  starts at those symbols and spreads along links; `reverse` flips the
+  direction (who calls the seed instead of whom the seed calls). Scores are
+  normalized to 1 and comparable within one revision; the top is deterministic
+  (score descending, then `node_id`), limited to symbol nodes with a path so
+  external stubs do not answer "start reading here". Engines `torch` and pure
+  Python with the backend named in `status`; the graph is read via
+  `graph_algo.load_graph`. Measured on rev-1992: PPR from `stable_id` —
+  `util.py:stable_id` 0.498 → `compute.py:encode` 0.071 → `GpuUnavailable`
+  0.016; 9051 nodes, 123 095 edges. Surface: 114 operations, 121 tools,
+  33 capabilities. Check — `tests/test_graph_rank.py` (19 properties).
+
+- **Term map auto-expansion: transliteration and identifier splitting.** `synonyms.py` gains `split_identifier` (camelCase/snake_case via `util.split_words`), `translit_ru` / `translit_latin_to_ru` (fixed language tables) and `auto_expand`: Russian query words are matched against corpus identifier names through forward/reverse transliteration and a joined phrase, and Latin camelCase/snake_case tokens are split; everything is restricted to the revision's name vocabulary, limited to four additions, only ADDS words and reports `terms_applied` with `source=auto`, `rule=translit|split`. Auto words also feed the name channel; the vector query is unchanged. Check — `tests/test_synonyms.py` (26 properties).
+
 ## [0.26.0] — 2026-12-17
 
 ### Added
@@ -38,6 +80,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   model and no regeneration are needed. Surface: 113 operations, 120 tools.
   Check — `tests/test_generate.py` (78 properties, 25 in the validator
   section).
+
+- **Bench judge validation: word forms, strict and normalized measures, κ, rescoring.** `judge_passage` now keeps both measures side by side: the strict `answer_recall`/`evidence_recall` (unchanged, old runs stay comparable) and the normalized `answer_recall_norm`/`evidence_recall_norm` over light Russian stems (`stem_ru`), so «32 часа» and «32 часов» no longer turn a correct answer into a miss; the judge version is `passage-v2-forms`. Added `cohen_kappa` (agreement, expected agreement, κ; degenerate pe=1 → None with a reason), `verdict_agreement` (by question id, deterministic sample, disagreements listed) and `rescore_saved` (recomputes saved passage rows with a shift report; missing `context` is named, not hidden). Check — `tests/test_bench_harness.py` (81 properties).
 
 ### Fixed
 
@@ -2937,8 +2981,6 @@ changes below belong to stage 11, not to 0.5.6-original.
   in the rights holder's archive. Links to withdrawn tags were removed from this file.
 
 ## [Unreleased]
-
-- **Bench judge validation: word forms, strict and normalized measures, κ, rescoring.** `judge_passage` now keeps both measures side by side: the strict `answer_recall`/`evidence_recall` (unchanged, old runs stay comparable) and the normalized `answer_recall_norm`/`evidence_recall_norm` over light Russian stems (`stem_ru`), so «32 часа» and «32 часов» no longer turn a correct answer into a miss; the judge version is `passage-v2-forms`. Added `cohen_kappa` (agreement, expected agreement, κ; degenerate pe=1 → None with a reason), `verdict_agreement` (by question id, deterministic sample, disagreements listed) and `rescore_saved` (recomputes saved passage rows with a shift report; missing `context` is named, not hidden). Check — `tests/test_bench_harness.py` (81 properties).
 
 ### Added — pinning the operation signature (stage X6, 2026-11-09)
 - **Capability `contract-pin`** (enterprise): the canonical hash of the operation

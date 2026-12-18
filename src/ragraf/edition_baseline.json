@@ -382,6 +382,16 @@
       ]
     },
     {
+      "name": "graph-ranking",
+      "title": "PageRank и персональный PageRank по графу кода: с чего начать чтение от названных символов",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 8,
+      "operations": [
+        "ranking"
+      ]
+    },
+    {
       "name": "query-router",
       "title": "маршрут вопроса: режим local/global/hybrid/naive, ключи двух уровней и план операций с причинами",
       "edition": "enterprise",

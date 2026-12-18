@@ -591,6 +591,16 @@ pattern = "tests/test_graph_coverage.py"
 state = "active"
 why = "проверка закрытого модуля: импортирует ragraf.graph_coverage, которого в Community нет"
 
+[[exclude]]
+pattern = "src/ragraf/graph_rank.py"
+state = "active"
+why = "закрытый модуль Enterprise: PageRank и персональный PageRank по графу кода (возможность graph-ranking). Операция op_ranking в facade.py на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module"
+
+[[exclude]]
+pattern = "tests/test_graph_rank.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.graph_rank, которого в Community нет"
+
 # ---------------------------------------------------------------------------
 # Слой ответа (answer-generation, 11.12.2026).
 #

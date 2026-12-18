@@ -89,6 +89,9 @@ pro_only = [
     # Граница издания — отсутствие файла в Community-сборке.
     "src/ragraf/graph_coverage.py",
     "tests/test_graph_coverage.py",
+    # PageRank/PPR по графу кода (идея graph-ranking-ppr): модуль и проверка.
+    "src/ragraf/graph_rank.py",
+    "tests/test_graph_rank.py",
     # Память фактов (уровень pro): версии, история замещений, срок жизни и
     # запрет противоречий. Граница издания — отсутствие файла в Community,
     # как у остальных платных модулей: код в сборке есть, а без лицензии
