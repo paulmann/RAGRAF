@@ -487,6 +487,11 @@ def _ensure_existing(catalog: Catalog, category: str, root: Path, start: float, 
     outcome.rev_id = fresh.rev_id or entry.rev_id
     outcome.files = fresh.files_now or entry.file_count
     outcome.reindex_mode = fresh.reindex_mode or ""
+    if fresh.inlets_changed:
+        # Какой вход корпуса разошёлся с активной ревизией: код или документы.
+        # Нужно для ответа «что изменилось» без чтения журнала расхождений.
+        outcome.notes.append(
+            "изменились входы корпуса: " + ", ".join(fresh.inlets_changed))
 
     if fresh.reindexed:
         outcome.status = "reindexed"

@@ -3,6 +3,50 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [0.28.0] — 2026-12-19
+
+### Added
+
+- **Fact TTL by knowledge class.** `TTL_CLASSES` maps a closed set of classes
+  to days: `identity` 0, `topic` 90, `stance` 180, `tone` 14, `link` 365,
+  `rule` 0 (0 means no expiry). `fact_store` accepts `ttl_class` and an
+  explicit `ttl_days` (including 0) overrides the class; the answer names
+  `ttl_class`, the resolved `ttl_days` and `ttl_source`
+  (`explicit`/`class`/`default`); an unknown class is refused with
+  `bad_ttl_class` and the class list, and nothing is stored. Expiry still
+  only hides (`expired_hidden`, `include_expired`), rows are never deleted,
+  and `fact_replace` without `ttl_days` does not extend the deadline. CLI
+  `--ttl-class`, MCP `ttl_class` in `ragraf_fact_store`; surface counts
+  unchanged (114/121/33), fingerprint `1bfaad2e8393`. Check —
+  `tests/test_fact_ttl_classes.py` (19 properties).
+
+- **Corpus inlets: code and docs have their own hashes.** `inlets.py` splits the
+  scanned files into two inlets by one rule — a file parsed by a tree (`code`) or
+  everything else (`docs`) — and computes each inlet's hash with the same formula
+  as `corpus_hash` (`inlet_hashes()["all"]` equals `corpus_hash` byte for byte).
+  On a sum mismatch the watcher derives the expected inlet hashes from the
+  `file` table of the active revision and names the diverged inlets in
+  `inlets_changed` (`freshness`, `ensure`). When only `docs` changed,
+  `choose_mode` picks the fast mode without CPG — regardless of the index age or
+  the change count, and even when the drift journal is empty (the previous rule
+  read the journal, saw "unknown" and chose the full CPG rebuild — 1333 s vs
+  25–36 s for a single Markdown edit, measured 13.12.2026). A changed config
+  disables the shortcut. No new operations or tools: surface counts unchanged.
+  Check — `tests/test_inlet_split.py` (40 properties, incl. the empty-journal
+  trap and an end-to-end doc-only `watch.check`). Document —
+  `docs/03_implementation/INLET-SPLIT.md`.
+
+- **Corpus inlets, slice 2: hit provenance and visible inlets.** Every `search`
+  hit now carries `inlet` (`code` or `docs`, the same rule as the inlet hashes)
+  and the envelope carries `inlet_mix` (hits per inlet); it is not a replacement
+  for `material` — a `.json` file is `material=data` and `inlet=docs`. `freshness`
+  reports `inlet_hashes` (`code`, `docs`, `all` = `corpus_hash`) on the full
+  check; `index_status` gains an `inlets` block (`code`/`docs`/`all` with file
+  counts and hashes from the active revision's `file` table); the status snapshot
+  format version is 5 so a snapshot without the block is not served. No new
+  operations or tools: surface counts unchanged (114/121/33), fingerprint
+  `1bfaad2e8393`. Check — `tests/test_inlet_split.py` (53 properties).
+
 ## [0.27.0] — 2026-12-18
 
 ### Added

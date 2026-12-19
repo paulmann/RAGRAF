@@ -37,7 +37,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -222,6 +222,16 @@ class Freshness:
     reindex_mode: str = ""           # "fast", "full"
     last_index_age_min: int = 0
     interval_reached: bool = False
+    # Какие входы корпуса разошлись с активной ревизией: "code" и/или "docs".
+    # Считается по суммам входов (`inlets.py`), а не по журналу расхождений:
+    # пустой журнал больше не делает ответ «неизвестно» на вопрос, изменился
+    # ли код. Пусто — входы не сравнивались (сумма не расходилась или таблица
+    # `file` не прочиталась).
+    inlets_changed: list[str] = field(default_factory=list)
+    # Суммы входов корпуса на момент полной сверки: code, docs, all (= corpus_hash).
+    # Считаются из того же скана (`inlets.inlet_hashes`), а не вторым обходом.
+    # Пусто — сверка шла быстрым путём (отпечаток), входы не считались.
+    inlet_hashes: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Компактное представление для конверта ответа (ФТ-16).
@@ -255,6 +265,10 @@ class Freshness:
                 "removed": self.removed_files,
                 "files_now": self.files_now,
             }
+        if self.inlets_changed:
+            out["inlets_changed"] = list(self.inlets_changed)
+        if self.inlet_hashes:
+            out["inlet_hashes"] = dict(self.inlet_hashes)
         # Накопление показывается всегда, когда включено: агенту важно видеть,
         # насколько индекс отстал, даже если порог ещё не достигнут.
         if self.changes_threshold:
@@ -563,7 +577,8 @@ def _age_minutes(created_at: str) -> int:
 
 
 def choose_mode(
-    cfg: ProjectConfig, rev_id: str, *, changed: bool
+    cfg: ProjectConfig, rev_id: str, *, changed: bool,
+    inlets_changed: list[str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Выбрать глубину реиндексации: fast | full | none.
 
@@ -582,6 +597,13 @@ def choose_mode(
         было мало: за длительное время структура могла уйти.
 
     Возвращает (режим, подробности). Режим `none` — если правок нет.
+
+    `inlets_changed` — какие входы корпуса разошлись с активной ревизией по
+    СУММАМ (`inlets.changed_inlets`). Если изменился только вход «документы»,
+    граф кода меняться не может: режим быстрый, даже если индекс старше
+    интервала или правок много. Это сильнее прежнего правила по журналу
+    расхождений: пустой журнал возвращал `None` и выбирался полный пересбор
+    с CPG. Не передан (None) — работает прежнее правило без изменений.
     """
     changes, age_min = measure_accumulation(cfg, rev_id)
     # Пороги берутся из автоподбора (пункт 1.3.5): они зависят от ФАКТИЧЕСКОЙ
@@ -605,6 +627,20 @@ def choose_mode(
 
     if not changed and changes == 0:
         return "none", info
+
+    # ВХОДЫ ПО СУММАМ, А НЕ ПО ЖУРНАЛУ. Граф вызовов строится из кода, поэтому
+    # правка только документов его изменить не может — ни при каком возрасте
+    # индекса и числе правок. Пустой список или None означают «неизвестно»
+    # (таблица file не прочиталась) — тогда работает прежнее правило ниже.
+    if inlets_changed:
+        info["inlets_changed"] = list(inlets_changed)
+    if inlets_changed and "code" not in inlets_changed:
+        info["reason"] = (
+            f"изменился только вход «документы» ({', '.join(inlets_changed)}): "
+            "граф кода меняется только с кодом, режим быстрый"
+        )
+        info["full_skipped"] = "docs_only"
+        return "fast", info
 
     # СКОЛЬКО ИЗ ПРАВОК МОГУТ ИЗМЕНИТЬ ГРАФ. Порог считается по общему числу
     # правок, а полный пересбор нужен ради CPG — то есть ради рёбер вызовов.
@@ -733,6 +769,15 @@ def check(
     state = current_state(cfg)
     corpus_hash, config_hash, files_now, actual = (state.corpus_hash, state.config_hash,
                                                    state.files, state.by_path)
+    # Суммы входов — из того же скана: отдельный хеш для кода и документов
+    # (code-docs-split). Ошибка расчёта не отменяет сверку: поле просто пустое.
+    inlet_hashes_now: dict[str, str] = {}
+    try:
+        from . import inlets as inlets_mod
+
+        inlet_hashes_now = inlets_mod.inlet_hashes(actual.items())
+    except Exception:  # noqa: BLE001 — суммы входов необязательны для сверки
+        inlet_hashes_now = {}
     expected_hash, expected_config, rev_id = indexed_hashes(cat, cfg)
     # Новая ревизия могла начать собираться и не завершиться: тогда
     # активной считается прежняя, и причина названа явно.
@@ -750,6 +795,7 @@ def check(
         rev_id=rev_id,
         files_now=files_now,
         revision_note=_rev_note,
+        inlet_hashes=inlet_hashes_now,
     )
 
     if not expected_hash:
@@ -757,6 +803,10 @@ def check(
         fresh.changed = True
         fresh.stale = True
         fresh.note = "индекс не создан: факты недоступны, требуется индексация"
+        # Определено и здесь: при отсутствии индекса короткий путь по входам
+        # не применяется (входы не с чем сравнивать), а обращение к
+        # переменной ниже падало UnboundLocalError (поймано test_watch_single_scan).
+        index_changed = False
     else:
         index_changed = expected_config and config_hash != expected_config
         if corpus_hash == expected_hash and not index_changed:
@@ -808,6 +858,16 @@ def check(
             if expected_map:
                 c, a, r = diff_corpus(expected_map, actual)
                 fresh.changed_files, fresh.added_files, fresh.removed_files = c, a, r
+                # Какие входы разошлись — по суммам, тем же правилом, что
+                # corpus_hash. Нужны выбору глубины: doc-only правка не должна
+                # давать полный пересбор с CPG.
+                try:
+                    from . import inlets as inlets_mod
+
+                    fresh.inlets_changed = inlets_mod.changed_inlets(
+                        expected_map.items(), actual.items())
+                except Exception:
+                    fresh.inlets_changed = []
         except Exception:
             pass
 
@@ -842,7 +902,11 @@ def check(
         pass
 
     # Выбор глубины: быстрая или полная. Замерено: 5,6 с против 20,8 с.
-    mode, mode_info = choose_mode(cfg, rev_id, changed=True)
+    # Входы передаются только если конфиг не менялся: конфиг может менять
+    # состав файлов и языки, и короткий путь по входам тогда не безопасен.
+    mode, mode_info = choose_mode(
+        cfg, rev_id, changed=True,
+        inlets_changed=(None if index_changed else fresh.inlets_changed))
     if mode == "none":
         # Расхождение есть, но пересбор не нужен или невыполним в бюджете.
         # Причина берётся из выбора режима: «меньше порога» и «не влезает в

@@ -107,7 +107,9 @@ MIN_EDGE_CONFIDENCE = 0.5
 #: а `control.sqlite` перестал его обесценивать — его изменчивые поля считаются живьём.
 #: Старый снимок по новой проверке был бы признан годным и отдал бы прошлые
 #: `drift`/`quality.journal`/размер `control`, поэтому версия поднята.
-STATUS_SNAPSHOT_VERSION = 4
+#: Версия 5 (19.12.2026): добавлен блок `inlets` (числа и суммы входов
+#: «код»/«документы» активной ревизии); старый снимок без него не отдаётся.
+STATUS_SNAPSHOT_VERSION = 5
 
 # Срок жизни кэша ответа `catalog` (шаг 0.4 плана). Измерено 23.10.2026:
 # полный ответ стоил 242 255 мс, потому что пересчитывал контрольные суммы
@@ -3332,6 +3334,34 @@ class Facade:
 
     # ---------------- операции ----------------
 
+    def _inlet_state(self, rev: str) -> dict:
+        """Входы активной ревизии: файлы и суммы по таблице `file`.
+
+        Суммы считаются тем же правилом, что `corpus_hash` и суммы скана
+        (`inlets.inlet_hashes`), поэтому `all.hash` совпадает с суммой
+        ревизии, а расхождение с `freshness.inlet_hashes` — реальное
+        расхождение входов, а не разница формул. Ошибка чтения не роняет статус:
+        блок получает `error` с причиной.
+        """
+        try:
+            from . import inlets as inlets_mod
+
+            rows = self.graph.execute(
+                "SELECT path, sha256 FROM file WHERE rev_id = ?", (rev,)
+            ).fetchall()
+            pairs = [(str(r["path"]), str(r["sha256"])) for r in rows]
+            hashes = inlets_mod.inlet_hashes(pairs)
+            counts = {name: 0 for name in inlets_mod.INLETS}
+            for path, _digest in pairs:
+                counts[inlets_mod.inlet_of(path)] = (
+                    counts.get(inlets_mod.inlet_of(path), 0) + 1)
+            out = {name: {"files": counts.get(name, 0), "hash": hashes.get(name, "")}
+                   for name in inlets_mod.INLETS}
+            out["all"] = {"files": len(pairs), "hash": hashes.get("all", "")}
+            return out
+        except Exception as exc:  # noqa: BLE001 — блок не имеет права ронять статус
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
     def op_index_status(self) -> dict:
         """13. Состояние ревизии, покрытие, деградация, размер журнала.
 
@@ -3432,6 +3462,9 @@ class Facade:
             # `ensure` отрапортовал успех при 710 неразобранных файлах из 958,
             # а причина лежала в `file.parse_note` и наружу не шла.
             "parse": self._parse_health(rev, cov),
+            # Входы корпуса: файлы и суммы «код»/«документы» активной ревизии —
+            # свежесть каждого входа видна отдельно (code-docs-split).
+            "inlets": self._inlet_state(rev),
         }
         env.extra["counts"] = {
             "files": int(row["file_count"]) if row else 0,
@@ -5594,6 +5627,26 @@ class Facade:
                     env.limits.append(
                         f"копий в выдаче: {copies} из {len(out)} — копия не удалена, "
                         f"но опущена ниже своего канона: " + ", ".join(canon_paths))
+        # ПРОВЕНАНС ХИТА НАЗЫВАЕТ ВХОД (code-docs-split, срез 2): половина корпуса
+        # в его контрольной сумме — `inlets.inlet_of`, то же правило, что у сумм
+        # входов. Это НЕ замена `material`: материал — группа формата (код /
+        # документ / данные), вход — раздел хеша (json/yaml: material=data,
+        # inlet=docs). Один проход по ФИНАЛЬНОЙ выдаче: после фильтров режима и
+        # добавлений уровней, до снимка ответа. Хит-сущность без пути поля не
+        # получает и в `inlet_mix` не входит.
+        inlet_mix: dict[str, int] = {}
+        if out:
+            from . import inlets as inlets_mod
+
+            for item in out:
+                path = str(item.get("path") or "")
+                if not path:
+                    continue
+                name = inlets_mod.inlet_of(path)
+                item["inlet"] = name
+                inlet_mix[name] = inlet_mix.get(name, 0) + 1
+        if inlet_mix:
+            env.extra["inlet_mix"] = dict(sorted(inlet_mix.items()))
         env.result = out
         env.found = bool(out)
         if with_text and out:
@@ -6523,10 +6576,10 @@ class Facade:
 
     def op_fact_store(self, subject: str = "", predicate: str = "", value: str = "",
                       namespace: str = "default", confidence: float = 1.0,
-                      ttl_days: int = 0, tags: str = "", path: str = "",
+                      ttl_days: int | None = None, tags: str = "", path: str = "",
                       task: str = "", source_kind: str = "", source_ref: str = "",
                       stated_at: float = 0.0, author: str = "",
-                      importance: int = 5) -> dict:
+                      importance: int = 5, ttl_class: str = "") -> dict:
         """Записать факт: короткое знание с ключом, версией и сроком жизни.
 
         Зачем. Знание «в этой базе часть колонок генерируемые, писать нельзя»
@@ -6538,6 +6591,12 @@ class Facade:
         Границы: факт — знание АГЕНТА, а не факт индекса (`source: "fact"`), и в
         ответе видно, была ли сверка со значениями хранилища секретов
         (`secret_scan`): «сверки не было» — не то же, что «сверка чистая».
+
+        Срок жизни: `ttl_class` — класс знания (identity 0, topic 90, stance
+        180, tone 14, link 365, rule 0, суток; 0 — бессрочно); явный `ttl_days`
+        (включая 0) переопределяет класс. В ответе `ttl_class`, `ttl_days`,
+        `ttl_source` (`explicit`|`class`|`default`). Неизвестный класс — отказ
+        `bad_ttl_class`. `fact_replace` без `ttl_days` срок не продлевает.
         """
         env = self.make_env("fact_store")
         facts_mod, refusal = self._facts_store("fact_store")
@@ -6547,6 +6606,7 @@ class Facade:
             data = facts_mod.FactStore(self.control).store(
                 subject=subject, predicate=predicate, value=value,
                 namespace=namespace, confidence=confidence, ttl_days=ttl_days,
+                ttl_class=ttl_class,
                 tags=tags, path=path, rev_id=self.current_rev() or "",
                 agent=self.agent or "", task=task,
                 source_kind=source_kind, source_ref=source_ref,

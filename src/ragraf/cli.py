@@ -1646,7 +1646,9 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             value=getattr(args, "value", "") or (args.text or ""),
             namespace=(getattr(args, "namespace", "") or "default"),
             confidence=1.0 if confidence is None else float(confidence),
-            ttl_days=int(getattr(args, "ttl_days", None) or 0),
+            ttl_days=(None if getattr(args, "ttl_days", None) is None
+                      else int(getattr(args, "ttl_days"))),
+            ttl_class=getattr(args, "ttl_class", "") or "",
             tags=getattr(args, "tags", "") or "",
             path=getattr(args, "path", None) or "",
             task=getattr(args, "task", "") or "",
@@ -3430,6 +3432,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="факты: достоверность 0..1")
     pq.add_argument("--ttl-days", dest="ttl_days", type=int, default=None,
                     help="факты: срок жизни в сутках (0 — бессрочно)")
+    pq.add_argument("--ttl-class", dest="ttl_class", default="",
+                    help="fact_store: класс срока (identity 0, topic 90, stance 180, "
+                         "tone 14, link 365, rule 0); явный --ttl-days переопределяет")
     pq.add_argument("--fact-id", dest="fact_id", default="",
                     help="факты: идентификатор записи")
     pq.add_argument("--include-expired", dest="include_expired", action="store_true",

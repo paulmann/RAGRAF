@@ -16,7 +16,7 @@
       "displayName": "RAGRAF Community",
       "source": "./plugin",
       "description": "Local index of your code: where it is defined, who calls it, what breaks — with path:line evidence and no code leaving the machine. Community edition.",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "author": {
         "name": "Mikhail Deynekin",
         "email": "Mikhail@Deynekin.com",
@@ -41,7 +41,7 @@
       "displayName": "RAGRAF CLI",
       "source": "./plugin-cli",
       "description": "Local RAGRAF code index through the CLI — no MCP server and no tool-list token cost: catalog, ensure, search, symbol, callers, impact with path:line evidence. Community edition.",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "author": {
         "name": "Mikhail Deynekin",
         "email": "Mikhail@Deynekin.com",
@@ -62,6 +62,6 @@
       "category": "development"
     }
   ],
-  "version": "0.27.0",
+  "version": "0.28.0",
   "homepage": "https://ragraf.ru"
 }

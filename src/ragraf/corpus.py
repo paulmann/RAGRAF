@@ -85,6 +85,17 @@ class CorpusScan:
         payload = "\n".join(f"{f.path}\t{f.sha256}" for f in self.files)
         return util.sha256_text(payload)
 
+    def inlet_hashes(self) -> dict[str, str]:
+        """Суммы входов «код» и «документы» по тем же файлам, что у `corpus_hash`.
+
+        Считаются ПОСЛЕ схлопывания дублей — по `self.files`, поэтому сумма
+        `all` совпадает с `corpus_hash` побайтово, а входы делят тот же набор
+        файлов без второго обхода дерева (`inlets.inlet_hashes`).
+        """
+        from . import inlets
+
+        return inlets.inlet_hashes((f.path, f.sha256) for f in self.files)
+
     def repeated_name_share(self) -> dict:
         """Доля путей с ПОВТОРЯЮЩИМСЯ именем файла (W2).
 

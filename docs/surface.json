@@ -1423,8 +1423,8 @@
         },
         {
           "name": "ttl_days",
-          "type": "int",
-          "default": "0"
+          "type": "int | None",
+          "default": "None"
         },
         {
           "name": "tags",
@@ -1465,6 +1465,11 @@
           "name": "importance",
           "type": "int",
           "default": "5"
+        },
+        {
+          "name": "ttl_class",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1647,6 +1652,7 @@
         "edge_kinds",
         "embedding_model",
         "graph_compute",
+        "inlets",
         "lexvec",
         "parse",
         "project",
@@ -3605,13 +3611,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "3f98798c67f375245597047a78abb8e7e59002815d82bf9835a8933e9ee4c5d7",
+  "digest": "1bfaad2e839318f87fea35b0ac259bc80d4c1ef9229da1697289a59fd425c2f6",
   "revision": {
-    "rev_id": "rev-1994",
-    "files": 1176,
-    "nodes": 9076,
-    "edges": 135418,
-    "sealed_at": "2026-12-17T20:36:07+03:00",
+    "rev_id": "rev-2005",
+    "files": 1181,
+    "nodes": 9141,
+    "edges": 136301,
+    "sealed_at": "2026-12-19T05:37:50+03:00",
     "source": "graph",
     "notes": []
   }
