@@ -729,6 +729,7 @@ def check(
     use_cache: bool = True,
     budget_seconds: float | None = None,
     with_vectors: bool = True,
+    lock_wait_sec: float | None = None,
 ) -> Freshness:
     """Сверить индекс с кодом и при необходимости переиндексировать.
 
@@ -942,7 +943,8 @@ def check(
     ok, rev, seconds, note = run_reindex(cfg, cat, trigger="guard", mode=mode,
                                      budget_seconds=budget_seconds,
                                      state=state, recorded=recorded,
-                                     with_vectors=with_vectors)
+                                     with_vectors=with_vectors,
+                                     lock_wait_sec=lock_wait_sec)
     fresh.reindexed = ok
     fresh.reindex_rev = rev
     fresh.reindex_seconds = seconds
@@ -1050,6 +1052,7 @@ def run_reindex(
     state: "CorpusState | None" = None,
     recorded: dict[str, Any] | None = None,
     with_vectors: bool = True,
+    lock_wait_sec: float | None = None,
 ) -> tuple[bool, str, float, str]:
     """Выполнить индексацию и записать результат в реестр.
 
@@ -1076,6 +1079,12 @@ def run_reindex(
 
     Блокировка реестра обязательна: два одновременных обращения к одному
     корпусу иначе запустят две индексации и перезапишут показатели.
+
+    `lock_wait_sec` — сколько ждать чужой замок корпуса. `None` — прежние
+    120 с (писатели: ensure, index). Читатель (сторож фасада, явный freshness)
+    передаёт короткое значение: если идёт пересборка, он НЕ висит в очереди
+    две минуты, а отвечает по прежней ревизии с названной причиной и pid
+    держателя (приёмка «читатели отвечают во время пересборки документов»).
     """
     catalog = Catalog()
     # Первый запуск: каталога состояния может ещё не быть — создаём его здесь,
@@ -1083,8 +1092,22 @@ def run_reindex(
     state_problem = ensure_state_dir(cfg)
     if state_problem:
         return False, "", 0.0, state_problem
-    if not catalog.acquire_corpus_lock(category):
-        return False, "", 0.0, "индексация уже выполняется другим процессом"
+    lock_wait = 120.0 if lock_wait_sec is None else max(0.05, float(lock_wait_sec))
+    if not catalog.acquire_corpus_lock(category, timeout_sec=lock_wait):
+        busy = "индексация уже выполняется другим процессом"
+        try:
+            holder = catalog.corpus_lock_info(category) or {}
+        except Exception:  # noqa: BLE001 — сведения о держателе необязательны
+            holder = {}
+        if holder.get("pid"):
+            busy += f" (pid {holder['pid']}"
+            idle = holder.get("idle_seconds")
+            if idle is not None:
+                busy += f", признак живости {idle:g} с назад"
+            busy += ")"
+        if lock_wait_sec is not None:
+            busy += "; ответ по прежней ревизии"
+        return False, "", 0.0, busy
 
     started = time.time()
     trace_registry("reindex_start", category=category, trigger=trigger, mode=mode,

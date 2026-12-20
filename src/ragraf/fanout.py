@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -192,6 +193,10 @@ def search(
     worker_count = max(1, min(int(workers or MAX_WORKERS), MAX_WORKERS, len(targets) or 1))
     deadline = time.monotonic() + max(1, int(budget_ms)) / 1000.0
     started = time.monotonic()
+    # Сверка свежести — отдельными потоками-демонами, ПАРАЛЛЕЛЬНО поиску
+    # (срез 4, 20.12.2026): один тяжёлый обход дерева внутри работника
+    # занимал sticky-поток и задерживал чужие корпуса.
+    fresh = _FreshnessRun() if check_stale else None
 
     def worker(target: Target) -> dict:
         opened_at = time.monotonic()
@@ -224,14 +229,14 @@ def search(
                 # отказ корпуса: корпус ответил, фактов в нём нет.
                 note, error = error, ""
             stale, stale_reason = None, ""
-            if check_stale and time.monotonic() < deadline:
-                try:
-                    fresh = facade.op_freshness(force=False, auto_reindex=False)
-                    fresh_body = fresh.get("result") or {}
-                    stale = bool(fresh_body.get("stale"))
-                    stale_reason = str(fresh_body.get("warning") or "")
-                except Exception:  # noqa: BLE001 — свежесть не имеет права ломать поиск
-                    stale, stale_reason = None, "свежесть не проверена: ошибка чтения"
+            # Сама сверка теперь идёт в _FreshnessRun и применяется ниже; здесь
+            # она осталась бы последовательной и держала бы sticky-поток.
+            # В очередь сверки корпус ставится ТОЛЬКО после успешного поиска:
+            # корпус без индекса (`no_index`) всё равно не получит ответа, и его
+            # обход дерева (замер 20.12.2026: sysadministrator.ru 6,4 с) — чистая
+            # цена. Заодно такой обход не переживает вызов.
+            if fresh is not None:
+                fresh.submit(target)
             out_hits = []
             for index, hit in enumerate(hits):
                 item = dict(hit)
@@ -265,8 +270,17 @@ def search(
                 except Exception:  # noqa: BLE001
                     pass
 
+    # Общий sticky-исполнитель: при 8 потоках — как было; при ОДНОМ корпусе —
+    # тоже он. Корпус попадает в СВОЙ постоянный поток (crc32), где его фасад
+    # уже открыт (см. `_StickyWorkers`), поэтому повторные одиночные вызовы
+    # корпуса из РАЗНЫХ потоков-клиентов не открывают фасад заново. Замер
+    # 19.12.2026: 100 раздельных однокорпусных вызовов в 8 потоках-клиентах —
+    # 9,6 с без маршрутизации (потоки-клиенты открывали свои фасады) и ~0,5 с
+    # на тёплом пуле после неё. При нескольких целях и workers < 8 — прежний
+    # свой пул/последовательный обход: общий поднял бы параллелизм выше
+    # заказанного.
     executor = None if factory is not None else (
-        _executor() if worker_count >= MAX_WORKERS else None)
+        _executor() if (worker_count >= MAX_WORKERS or len(targets) == 1) else None)
     if executor is not None:
         blocks = []
         for block in executor.map(worker, targets, key=lambda item: item.corpus):
@@ -284,12 +298,30 @@ def search(
                                  "index_rev": "", "capability": "", "stale": None,
                                  "elapsed_ms": 0, "hits": [],
                                  "error": "задача не выполнена: очередь закрыта"}
+    elif worker_count == 1:
+        # Один поток — работать в ВЫЗЫВАЮЩЕМ потоке. Свой ThreadPoolExecutor из
+        # одного потока рождал новый поток на КАЖДЫЙ вызов: фасад пула
+        # открывался в эфемерном потоке и умирал вместе с ним, пул не
+        # переиспользовал ничего (замер 19.12.2026: 100 обращений по корпусам
+        # 8 потоками через `workers=1` — 10,7 с; заодно без лишнего потока на
+        # вызов). Здесь фасад берётся из пула того потока, который вызвал
+        # поиск (диспетчер MCP, пул проверки), и остаётся в нём.
+        blocks = [worker(t) for t in targets]
     else:
         # Свой пул — когда потоков меньше потолка: общий поднял бы параллелизм
         # выше заказанного, а это уже другое поведение.
         with ThreadPoolExecutor(max_workers=worker_count,
                                 thread_name_prefix="ragraf-fanout-one") as own:
             blocks = list(own.map(worker, targets))
+
+    if fresh is not None:
+        decided = fresh.collect([block.get("corpus") or "" for block in blocks], deadline)
+        for block in blocks:
+            name = block.get("corpus") or ""
+            if block.get("skipped") or block.get("error") or block.get("stale") is not None:
+                continue
+            if name in decided:
+                block["stale"], block["stale_reason"] = decided[name]
 
     not_consulted = list(refused)
     for block in blocks:
@@ -322,6 +354,11 @@ def search(
             f"остальные названы в not_consulted")
     if any(block.get("stale") is None and block.get("hits") for block in blocks):
         limits.append("у части корпусов свежесть не проверена (бюджет): `stale` = null")
+    if any(block.get("stale") is True for block in blocks):
+        limits.append(
+            "свежесть — дешёвая сверка отпечатка входа (без чтения файлов): "
+            "stale=true означает «не доказано, что корпус не менялся»; "
+            "точную сверку даёт op_freshness корпуса")
     return {
         "query": query,
         "found": found,
@@ -437,3 +474,95 @@ def _open(config_path: str) -> Any:
     from .facade import Facade
 
     return Facade(load_config(config_path), tool="fanout", watch=False, telemetry=False)
+
+
+class _FreshnessRun:
+    """Дешёвая сверка свежести ВНЕ потока поиска (срез 4, 20.12.2026).
+
+    ЗАЧЕМ. Замер 20.12.2026: суммарно дешёвая сверка по набору приёмки
+    стоит ~5,1 с (профиль `.work/profile-qc.py`: rdpmon 1,1 с, GIT 0,9 с,
+    a.batteryservice.ru 0,5 с … — обход дерева без чтения файлов). Внутри
+    работника она шла ПОСЛЕ поиска и занимала sticky-поток; привязка корпуса
+    к потоку — crc32, поэтому тяжёлые корпуса сходились в один поток, и
+    корпуса в очереди за ним не начинали поиск: 12 из 54 в not_consulted,
+    4,28–5,6 с при бюджете 4 с.
+
+    КАК. Потоки-демоны тянут корпуса из общей очереди (равномерная загрузка) и
+    зовут `watch.quick_check(cfg)` ПАРАЛЛЕЛЬНО поиску; это возможно, потому что
+    сверке нужен только конфиг, а не фасад. Ответ собирается на дедлайне:
+    не успевшая сверка даёт `stale=true` с причиной «не уложилась в бюджет»,
+    но хиты корпуса остаются в выдаче — ответ важнее проверки свежести.
+
+    ЧЕГО НЕ ДЕЛАЕТ: никогда не отвечает `false` без совпавшего отпечатка и
+    не меняет ошибку корпуса (блок с ошибкой/пропуском не перезаписывается).
+    """
+
+    def __init__(self, threads: int = 4) -> None:
+        self._cond = threading.Condition()
+        self._done: dict[str, tuple[bool | None, str]] = {}
+        self._queue: list[Target] = []
+        self._closed = False
+        count = max(1, int(threads))
+        for _ in range(count):
+            threading.Thread(target=self._loop, name="ragraf-freshness",
+                             daemon=True).start()
+
+    def submit(self, target: Target) -> None:
+        """Поставить корпус в очередь сверки (зовёт работник после поиска)."""
+        with self._cond:
+            if not self._closed:
+                self._queue.append(target)
+                self._cond.notify_all()
+
+    @staticmethod
+    def _one(target: Target) -> tuple[bool | None, str]:
+        try:
+            from . import config as config_mod
+            from . import watch as watch_mod
+
+            cfg = config_mod.load(target.config)
+            quick = watch_mod.quick_check(cfg)
+        except Exception:  # noqa: BLE001 — свежесть не имеет права ломать поиск
+            return None, "свежесть не проверена: ошибка чтения"
+        if quick is not None and not quick.stale:
+            return False, str(quick.note or "")
+        return True, (
+            "свежесть не доказана дешёвой сверкой (отпечаток входа "
+            "разошёлся или не сохранён); полная сверка — "
+            "op_freshness корпуса")
+
+    def _loop(self) -> None:
+        while True:
+            with self._cond:
+                while not self._queue and not self._closed:
+                    self._cond.wait(0.05)
+                if self._closed:
+                    return
+                target = self._queue.pop(0)
+            value = self._one(target)
+            with self._cond:
+                self._done[target.corpus] = value
+                self._cond.notify_all()
+
+    def collect(self, corpora: list[str], deadline: float) -> dict[str, tuple[bool | None, str]]:
+        """Итог к дедлайну; после дедлайна очередь закрывается (хвосты не живут)."""
+        out: dict[str, tuple[bool | None, str]] = {}
+        with self._cond:
+            while True:
+                missing = [name for name in corpora
+                           if name not in self._done and not self._closed]
+                left = deadline - time.monotonic()
+                if not missing or left <= 0:
+                    break
+                self._cond.wait(left)
+            self._closed = True
+            self._queue.clear()
+            self._cond.notify_all()
+            for name in corpora:
+                if name in self._done:
+                    out[name] = self._done[name]
+                else:
+                    out[name] = (True, (
+                        "свежесть не доказана: дешёвая сверка не уложилась в "
+                        "бюджет; полная сверка — op_freshness корпуса"))
+        return out

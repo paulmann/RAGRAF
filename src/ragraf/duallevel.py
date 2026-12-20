@@ -413,15 +413,24 @@ def facts_of_chunks(conn: sqlite3.Connection | None, rev_id: str,
         return result
     link_chunks = set(wanted)
     marks = ",".join("?" for _ in wanted)
+    entity_sql = (
+        "SELECT m.chunk_id, m.entity_id, m.path, m.start_line, m.end_line, "
+        "e.name, e.kind, e.mentions, {desc} FROM entity_mention m "
+        "JOIN entity e ON e.rev_id = m.rev_id AND e.entity_id = m.entity_id "
+        f"WHERE m.rev_id = ? AND m.chunk_id IN ({marks}) "
+        "ORDER BY e.name, m.path, m.start_line, m.char_start"
+    )
     try:
-        rows = conn.execute(
-            "SELECT m.chunk_id, m.entity_id, m.path, m.start_line, m.end_line, "
-            "e.name, e.kind, e.mentions FROM entity_mention m "
-            "JOIN entity e ON e.rev_id = m.rev_id AND e.entity_id = m.entity_id "
-            f"WHERE m.rev_id = ? AND m.chunk_id IN ({marks}) "
-            "ORDER BY e.name, m.path, m.start_line, m.char_start",
-            (rev_id, *wanted),
-        ).fetchall()
+        try:
+            rows = conn.execute(entity_sql.format(desc="e.description AS description"),
+                                (rev_id, *wanted)).fetchall()
+        except sqlite3.OperationalError as exc:
+            # Старая база слоя без колонки description (срез 1 добавил её
+            # догоняющей миграцией): читаем без неё — пустое описание честнее падения.
+            if "description" not in str(exc):
+                raise
+            rows = conn.execute(entity_sql.format(desc="'' AS description"),
+                                (rev_id, *wanted)).fetchall()
     except sqlite3.Error as exc:
         result["reason"] = f"таблица упоминаний не читается: {exc}"
         return result
@@ -444,6 +453,7 @@ def facts_of_chunks(conn: sqlite3.Connection | None, rev_id: str,
                 "entity_id": entity_key,
                 "name": str(row["name"]),
                 "kind": str(row["kind"]),
+                "description": str(row["description"] or ""),
                 "mentions": int(row["mentions"] or 0),
                 # `via_chunk` — ЯВНАЯ связь уровней: вот чанк, через который
                 # этот глобальный факт получен. Подразумевать её нельзя.
@@ -460,15 +470,22 @@ def facts_of_chunks(conn: sqlite3.Connection | None, rev_id: str,
 
     ids = list(entities)
     id_marks = ",".join("?" for _ in ids)
+    rel_sql = (
+        "SELECT rel_id, src_entity_id, dst_entity_id, kind, chunk_id, path, "
+        "start_line, end_line, weight, {desc} FROM entity_relation "
+        f"WHERE rev_id = ? AND (chunk_id IN ({marks}) "
+        f"OR src_entity_id IN ({id_marks}) OR dst_entity_id IN ({id_marks})) "
+        "ORDER BY kind, path, start_line, rel_id"
+    )
     try:
-        rel_rows = conn.execute(
-            "SELECT rel_id, src_entity_id, dst_entity_id, kind, chunk_id, path, "
-            "start_line, end_line, weight FROM entity_relation "
-            f"WHERE rev_id = ? AND (chunk_id IN ({marks}) "
-            f"OR src_entity_id IN ({id_marks}) OR dst_entity_id IN ({id_marks})) "
-            "ORDER BY kind, path, start_line, rel_id",
-            (rev_id, *wanted, *ids, *ids),
-        ).fetchall()
+        try:
+            rel_rows = conn.execute(rel_sql.format(desc="description"),
+                                    (rev_id, *wanted, *ids, *ids)).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "description" not in str(exc):
+                raise
+            rel_rows = conn.execute(rel_sql.format(desc="'' AS description"),
+                                    (rev_id, *wanted, *ids, *ids)).fetchall()
     except sqlite3.Error as exc:
         result["reason"] = f"таблица отношений не читается: {exc}"
         rel_rows = []
@@ -496,6 +513,7 @@ def facts_of_chunks(conn: sqlite3.Connection | None, rev_id: str,
         relations.append({
             "rel_id": str(row["rel_id"]),
             "kind": str(row["kind"]),
+            "description": str(row["description"] or ""),
             "src": {"entity_id": src, "name": names[src]},
             "dst": {"entity_id": dst, "name": names[dst]},
             # `via_entities` — вторая явная связь уровней: через какие

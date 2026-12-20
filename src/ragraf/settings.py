@@ -1419,7 +1419,9 @@ _DOCGRAPH_DEFAULTS = {
     "llm_secret_name": "ragraf-llm-api-key",
     # Версия промпта. Входит в отпечаток слоя и в ключ кэша: правка промпта —
     # это новый вход, а не «та же работа».
-    "llm_prompt_version": "docgraph-v1",
+    # 20.12.2026: docgraph-v2 — в инструкции появилось поле description у
+    # сущности и отношения (срез 1 rich-entity-relation-extraction).
+    "llm_prompt_version": "docgraph-v2",
     # Жёсткий предел ожидания ответа. Зависший провайдер не должен держать
     # прогон: таймаут ставится на сокет.
     "llm_timeout_seconds": 60,

@@ -545,6 +545,32 @@ class Catalog:
         """Признак живости замка индексации корпуса (зовётся из индексатора)."""
         return self.touch_lock(self.corpus_lock_path(category))
 
+    def corpus_lock_info(self, category: str) -> dict[str, Any]:
+        """Кто держит замок индексации корпуса: pid, признак живости, вердикт.
+
+        Нужен читателю, которому замок занят (сторож фасада, явный freshness):
+        назвать причину, по которой ответ идёт по прежней ревизии, а не
+        отвечать голым «индексация уже выполняется». Пусто — замка нет или он
+        не читается; ошибка чтения не имеет права ломать ответ.
+        """
+        try:
+            path = self.corpus_lock_path(category)
+            info = _read_lock(path)
+            if not info:
+                return {}
+            verdict, why = lock_verdict(info, path)
+            heartbeat = float(info.get("ts") or 0.0)
+            pid = int(info.get("pid") or 0)
+            return {
+                "pid": pid,
+                "idle_seconds": round(time.time() - heartbeat, 1) if heartbeat else None,
+                "verdict": verdict,
+                "reason": why,
+                "alive": _pid_alive(pid),
+            }
+        except Exception:  # noqa: BLE001 — сведения о держателе необязательны
+            return {}
+
     def lock_report(self) -> list[dict[str, Any]]:
         """Состояние всех файлов-замков: кто держит, жив ли, сколько молчит.
 

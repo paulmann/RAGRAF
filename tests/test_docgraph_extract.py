@@ -94,11 +94,12 @@ class ScriptedTransport:
     """
 
     def __init__(self, *, bad_quote: bool = False, fail_after: int | None = None,
-                 error_code: str = "auth") -> None:
+                 error_code: str = "auth", descriptions: bool = False) -> None:
         self.calls = 0
         self.bad_quote = bad_quote
         self.fail_after = fail_after
         self.error_code = error_code
+        self.descriptions = descriptions
         self.seen_headers: list[dict] = []
 
     @staticmethod
@@ -127,14 +128,19 @@ class ScriptedTransport:
             quote = "ЭТОЙ ФРАЗЫ В ЧАНКЕ НЕТ ВОВСЕ"
             other = "И ЭТОЙ ТОЖЕ НЕТ"
         index = self.calls
+        ent_a = {"name": "RAGRAF", "kind": "system", "quote": quote}
+        ent_b = {"name": f"Тема {index}", "kind": "concept", "quote": other}
+        rel_ok = {"from": "RAGRAF", "to": f"Тема {index}", "kind": "mentions",
+                  "quote": quote}
+        if self.descriptions:
+            # Описание — ПЕРЕСКАЗ, не подстрока чанка (и не обязана ею быть).
+            ent_a["description"] = f"Пересказ сущности RAGRAF номер {index}."
+            ent_b["description"] = 42  # приманка: не строка → пусто, факт живёт
+            rel_ok["description"] = "Связь упоминания между сущностями."
         payload = {
-            "entities": [
-                {"name": "RAGRAF", "kind": "system", "quote": quote},
-                {"name": f"Тема {index}", "kind": "concept", "quote": other},
-            ],
+            "entities": [ent_a, ent_b],
             "relations": [
-                {"from": "RAGRAF", "to": f"Тема {index}", "kind": "mentions",
-                 "quote": quote},
+                rel_ok,
                 {"from": "RAGRAF", "to": "Неизвестная сущность", "kind": "uses",
                  "quote": quote},
             ],
@@ -423,6 +429,157 @@ def main() -> int:
     settings_text = settings_mod.SettingsStore().path.read_text(encoding="utf-8")
     check(PROBE_KEY_MATERIAL not in settings_text,
           "значения ключа нет в файле настроек")
+
+    print()
+    print("=" * 78)
+    print("8. ОПИСАНИЯ СУЩНОСТЕЙ И ОТНОШЕНИЙ (СРЕЗ 1, 20.12.2026)")
+    print("=" * 78)
+    from ragraf import duallevel  # noqa: E402
+
+    # 8.1 Юнит: чистка описания — схлопывание пробелов, предел 240, не строка → "".
+    check(ex.clean_description("  a\n  b   c ") == "a b c",
+          "описание: пробелы схлопнуты", repr(ex.clean_description("  a\n  b   c ")))
+    check(len(ex.clean_description("я" * 500)) == ex.MAX_DESCRIPTION == 240,
+          "описание обрезано до 240 символов",
+          str(len(ex.clean_description("я" * 500))))
+    check(ex.clean_description(42) == "" and ex.clean_description(None) == "",
+          "не строка (число/None) — пустое описание, а не падение")
+
+    # 8.2 Сквозь: прогон с описаниями пишет их в слой.
+    desc_values = dict(base_values, llm_prompt_version="docgraph-v2",
+                       llm_cache_enabled=False)
+    transport_d = ScriptedTransport(descriptions=True)
+    client_d = llm_mod.LLMClient(cfg, config=llm_mod.config_from_settings(desc_values),
+                                 transport=transport_d)
+    got = ex.run(cfg, rev, values=desc_values, client=client_d, force=True)
+    st_d = got.get("stats") or {}
+    check(got.get("collected") is True, "слой с описаниями собран", str(got.get("code")))
+    check(int(st_d.get("described_entities") or 0) > 0,
+          "описания сущностей учтены в stats", str(st_d.get("described_entities")))
+    check(int(st_d.get("described_relations") or 0) > 0,
+          "описания отношений учтены в stats", str(st_d.get("described_relations")))
+    conn = sqlite3.connect(str(cfg.lexvec_db))
+    conn.row_factory = sqlite3.Row
+    try:
+        ent_desc = conn.execute(
+            "SELECT description FROM entity WHERE rev_id = ? AND name = 'RAGRAF'",
+            (rev,)).fetchone()
+        rel_desc = conn.execute(
+            "SELECT description FROM entity_relation WHERE rev_id = ? AND kind = 'mentions'",
+            (rev,)).fetchall()
+        empty_topic = conn.execute(
+            "SELECT description FROM entity WHERE rev_id = ? AND name LIKE 'Тема %'",
+            (rev,)).fetchall()
+        mention_chunks = [str(r[0]) for r in conn.execute(
+            "SELECT DISTINCT chunk_id FROM entity_mention WHERE rev_id = ? LIMIT 3",
+            (rev,)).fetchall()]
+        facts = duallevel.facts_of_chunks(conn, rev, mention_chunks, limit=50)
+    finally:
+        conn.close()
+    check(bool(ent_desc) and str(ent_desc[0]).startswith("Пересказ сущности"),
+          "описание сущности записано (пересказ, не цитата)", str(ent_desc))
+    check(any(str(r[0]).startswith("Связь упоминания") for r in rel_desc),
+          "описание отношения записано", str(rel_desc[:2]))
+    check(all(str(r[0]) == "" for r in empty_topic),
+          "приманка: описание-число дало пустую строку, факт живёт", str(empty_topic[:2]))
+    check(any((e.get("description") or "").startswith("Пересказ")
+              for e in facts.get("entities") or []),
+          "facts_of_chunks отдаёт описание сущности",
+          str([e.get("description") for e in (facts.get("entities") or [])[:2]]))
+    check(any((r.get("description") or "").startswith("Связь")
+              for r in facts.get("relations") or []),
+          "facts_of_chunks отдаёт описание отношения",
+          str([r.get("description") for r in (facts.get("relations") or [])[:2]]))
+
+    # 8.3 Повторный прогон без force: вход тот же — обращений 0, описания на месте.
+    transport_2 = ScriptedTransport(descriptions=True)
+    client_2 = llm_mod.LLMClient(cfg, config=llm_mod.config_from_settings(desc_values),
+                                 transport=transport_2)
+    again_d = ex.run(cfg, rev, values=desc_values, client=client_2)
+    check(int((again_d.get("stats") or {}).get("calls") or 0) == 0,
+          "второй прогон с той же версией промпта — 0 вызовов",
+          str((again_d.get("stats") or {}).get("calls")))
+    conn = sqlite3.connect(str(cfg.lexvec_db))
+    try:
+        still = conn.execute(
+            "SELECT description FROM entity WHERE rev_id = ? AND name = 'RAGRAF'",
+            (rev,)).fetchone()
+    finally:
+        conn.close()
+    check(bool(still) and str(still[0]).startswith("Пересказ сущности"),
+          "пропущенный прогон не стирает описания", str(still))
+
+    # 8.4 Приманка: описание не спасает факт с несуществующей цитатой.
+    transport_bad = ScriptedTransport(bad_quote=True, descriptions=True)
+    client_bad = llm_mod.LLMClient(cfg, config=llm_mod.config_from_settings(desc_values),
+                                   transport=transport_bad)
+    bad = ex.run(cfg, rev, values=desc_values, client=client_bad, force=True)
+    bad_st = bad.get("stats") or {}
+    check(int(bad_st.get("described_entities") or 0) == 0,
+          "приманка: описание без цитаты в чанке — факта нет",
+          str(bad_st.get("described_entities")))
+    check(int((bad_st.get("rejected") or {}).get("quote_not_in_chunk") or 0) > 0,
+          "причина отказа названа: quote_not_in_chunk",
+          str(bad_st.get("rejected")))
+
+    # 8.5 Догоняющая миграция: старая база без колонок получает их.
+    old = sqlite3.connect(":memory:")
+    old.executescript("""
+        CREATE TABLE entity (rev_id TEXT NOT NULL, entity_id TEXT NOT NULL,
+            name TEXT NOT NULL, norm_name TEXT NOT NULL, kind TEXT NOT NULL,
+            mentions INTEGER NOT NULL DEFAULT 0, first_path TEXT, first_line INTEGER,
+            PRIMARY KEY (rev_id, entity_id));
+        CREATE TABLE entity_relation (rev_id TEXT NOT NULL, rel_id TEXT NOT NULL,
+            src_entity_id TEXT NOT NULL, dst_entity_id TEXT NOT NULL, kind TEXT NOT NULL,
+            quote_hash TEXT NOT NULL, chunk_id TEXT NOT NULL, path TEXT NOT NULL,
+            start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+            weight REAL NOT NULL DEFAULT 1.0, PRIMARY KEY (rev_id, rel_id));
+    """)
+    dg.ensure_schema(old)
+    cols_e = {str(r[1]) for r in old.execute("PRAGMA table_info(entity)")}
+    cols_r = {str(r[1]) for r in old.execute("PRAGMA table_info(entity_relation)")}
+    old.close()
+    check("description" in cols_e and "description" in cols_r,
+          "догоняющая миграция: колонки description добавлены в обе таблицы",
+          f"entity={sorted(cols_e)} relation={sorted(cols_r)}")
+
+    # 8.6 Чтение старой базы без колонки — пустое описание, без ошибки.
+    legacy = sqlite3.connect(":memory:")
+    legacy.row_factory = sqlite3.Row
+    legacy.executescript("""
+        CREATE TABLE entity (rev_id TEXT, entity_id TEXT, name TEXT, norm_name TEXT,
+            kind TEXT, mentions INTEGER, first_path TEXT, first_line INTEGER);
+        CREATE TABLE entity_mention (rev_id TEXT, entity_id TEXT, chunk_id TEXT,
+            path TEXT, start_line INTEGER, end_line INTEGER, char_start INTEGER,
+            char_end INTEGER, quote_hash TEXT);
+        CREATE TABLE entity_relation (rev_id TEXT, rel_id TEXT, src_entity_id TEXT,
+            dst_entity_id TEXT, kind TEXT, quote_hash TEXT, chunk_id TEXT,
+            path TEXT, start_line INTEGER, end_line INTEGER, weight REAL);
+        INSERT INTO entity VALUES ('rev-1','e1','Альфа','альфа','concept',1,'docs/a.md',1);
+        INSERT INTO entity VALUES ('rev-1','e2','Бета','бета','concept',1,'docs/a.md',1);
+        INSERT INTO entity_mention VALUES ('rev-1','e1','c1','docs/a.md',1,1,0,5,'h');
+        INSERT INTO entity_mention VALUES ('rev-1','e2','c1','docs/a.md',1,1,0,5,'h');
+        INSERT INTO entity_relation VALUES ('rev-1','r1','e1','e2','links','h','c1',
+            'docs/a.md',1,1,1.0);
+    """)
+    legacy_facts = duallevel.facts_of_chunks(legacy, "rev-1", ["c1"], limit=10)
+    legacy.close()
+    check(not legacy_facts.get("reason") and bool(legacy_facts.get("entities")),
+          "старая база без колонки читается без ошибки", str(legacy_facts.get("reason")))
+    check(all(e.get("description") == "" for e in legacy_facts.get("entities") or []),
+          "без колонки описание пустое (а не исключение)",
+          str([e.get("description") for e in legacy_facts.get("entities") or []][:2]))
+
+    # 8.7 Версия промпта по умолчанию поднята: старые ответы кэша не переиспользуются.
+    check(settings_mod.DEFAULTS.get("llm_prompt_version") == "docgraph-v2",
+          "llm_prompt_version по умолчанию = docgraph-v2 (новый вход)",
+          str(settings_mod.DEFAULTS.get("llm_prompt_version")))
+
+    # Восстановить слой на v1, чтобы финальная целостность проверяла обычный прогон.
+    transport_restore = ScriptedTransport()
+    client_restore = llm_mod.LLMClient(cfg, config=llm_mod.config_from_settings(base_values),
+                                       transport=transport_restore)
+    ex.run(cfg, rev, values=base_values, client=client_restore, force=True)
 
     print()
     print("=" * 78)

@@ -326,7 +326,9 @@ def main() -> int:
 
     check(changed(llm_model="другая-модель") != first,
           "смена модели меняет отпечаток")
-    check(changed(llm_prompt_version="docgraph-v2") != first,
+    # Версия, отличная от действующего умолчания (20.12.2026: умолчание
+    # поднято до docgraph-v2 вместе с описаниями в инструкции).
+    check(changed(llm_prompt_version="docgraph-v2-other") != first,
           "смена версии промпта меняет отпечаток")
     check(changed(docgraph_max_chars=1234) != first,
           "смена настроек извлечения меняет отпечаток")

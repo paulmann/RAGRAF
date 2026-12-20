@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS entity (
   mentions INTEGER NOT NULL DEFAULT 0,
   first_path TEXT,
   first_line INTEGER,
+  description TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (rev_id, entity_id)
 );
 CREATE INDEX IF NOT EXISTS idx_entity_norm ON entity(rev_id, norm_name);
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS entity_relation (
   start_line INTEGER NOT NULL,
   end_line INTEGER NOT NULL,
   weight REAL NOT NULL DEFAULT 1.0,
+  description TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (rev_id, rel_id)
 );
 CREATE INDEX IF NOT EXISTS idx_relation_src ON entity_relation(rev_id, src_entity_id);
@@ -270,14 +272,24 @@ def _checked_mentions(mentions: Iterable[Mention], *, what: str) -> list[Mention
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    """Создать таблицы слоя. Идемпотентно: повторный запуск ничего не меняет."""
+    """Создать таблицы слоя. Идемпотентно: повторный запуск ничего не меняет.
+
+    Колонка `description` у сущности и отношения (срез 1, 20.12.2026) —
+    аддитивная: на уже построенной базе `CREATE TABLE IF NOT EXISTS` её не
+    добавит, поэтому здесь же догоняющая миграция через `PRAGMA table_info` и
+    `ALTER TABLE` (тот же приём, что в `facts.py`).
+    """
     conn.executescript(DOCGRAPH_DDL)
+    for table in ("entity", "entity_relation"):
+        columns = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "description" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN description TEXT NOT NULL DEFAULT ''")
     conn.commit()
 
 
 def add_entity(conn: sqlite3.Connection, rev_id: str, *, name: str, kind: str,
-               mentions: Iterable[Mention], commit: bool = True,
-               with_schema: bool = True) -> str:
+               mentions: Iterable[Mention], description: str = "",
+               commit: bool = True, with_schema: bool = True) -> str:
     """Записать сущность вместе с упоминаниями. Возвращает `entity_id`.
 
     `commit=False` нужен проходу извлечения (`docgraph_extract`): он пишет весь
@@ -296,10 +308,10 @@ def add_entity(conn: sqlite3.Connection, rev_id: str, *, name: str, kind: str,
                                          int(m.char_start)))[0]
     conn.execute(
         "INSERT OR REPLACE INTO entity(rev_id, entity_id, name, norm_name, kind, "
-        "mentions, first_path, first_line) VALUES(?,?,?,?,?,?,?,?)",
+        "mentions, first_path, first_line, description) VALUES(?,?,?,?,?,?,?,?,?)",
         (rev_id, eid, clean_name, norm_name(clean_name),
          str(kind or "").strip().casefold(), len(items), str(first.path),
-         int(first.start_line)),
+         int(first.start_line), str(description or "")),
     )
     for m in items:
         conn.execute(
@@ -316,7 +328,7 @@ def add_entity(conn: sqlite3.Connection, rev_id: str, *, name: str, kind: str,
 
 def add_relation(conn: sqlite3.Connection, rev_id: str, *, src_entity_id: str,
                  dst_entity_id: str, kind: str, mention: Mention,
-                 weight: float = 1.0, commit: bool = True,
+                 weight: float = 1.0, description: str = "", commit: bool = True,
                  with_schema: bool = True) -> str:
     """Записать отношение между сущностями. Адрес обязателен.
 
@@ -331,12 +343,12 @@ def add_relation(conn: sqlite3.Connection, rev_id: str, *, src_entity_id: str,
     rid = relation_id(src_entity_id, dst_entity_id, kind, items[0].chunk_id)
     conn.execute(
         "INSERT OR REPLACE INTO entity_relation(rev_id, rel_id, src_entity_id, "
-        "dst_entity_id, kind, quote_hash, chunk_id, path, start_line, end_line, weight) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "dst_entity_id, kind, quote_hash, chunk_id, path, start_line, end_line, weight, "
+        "description) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         (rev_id, rid, str(src_entity_id), str(dst_entity_id),
          str(kind or "").strip().casefold(), items[0].quote_hash,
          str(items[0].chunk_id), str(items[0].path), int(items[0].start_line),
-         int(items[0].end_line), float(weight)),
+         int(items[0].end_line), float(weight), str(description or "")),
     )
     if commit:
         conn.commit()

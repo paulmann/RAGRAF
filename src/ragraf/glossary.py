@@ -42,12 +42,21 @@ from __future__ import annotations
 
 import pathlib
 import re
+import threading
 from dataclasses import dataclass, field
 
 from . import util
 
 #: Файл глоссария рядом с пакетом.
 DATA = pathlib.Path(__file__).with_name("data") / "glossary-ru.yaml"
+
+#: Кэш разобранного глоссария на ПРОЦЕСС: ключ — (путь, размер, mtime_ns).
+#: Замер 20.12.2026: разбор файла — ~100 мс, и каждый фасад пула (54 в
+#: федеративном поиске) разбирал его заново на своём первом поиске — двадцать
+#: холодного старта fan-out было из этого. Ключ с mtime_ns+размером: правка
+#: файла — другой ключ, старый слетает; ошибки не кэшируются.
+_LOAD_CACHE: dict[tuple[str, int, int], "Glossary"] = {}
+_LOAD_LOCK = threading.Lock()
 
 #: Русские окончания, которые срезаются при сравнении.
 #:
@@ -161,6 +170,17 @@ class Glossary:
 def load(path: pathlib.Path | None = None) -> Glossary:
     """Прочитать глоссарий. Нет файла — пустой глоссарий с причиной."""
     target = pathlib.Path(path) if path else DATA
+    key: tuple[str, int, int] | None = None
+    try:
+        st = target.stat()
+        key = (str(target), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        key = None
+    if key is not None:
+        with _LOAD_LOCK:
+            cached = _LOAD_CACHE.get(key)
+        if cached is not None:
+            return cached
     try:
         import yaml
     except ImportError as exc:  # pragma: no cover — PyYAML объявлен зависимостью
@@ -190,8 +210,14 @@ def load(path: pathlib.Path | None = None) -> Glossary:
         entries.append(Entry(stems=stems, en=tuple(en_list),
                              lang=str(item.get("lang") or ""),
                              ids=tuple(ids_list)))
-    return Glossary(entries=entries, source=str(target),
+    book = Glossary(entries=entries, source=str(target),
                     version=str(data.get("updated") or ""))
+    if key is not None:
+        with _LOAD_LOCK:
+            for stale_key in [k for k in _LOAD_CACHE if k[0] == key[0] and k != key]:
+                _LOAD_CACHE.pop(stale_key, None)
+            _LOAD_CACHE[key] = book
+    return book
 
 
 def corpus_vocabulary(names: list[str]) -> set[str]:

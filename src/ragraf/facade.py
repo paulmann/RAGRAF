@@ -2766,7 +2766,8 @@ class Facade:
         try:
             from . import watch as watch_mod
 
-            fresh = watch_mod.check(self.cfg, auto_reindex=auto_reindex, force=force)
+            fresh = watch_mod.check(self.cfg, auto_reindex=auto_reindex, force=force,
+                                    lock_wait_sec=0.05)
             self._freshness = fresh.to_dict()
             env.result = fresh.to_dict()
             # Свежесть подмешивается в сам ответ: операция обязана сообщать
@@ -3029,7 +3030,8 @@ class Facade:
         try:
             from . import watch as watch_mod
 
-            fresh = watch_mod.check(self.cfg, auto_reindex=self.reindex_on_read)
+            fresh = watch_mod.check(self.cfg, auto_reindex=self.reindex_on_read,
+                                    lock_wait_sec=0.05)
             self.category = fresh.category
             self._freshness = fresh.to_dict()
             self._fresh_checked_at = time.time()
@@ -5714,6 +5716,23 @@ class Facade:
                         break
             except Exception:  # noqa: BLE001 — подсказка не имеет права ронять поиск
                 pass
+        if self._global_intent(query):
+            # hierarchical-communities, срез 1 (20.12.2026): глобальный вопрос
+            # («как устроен слой поиска») получает отчёты сообществ верхнего
+            # уровня рядом с хитами; выдача и её порядок НЕ меняются.
+            reports_global = self._global_community_reports(query)
+            if reports_global.get("available"):
+                env.extra["communities_global"] = reports_global
+                env.limits.append(
+                    "глобальный вопрос: приложены отчёты сообществ верхнего уровня "
+                    f"(mode={reports_global.get('mode')}, level={reports_global.get('level')}, "
+                    f"{len(reports_global.get('items') or [])} из {reports_global.get('communities')}); "
+                    "подробнее — операция communities")
+            else:
+                env.extra["communities_global"] = reports_global
+                env.limits.append(
+                    "отчёты сообществ не приложены: "
+                    + str(reports_global.get("reason") or "причина не названа"))
         self.attach_stale(env, [h.path for h in hits])
         if answer:
             self._answer_mode(env, f"Найдено по запросу «{query}»", out)
@@ -6161,6 +6180,8 @@ class Facade:
             return env.to_dict()
         limit_n = 0 if all_hits else max(0, int(limit or 0))
         found: dict[tuple[str, int], dict] = {}
+        from . import inlets as inlets_mod
+
         for row in rows:
             cid = str(row["chunk_id"])
             raw = texts.get(cid)
@@ -6183,6 +6204,7 @@ class Facade:
                     continue
                 found[key] = {
                     "path": path_s,
+                    "inlet": inlets_mod.inlet_of(path_s),
                     "line": int(line_no),
                     "text": line.rstrip()[:400],
                     "chunk_id": cid,
@@ -6346,6 +6368,8 @@ class Facade:
         per_query: list[dict] = []
         hit_paths: dict[str, int] = {}
         methods: dict[str, int] = {}
+        from . import inlets as inlets_mod
+
         for q in clean:
             hits, method = self.lexvec.literal_hits(
                 rev, q, limit=limit, path_prefix=scope, regex=regex
@@ -6357,6 +6381,7 @@ class Facade:
                 info = files_basic.get(path)
                 item = {
                     "path": path,
+                    "inlet": inlets_mod.inlet_of(path),
                     "line": h["line"],
                     "chunk_id": h["chunk_id"],
                     "source_kind": h["source_kind"],
@@ -10807,6 +10832,103 @@ class Facade:
         if data.get("mode") == "graph":
             env.limits.append("кластеры посчитаны по выведенным связям: см. cross_file")
         return env.to_dict()
+
+    def _global_intent(self, query: str) -> bool:
+        """Глобальный ли вопрос — по правилам маршрута (routing.classify).
+
+        Модуль `routing.py` закрытый: в Community-сборке его нет. Здесь это
+        необязательный сигнал — нет модуля, значит обогащения нет, а поиск
+        остаётся прежним (импорт ленивый, ошибка не роняет вызов).
+        """
+        try:
+            import importlib
+
+            routing_mod = importlib.import_module(".routing", __package__)
+            data = routing_mod.classify(query)
+        except Exception:  # noqa: BLE001 — маршрут не имеет права ронять поиск
+            return False
+        return bool(data.get("ok") and data.get("mode") == "global")
+
+    def _global_community_reports(self, query: str, limit: int = 3) -> dict:
+        """Отчёты сообществ верхнего уровня под глобальный вопрос (срез 1).
+
+        Замер 20.12.2026: глобальный вопрос маршрут ведёт в план
+        repo_map → communities → search, а отчёты читались только явным
+        вызовом. Здесь тот же выбор `communities` (режим paths, уровень 2 из
+        трёх) приложен к ответу поиска: топ-`limit` сообществ по совпадению
+        слов вопроса с отчётом (без модели), затем по размеру. Сборка кэшируется
+        на фасаде по ревизии — платим ~260 мс один раз на ревизию.
+
+        Возможность `community-hierarchy` — enterprise: без неё возвращается
+        `available=false` с причиной, а не тихая подмена.
+        """
+        from . import edition as edition_mod
+
+        denial = edition_mod.feature_denial("community-hierarchy")
+        if denial:
+            return {"available": False, "reason": denial}
+        rev = self.current_rev()
+        if not rev:
+            return {"available": False, "reason": "индекса нет"}
+        try:
+            from . import communities as communities_mod
+        except ImportError as exc:  # noqa: BLE001 — сборка без модуля
+            return {"available": False,
+                    "reason": f"модуля communities.py нет в этой сборке ({exc.name})"}
+        cache = getattr(self, "_communities_cache", None)
+        if not isinstance(cache, dict) or cache.get("rev") != rev:
+            cache = {"rev": rev, "data": None}
+            self._communities_cache = cache
+        data = cache.get("data")
+        if data is None:
+            try:
+                data = communities_mod.build(self.graph, rev, levels=3, min_size=1,
+                                             mode="paths")
+            except Exception as exc:  # noqa: BLE001 — причина названа
+                return {"available": False,
+                        "reason": f"иерархия не построена: {type(exc).__name__}: {exc}"}
+            cache["data"] = data
+        if not data.get("ok"):
+            return {"available": False,
+                    "reason": str(data.get("detail") or data.get("reason") or "иерархия пуста")}
+        levels = data.get("levels") or []
+        if not levels:
+            return {"available": False, "reason": "уровней нет"}
+        index = min(2, len(levels) - 1)
+        items = list(levels[index].get("items") or [])
+        extra_words: list[str] = []
+        try:
+            added, _hits = self._glossary().expand(query)
+            extra_words = list(added)
+        except Exception:  # noqa: BLE001 — словарь не повод не прикладывать отчёты
+            extra_words = []
+        picked, matched = communities_mod.rank_reports(items, query, limit=limit,
+                                                       extra_words=extra_words)
+        compact: list[dict[str, Any]] = []
+        for item in picked:
+            compact.append({
+                "community_id": item.get("community_id"),
+                "level": item.get("level"),
+                "title": item.get("title"),
+                "files": item.get("files"),
+                "summary": item.get("summary"),
+                "basis": item.get("basis"),
+                "top": item.get("top"),
+                "matched_tokens": item.get("matched_tokens") or [],
+                "matched_members": item.get("matched_members", 0),
+                "findings": item.get("findings") or [],
+                "members_sample": list(item.get("members") or [])[:5],
+            })
+        return {
+            "available": True,
+            "mode": data.get("mode"),
+            "level": index,
+            "levels": len(levels),
+            "communities": len(items),
+            "digest": data.get("digest"),
+            "matched_tokens": matched,
+            "items": compact,
+        }
 
     def op_bench_run(self, path: str = "", k: int = 5, limit: int = 0,
                      include_context: bool = False, baseline: str = "",

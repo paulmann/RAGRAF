@@ -58,8 +58,8 @@ from .docnode import split_locator
 INSTRUCTION = """Ты извлекаешь факты из фрагмента документа.
 
 Отвечай ТОЛЬКО JSON-объектом такой формы:
-{"entities":[{"name":"...","kind":"...","quote":"..."}],
- "relations":[{"from":"...","to":"...","kind":"...","quote":"..."}]}
+{"entities":[{"name":"...","kind":"...","quote":"...","description":"..."}],
+ "relations":[{"from":"...","to":"...","kind":"...","quote":"...","description":"..."}]}
 
 Правила:
 1. name, from и to — имена, которые ЕСТЬ в тексте фрагмента. Не придумывай
@@ -69,7 +69,14 @@ INSTRUCTION = """Ты извлекаешь факты из фрагмента д
 3. kind — одно слово без пробелов: что это за сущность или связь.
 4. Не больше {max_entities} сущностей из одного фрагмента.
 5. Если фактов нет — верни {{"entities":[],"relations":[]}}.
-6. Никаких пояснений, никакого markdown, никаких ``` вокруг JSON."""
+6. description — короткий пересказ (одно предложение, до 200 символов): что
+   это за сущность и что связь значит во фрагменте. Это НЕ цитата —
+   пересказывай своими словами; quote всё равно обязана быть дословной
+   подстрокой. Можно пустую строку, если сказать нечего.
+7. Никаких пояснений, никакого markdown, никаких ``` вокруг JSON."""
+
+#: Предел описания: пересказ, а не эссе (срез 1, 20.12.2026).
+MAX_DESCRIPTION = 240
 
 #: Коды отказа разбора. Машинные: по ним считается статистика отказов.
 REJECT_BAD_JSON = "bad_json"
@@ -104,6 +111,21 @@ class ExtractionError(Exception):
 def build_instruction(max_entities: int) -> str:
     """Инструкция с пределом сущностей. Предел — часть входа, а не подсказка."""
     return INSTRUCTION.replace("{max_entities}", str(int(max_entities)))
+
+
+def clean_description(value: Any) -> str:
+    """Описание из ответа модели: схлопнуть пробелы и обрезать до предела.
+
+    Описание — пересказ, а не цитата: подстрокой чанка оно быть НЕ обязано
+    (и обычно не бывает). Не строка (None, число, список) — пустая строка:
+    поле необязательное и не имеет права ронять разбор факта.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())
+    if len(text) > MAX_DESCRIPTION:
+        text = text[:MAX_DESCRIPTION].rstrip()
+    return text
 
 
 def parse_answer(text: str) -> dict[str, Any]:
@@ -327,7 +349,11 @@ class Extractor:
                 continue
             key = (dg.norm_name(name), kind)
             slot = entities.setdefault(key, {"name": name, "kind": kind,
-                                             "mentions": []})
+                                             "description": "", "mentions": []})
+            if not slot["description"]:
+                description = clean_description(item.get("description"))
+                if description:
+                    slot["description"] = description
             slot["mentions"].append(mention)
 
         relations: list[dict[str, Any]] = []
@@ -360,6 +386,7 @@ class Extractor:
                     REJECT_QUOTE_NOT_IN_CHUNK, 0) + 1
                 continue
             relations.append({"src_name": src, "dst_name": dst, "kind": kind,
+                              "description": clean_description(item.get("description")),
                               "mention": mention})
         return entities, relations
 
@@ -380,6 +407,7 @@ class Extractor:
             for key, slot in sorted(entities.items()):
                 eid = dg.add_entity(conn, rev_id, name=slot["name"],
                                     kind=slot["kind"], mentions=slot["mentions"],
+                                    description=str(slot.get("description") or ""),
                                     commit=False, with_schema=False)
                 mentions_written += len(slot["mentions"])
                 id_by_name.setdefault(str(key[0]), eid)
@@ -391,6 +419,7 @@ class Extractor:
                     continue
                 dg.add_relation(conn, rev_id, src_entity_id=src, dst_entity_id=dst,
                                 kind=rel["kind"], mention=rel["mention"],
+                                description=str(rel.get("description") or ""),
                                 commit=False, with_schema=False)
                 relations_written += 1
             conn.commit()
@@ -437,6 +466,7 @@ class Extractor:
                             "matches": False, "parts": current},
             "stats": {"chunks": 0, "chunks_sent": 0, "calls": 0, "cache_hits": 0,
                       "truncated": 0, "entities": 0, "mentions": 0, "relations": 0,
+                      "described_entities": 0, "described_relations": 0,
                       "would_write": {"entities": 0, "mentions": 0, "relations": 0},
                       "rejected": rejected},
             "notes": [],
@@ -518,13 +548,18 @@ class Extractor:
             for key, slot in chunk_entities.items():
                 slot_existing = entities.setdefault(key, {"name": slot["name"],
                                                           "kind": slot["kind"],
+                                                          "description": "",
                                                           "mentions": []})
+                if not slot_existing.get("description") and slot.get("description"):
+                    slot_existing["description"] = slot["description"]
                 slot_existing["mentions"].extend(slot["mentions"])
             for rel in chunk_relations:
                 key = (dg.norm_name(rel["src_name"]), dg.norm_name(rel["dst_name"]),
                        rel["kind"])
                 if key in relations:
                     relations[key]["weight"] += 1.0
+                    if not relations[key].get("description") and rel.get("description"):
+                        relations[key]["description"] = rel["description"]
                     continue
                 relations[key] = dict(rel, weight=1.0)
 
@@ -533,6 +568,10 @@ class Extractor:
             "mentions": sum(len(v["mentions"]) for v in entities.values()),
             "relations": len(relations),
         }
+        result["stats"]["described_entities"] = sum(
+            1 for v in entities.values() if v.get("description"))
+        result["stats"]["described_relations"] = sum(
+            1 for v in relations.values() if v.get("description"))
         if not entities and not relations:
             result.update(
                 collected=True, code="",

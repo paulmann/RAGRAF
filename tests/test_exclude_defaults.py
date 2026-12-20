@@ -208,6 +208,71 @@ for config_name, title in CORPORA:
 
 print()
 print("=" * 78)
+print("6. СВЕДЁННОЕ ВЫРАЖЕНИЕ ШАБЛОНОВ = ПОШТУЧНЫЙ ПЕРЕБОР (кэш util)")
+print("=" * 78)
+
+
+def ref_matches(path: str, patterns) -> str | None:
+    for pat in patterns:
+        if util.glob_match(path, pat):
+            return pat
+    return None
+
+
+def ref_prune(dir_rel: str, patterns) -> str | None:
+    d = util.to_posix(dir_rel).strip("/")
+    for pat in patterns:
+        p = util.to_posix(pat)
+        if p.endswith("/**"):
+            prefix = p[: -len("/**")]
+            if prefix and util.glob_match(d, prefix):
+                return pat
+    return None
+
+
+sample_paths = [
+    "src/Cache/main.py", "src/cache/main.py", "src/cache/x.js",
+    "/src/ragraf/store.py", "src/ragraf/store.py", "node_modules/a/b.js",
+    "docs/node_modules/x.md", "a.min.js", "src/a.min.js", "src/a.min.css",
+    "build/out.txt", "src/build/out.txt", "vendor/lib/x.go", "vendor",
+    ".ragraf/control.sqlite", "sub/.ragraf/db", ".blocked/claims/x.md",
+    "src/.blocked/claims/x.md", ".blockedx/claims/x.md",
+    "src/__pycache__/a.pyc", "backup/file.txt", "my-backup-2026/x.txt",
+    "a.old", "src/a.tmp", "logs/x.log", "src/logs/x.log",
+    "dist/bundle.js", "src/dist/bundle.js", "x.bak-20261213", "C:\\src\\cache\\a.py",
+    "", "src/a.py",
+]
+bad_match = [(p, ref_matches(p, DEFAULT_EXCLUDES), util.matches_any(p, DEFAULT_EXCLUDES))
+             for p in sample_paths
+             if ref_matches(p, DEFAULT_EXCLUDES) != util.matches_any(p, DEFAULT_EXCLUDES)]
+check(not bad_match,
+      "matches_any = поштучный перебор на DEFAULT_EXCLUDES (включая порядок и регистр)",
+      str(bad_match[:3]))
+
+# Перестановка шаблонов меняет «первый совпавший» — и обе реализации обязаны
+# переставить одинаково (ловушка на выражение, потерявшее порядок).
+reversed_patterns = list(reversed(DEFAULT_EXCLUDES))
+bad_order = [(p, ref_matches(p, reversed_patterns), util.matches_any(p, reversed_patterns))
+             for p in sample_paths
+             if ref_matches(p, reversed_patterns) != util.matches_any(p, reversed_patterns)]
+check(not bad_order, "порядок шаблонов решает, как и прежде", str(bad_order[:3]))
+
+check(util.matches_any("src/a.py", []) is None,
+      "пустой набор шаблонов — None, а не падение")
+
+sample_dirs = ["node_modules", "src/cache", "src/Cache", "vendor", "src/vendor",
+               "cache", "bin", "obj", ".ragraf", "src/.ragraf", ".tmp",
+               "src/a/__pycache__", "logs", "src/logs"]
+bad_prune = [(d, ref_prune(d, DEFAULT_EXCLUDES), util.prune_dir(d, DEFAULT_EXCLUDES))
+             for d in sample_dirs
+             if ref_prune(d, DEFAULT_EXCLUDES) != util.prune_dir(d, DEFAULT_EXCLUDES)]
+check(not bad_prune,
+      "prune_dir = поштучный перебор по шаблонам вида **/dir/**", str(bad_prune[:3]))
+check(util.prune_dir("vendor", ["**/*.min.js", "no-slashes"]) is None,
+      "шаблон без /** не режет каталог, как и прежде")
+
+print()
+print("=" * 78)
 print(f"ИТОГ: пройдено {PASS}, провалено {FAIL}")
 print("=" * 78)
 raise SystemExit(0 if FAIL == 0 else 1)

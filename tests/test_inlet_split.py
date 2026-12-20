@@ -20,10 +20,12 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import sys
 import tempfile
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
@@ -312,6 +314,96 @@ def test_scan_and_choose(tmp: pathlib.Path) -> None:
               f"{mix_code} vs {len(code_hits)}")
     finally:
         fac.close() if hasattr(fac, "close") else None
+
+    print("\n=== 10. Читатель не ждёт чужую пересборку ===")
+    from ragraf.catalog import Catalog as CatalogCls
+
+    rev_before = fresh2.reindex_rev
+    cat = CatalogCls()
+    got_lock = cat.acquire_corpus_lock(category, timeout_sec=1.0, poll=0.05)
+    check(got_lock, "замок корпуса взят (имитация живой пересборки)")
+    (root / "docs" / "guide.md").write_text(
+        "# Guide\n\nТретья версия.\n", encoding="utf-8", newline="\n")
+    watch.invalidate_cache(category)
+    t0 = time.perf_counter()
+    fresh_locked = watch.check(cfg, category, auto_reindex=True, force=True,
+                               use_cache=False, lock_wait_sec=0.05)
+    locked_secs = time.perf_counter() - t0
+    check(not fresh_locked.reindexed and fresh_locked.stale,
+          "при занятом замке пересборка не идёт, свежесть stale",
+          f"reindexed={fresh_locked.reindexed} stale={fresh_locked.stale}")
+    check(locked_secs < 10.0, "ожидание замка короткое, а не 120 с",
+          f"{locked_secs:.2f} с")
+    check("индексация уже выполняется другим процессом" in fresh_locked.note,
+          "причина названа", fresh_locked.note)
+    check(f"pid {os.getpid()}" in fresh_locked.note,
+          "причина называет pid держателя", fresh_locked.note)
+    check("ответ по прежней ревизии" in fresh_locked.note,
+          "причина говорит, что ответ по прежней ревизии", fresh_locked.note)
+    check(fresh_locked.inlets_changed == ["docs"],
+          "изменённый вход назван и при занятом замке",
+          str(fresh_locked.inlets_changed))
+
+    fac2 = Facade(cfg, tool="test_inlet_split", telemetry=False, watch=True)
+    try:
+        t0 = time.perf_counter()
+        env_busy = fac2.op_search(query="guide версия", limit=5)
+        busy_secs = time.perf_counter() - t0
+        check(busy_secs < 10.0, "facade-op при занятом замке отвечает быстро",
+              f"{busy_secs:.2f} с")
+        check(bool(env_busy.get("result")), "факты по прежней ревизии есть",
+              str(env_busy.get("found")))
+        fr = env_busy.get("freshness") or {}
+        check(bool(fr.get("stale")), "freshness ответа помечен stale",
+              str(fr.get("stale")))
+        warn = str(fr.get("warning") or "")
+        check("индексация уже выполняется другим процессом" in warn
+              and f"pid {os.getpid()}" in warn,
+              "warning называет держателя замка", warn)
+        check(rev_before and env_busy.get("index_rev") == rev_before,
+              "ответ несёт прежнюю ревизию",
+              f"{env_busy.get('index_rev')} vs {rev_before}")
+    finally:
+        fac2.close() if hasattr(fac2, "close") else None
+    cat.release_corpus_lock(category)
+    watch.invalidate_cache(category)
+    fresh_after = watch.check(cfg, category, auto_reindex=True, force=True,
+                              use_cache=False, lock_wait_sec=0.05)
+    check(fresh_after.reindexed and fresh_after.reindex_mode == "fast",
+          "после снятия замка — fast-пересборка",
+          f"reindexed={fresh_after.reindexed} mode={fresh_after.reindex_mode}")
+    check(fresh_after.inlets_changed == ["docs"],
+          "после снятия замка назван вход docs", str(fresh_after.inlets_changed))
+
+    print("\n=== 11. inlet у grep и search_multi ===")
+    fac3 = Facade(cfg, tool="test_inlet_split", telemetry=False, watch=False)
+    try:
+        g = fac3.op_grep(pattern="t_a")
+        ghits = g.get("result") or []
+        check(bool(ghits), "grep нашёл строки", str(g.get("error")))
+        check(all(h.get("inlet") == inlets.inlet_of(str(h.get("path")))
+                  for h in ghits),
+              "у каждого хита grep есть inlet по inlets.inlet_of",
+              str([(h.get("path"), h.get("inlet")) for h in ghits][:4]))
+        check(any(str(h.get("path")) == "src/a.php" and h.get("inlet") == "code"
+                  for h in ghits),
+              "хит grep кода назван code",
+              str([(h.get("path"), h.get("inlet")) for h in ghits][:4]))
+        m = fac3.op_search_multi(["t_a"], limit=5)
+        mres = m.get("result") or {}
+        mhits = [h for q in (mres.get("queries") or [])
+                 for h in (q.get("hits") or [])]
+        check(bool(mhits), "search_multi (literal) нашёл хиты", str(m.get("error")))
+        check(all(h.get("inlet") == inlets.inlet_of(str(h.get("path")))
+                  for h in mhits),
+              "у каждого хита search_multi есть inlet",
+              str([(h.get("path"), h.get("inlet")) for h in mhits][:4]))
+        check(any(str(h.get("path")) == "src/a.php" and h.get("inlet") == "code"
+                  for h in mhits),
+              "хит search_multi кода назван code",
+              str([(h.get("path"), h.get("inlet")) for h in mhits][:4]))
+    finally:
+        fac3.close() if hasattr(fac3, "close") else None
 
 
 def main() -> int:

@@ -3,6 +3,114 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+## [0.29.0] — 2026-12-21
+
+### Added
+
+- **Multi-corpus hub: verified by measurement; single-corpus `fanout` calls go
+  through the sticky worker; cheap fingerprint freshness.** The multi-corpus mode
+  (federation `fanout.py`, per-thread `FacadePool`, one embedding model per
+  process, corpus as a call argument, MCP dispatcher thread pool, machine-level
+  JVM gate, indexing slots) was checked against its acceptance numbers on
+  19.12.2026 on 54 corpora (8 threads): 54 corpora in one fan-out — 1.83 s warm
+  (cold 5.19 s); 108 corpus tasks warm — 3.70 s; 100 separate single-corpus calls
+  across 8 client threads — 3.48 s; all corpora open — 897 MB; second
+  `index_status` — 0.48 ms; an unknown corpus is named in `not_consulted`.
+  Fixed: (1) `fanout.search` used to spawn its own `ThreadPoolExecutor` per call
+  when `workers < 8` and routed a single-corpus target past the sticky workers
+  (corpus → thread by crc32, facade already open there) — a single target and
+  `workers=1` now use the sticky executor (multi-target `workers=1` runs in the
+  calling thread); 100 separate single-corpus calls 9.63 s → 3.48 s. (2)
+  `check_stale=True` used to run the full content hash per corpus inside the
+  fan-out (13.0 s on 54, budget exhausted, 34 not consulted) — it now uses the
+  cheap fingerprint check (`watch.quick_check`, no file reads): `stale=false`
+  only on proof, otherwise `stale=true` with the reason and a limits note; 54
+  corpora with `check_stale=True` — 4.3 s, 12 not consulted. Boundaries named:
+  five corpora over 5 GB (`iya.ru` lexvec 32.8 GB, `176.99.5.35` 29.4 GB)
+  excluded from the acceptance set; `use_project` remains process-scoped (stdio:
+  one process per client), the corpus is selected per call. No new operations or
+  tools: surface counts unchanged (114/121/33). Check — `tests/test_fanout.py`
+  (40 properties). Document — `docs/03_implementation/MULTI-CORPUS-HUB.md`.
+
+- **Corpus inlets, slice 3: readers do not wait for a rebuild; `inlet` on grep and
+  literal hits.** The guard checked freshness with `run_reindex`, which took the
+  corpus lock with the default 120 s wait: any read of the same corpus during a
+  documents rebuild (callers, impact, search) hung for up to two minutes before
+  answering from the previous revision. Now `run_reindex`/`watch.check` accept
+  `lock_wait_sec` (None keeps 120 s for writers: ensure, index) and the facade
+  guard and explicit `freshness` pass 0.05 s — a busy lock yields `stale=true`
+  with the reason naming the holder (`Catalog.corpus_lock_info`: pid, heartbeat
+  age) and the answer carries the previous revision. `grep` and `search_multi`
+  (literal hits) now carry `inlet` like `search`. No new operations or tools:
+  surface counts unchanged (114/121/33), fingerprint `1bfaad2e8393`. Check —
+  `tests/test_inlet_split.py` (73 properties, incl. the busy-lock bait).
+
+- **Entity and relation descriptions in document-graph extraction
+  (rich-entity-relation-extraction, slice 1).** The extraction prompt now asks
+  for a `description` — a one-sentence retelling, not a quote — on every entity
+  and relation; `quote` stays a mandatory verbatim substring of the chunk, so a
+  description never rescues a fact without a citation (`quote_not_in_chunk`).
+  Additive columns `entity.description` and `entity_relation.description` with
+  a catch-up migration in `docgraph.ensure_schema` (PRAGMA table_info + ALTER
+  TABLE); descriptions are whitespace-collapsed, capped at 240 chars, a
+  non-string gives an empty description while the fact still lands; the first
+  non-empty description per fact wins deterministically. The global level of
+  `doc_search_levels` (`duallevel.facts_of_chunks`) now returns `description`
+  and falls back to a legacy SELECT on a database without the column. Default
+  `llm_prompt_version` bumped `docgraph-v1` → `docgraph-v2` (a new input: old
+  cache answers are not reused). Checks — `tests/test_docgraph_extract.py`,
+  50 properties (19 new: stored descriptions, stats, skipped run keeps them,
+  bait without quote, migration, legacy read, default prompt version).
+
+- **Global questions get top-level community reports (hierarchical communities,
+  slice 1).** A `search` call classified as `global` by the router ("how is it
+  built", "architecture", "subsystem") now carries a `communities_global`
+  block: up to three top-level community reports (`communities` operation,
+  `paths` mode, level 2 of 3), ordered by matched query words (plus glossary
+  terms: «поиск» → search) and then by size, with `matched_tokens`,
+  `matched_members`, `title`, `summary`, `basis` and the build digest. The hits
+  and their order are unchanged — the block is a separate envelope key plus a
+  `limits` line. Capability `community-hierarchy` is enterprise: without it the
+  block arrives with `available=false` and a reason; without `routing.py`
+  (Community build) there is no block at all. The communities build (~260 ms)
+  is cached on the facade per revision (first global search 1.65 s, repeat
+  269 ms on RAGRAF). Checks — `tests/test_communities.py` (33 properties,
+  section 8) and `tests/test_communities_global.py` (16). Surface unchanged
+  (114/121/28/33, fingerprint `1bfaad2e8393`).
+
+### Fixed
+
+- **Federated search freshness no longer eats the answer budget (multi-corpus
+  hub, slice 4).** Measured 20.12.2026 on 54 corpora: `check_stale=True` (the
+  default) took 5.60 s against a 4 s budget and left 12 corpora in
+  `not_consulted` — the per-corpus freshness check ran inside the sticky worker
+  after the search, so one slow tree walk (rdpmon 1.1 s, GIT 0.9 s) held the
+  thread and the queue behind it never started. Now the cheap fingerprint check
+  runs in daemon threads outside the search pool, only for corpora whose search
+  actually succeeded (a `no_index` corpus is never walked — `sysadministrator.ru`
+  cost 6.4 s for nothing), and the queue is closed at the deadline: an unfinished
+  check reports `stale=true` with a budget reason while the corpus keeps its
+  hits. The walk itself was halved: the exclude pattern set is compiled into one
+  regex with a group per pattern (967,363 per-pattern matches on one tree →
+  one match per set; rdpmon scan 2.35 → 1.23 s under profiler). Result:
+  **4.02 s**, `budget_exhausted` **0** (was 12), 49 of 52 checks decided by the
+  deadline. Checks — `tests/test_fanout.py` (48 properties, section 11) and
+  `tests/test_exclude_defaults.py` (29, section 6).
+
+- **Federated search cold start: one glossary parse per process instead of one
+  per facade (multi-corpus hub, slice 5).** Measured 20.12.2026: a cold `fanout`
+  across 54 corpora took 5.03 s against 1.88 s warm; profiling showed the first
+  `op_search` on every fresh pool facade spent ~115 ms of ~155 ms parsing the
+  shared glossary YAML (`glossary.load`) — 54 times per process. The parsed
+  glossary is now cached per process by (path, size, mtime_ns); edits get a new
+  key, errors are not cached. Result: cold fanout **3.15 s** (was 4.97–5.03 s),
+  first search on a new facade 155 → 39 ms (warm 25 ms). Check —
+  `tests/test_glossary_terms.py`, 40 properties (section 8: same object, an
+  edited file is re-parsed, an error does not stick, different paths are
+  separate entries).
+
 ## [0.28.0] — 2026-12-19
 
 ### Added
@@ -3024,7 +3132,7 @@ changes below belong to stage 11, not to 0.5.6-original.
   publication. Rights granted earlier are not revoked; a copy of the history is kept
   in the rights holder's archive. Links to withdrawn tags were removed from this file.
 
-## [Unreleased]
+## Pre-release stage notes — stages X1–X6 (2026-11-09)
 
 ### Added — pinning the operation signature (stage X6, 2026-11-09)
 - **Capability `contract-pin`** (enterprise): the canonical hash of the operation
