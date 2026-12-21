@@ -48,7 +48,7 @@ cases:
 | `bench` | ожидаемые пути задач бенчмарка | тот же `file`, при `machine: true` |
 
 **Трасса.** Шаги — это `op` из журнала вызовов сеанса (`usage_call`,
-`src/ragraf/telemetry.py:297`). Обход — это **решение гейта**: `deny` или `ask`
+`src/ragraf/telemetry.py:301`). Обход — это **решение гейта**: `deny` или `ask`
 по запрещённому виду вызова (`file_search`, `read`). Решения уже пишутся гейтом
 (`src/ragraf/gate.py:488`), но прочитать их извне было нельзя; добавлен
 читатель `GateState.decisions` (`src/ragraf/gate.py:469`) — второго журнала решений не

@@ -119,6 +119,10 @@ class CallRecord:
     # (операция без объявления, старая запись журнала): «не наблюдалось» и
     # «совпало» — разные состояния, и первое не должно выглядеть вторым.
     observed_hash: str = ""
+    # served-context-journal: JSON состава контекста, дошедшего до промпта
+    # (хиты выдачи: rank, score, chunk_id, in_prompt, cut). Пусто — операция
+    # не строила промпт (или старая запись журнала — «не записывалось»).
+    served_context: str = ""
 
     @property
     def est_tokens(self) -> int:
@@ -357,6 +361,12 @@ class Telemetry:
                 "ALTER TABLE usage_call ADD COLUMN observed_hash TEXT")
         except Exception:
             pass   # колонка уже есть: это норма при повторном запуске
+        # served-context-journal: состав контекста, дошедшего до промпта.
+        try:
+            self.control.conn.execute(
+                "ALTER TABLE usage_call ADD COLUMN served_context TEXT")
+        except Exception:
+            pass   # колонка уже есть: это норма при повторном запуске
         for column in ("stale", "missed", "replaces_chars"):
             try:
                 self.control.conn.execute(
@@ -456,8 +466,8 @@ class Telemetry:
                        found, fact_count, facts_with_span, result_chars, est_tokens,
                        replaces, replaces_chars, error, tool, agent, agent_kind, task,
                        arg_hash, arg_digest, token_id, token_label,
-                       stale, missed, observed_hash)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       stale, missed, observed_hash, served_context)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.session_id,
                 time.time(),
@@ -490,6 +500,7 @@ class Telemetry:
                 1 if rec.stale else 0,
                 1 if rec.missed else 0,
                 rec.observed_hash or None,
+                rec.served_context or None,
             ),
         )
 
@@ -676,6 +687,18 @@ class Telemetry:
             saved_calls = int(saved_row["saved"] or 0) if saved_row else 0
         except Exception:
             saved_calls = 0
+        # served-context-journal: сколько вызовов записало состав контекста,
+        # дошедшего до промпта. Ноль на старой базе (нет колонки или записей
+        # ещё не было) — это «не записывалось», а не ошибка.
+        try:
+            served_sql = (
+                f"SELECT COUNT(*) AS c FROM usage_call {where} "
+                + ("AND " if where else "WHERE ")
+                + "served_context IS NOT NULL AND served_context <> ''")
+            served_row = conn.execute(served_sql, params).fetchone()
+            served_context_calls = int(served_row["c"] or 0) if served_row else 0
+        except Exception:
+            served_context_calls = 0
         # Доля попаданий считается ПО ВЫЗОВАМ, а не по операциям: «операция
         # приносила факты хоть раз» и «вызов принёс факт» — разные утверждения,
         # и подмена дала бы hit_rate 0,0135 вместо настоящей доли (измерено).
@@ -939,6 +962,9 @@ class Telemetry:
             "misses": misses,
             "stale_served": stale_served,
             "saved_calls": saved_calls,
+            # served-context-journal: число вызовов с записанным составом
+            # контекста, дошедшего до промпта (usage_call.served_context).
+            "served_context_calls": served_context_calls,
             "saves_reading": bool(READ_REPLACING_OPS),
             "saved_calls_note": (
                 "saved_calls — вызовы, заменившие чтение файлов или поиск по ним: "

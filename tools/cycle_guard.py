@@ -39,6 +39,7 @@ from pathlib import Path
 DEFAULT_APPDATA = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
 
 CLEAR, BUSY, APPROVAL, STALE, UNKNOWN = 0, 10, 11, 12, 2
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def find_db(explicit: str | None) -> Path | None:
@@ -113,6 +114,88 @@ def last_activity_minutes(con: sqlite3.Connection, session: str | None) -> float
     return (dt.datetime.now(dt.timezone.utc) - moment).total_seconds() / 60.0
 
 
+def _same_tree(workspace: str | None) -> bool:
+    """Рабочий корень прогона — это то же дерево, что у этого инструмента."""
+    if not workspace:
+        return False
+    try:
+        a = os.path.normcase(os.path.normpath(str(workspace)))
+        b = os.path.normcase(os.path.normpath(str(ROOT)))
+    except (TypeError, ValueError):
+        return False
+    return a == b
+
+
+def _task_label(con: sqlite3.Connection, session: str) -> str:
+    """Метка задачи, которой принадлежит сессия (пусто — ручная/без метки)."""
+    try:
+        row = con.execute(
+            "select t.label from scheduled_occurrences o join scheduled_tasks t"
+            " on t.task_id = o.task_id"
+            " where o.execution_session_id = ? or o.linked_session_id = ?"
+            " order by o.planned_at_ms desc limit 1", (session, session)).fetchone()
+    except sqlite3.Error:
+        try:
+            row = con.execute(
+                "select t.label from scheduled_occurrences o join scheduled_tasks t"
+                " on t.task_id = o.task_id"
+                " where o.execution_session_id = ?"
+                " order by o.planned_at_ms desc limit 1", (session,)).fetchone()
+        except sqlite3.Error:
+            return ""
+    return str(row[0] or "") if row else ""
+
+
+def foreign_active(con: sqlite3.Connection, my_session: str | None, my_run: str | None,
+                   exclude_session: str | None, idle_minutes: float = 20.0) -> dict | None:
+    """Свежий активный прогон ДРУГОЙ задачи в том же рабочем дереве.
+
+    Замер 21.12.2026: цикл 01:00 стартовал, пока шёл ручной прогон выпуска
+    (его run — другая задача, другая сессия). Страж смотрел только свою
+    задачу (last_attempt) и отвечал «свободно», цикл начал писать в дерево
+    посреди выпуска. Здесь — строки work_runs того же workspace_root;
+    молчащие дольше idle_minutes не блокируют (упавший прогон не должен
+    останавливать циклы).
+    """
+    try:
+        rows = con.execute(
+            "select r.run_id, r.session_id, r.status, r.workspace_root,"
+            " (select max(e.committed_at) from neutral_session_entries e"
+            "   where e.session_id = r.session_id) as last_at"
+            " from work_runs r where r.status in ('running','waiting_approval','queued')"
+            " order by r.created_at desc limit 40").fetchall()
+    except sqlite3.Error:
+        return None
+    now = dt.datetime.now(dt.timezone.utc)
+    for run_id, session, status, workspace, last_at in rows:
+        if my_run and str(run_id) == my_run:
+            continue
+        if my_session and str(session) == my_session:
+            continue
+        if exclude_session and str(session) == exclude_session:
+            continue
+        if not _same_tree(workspace):
+            continue
+        age = None
+        if last_at:
+            try:
+                moment = dt.datetime.fromisoformat(str(last_at).replace("Z", "+00:00"))
+                if moment.tzinfo is None:
+                    moment = moment.replace(tzinfo=dt.timezone.utc)
+                age = (now - moment).total_seconds() / 60.0
+            except ValueError:
+                age = None
+        if age is not None and age <= idle_minutes:
+            label = _task_label(con, str(session))
+            low = label.lower()
+            if label and "ideas" not in low and "выпуск" not in low:
+                # Читающие задачи (сторож, git-бот, roadmap) дерево не пишут —
+                # цикл из-за них не пропускается.
+                continue
+            return {"run": str(run_id), "session": str(session), "status": str(status), "age": age}
+    return None
+
+
 def durations(con: sqlite3.Connection, task_id: str, limit: int = 12) -> list[float]:
     """Минуты успешных прогонов задачи: по ним видно, влезает ли окно."""
     rows = list(con.execute(
@@ -151,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         attempt = last_attempt(con, task_id, skip_session=my_session)
         run = last_run(con, attempt["session"] if attempt else None, exclude_run=my_run)
         idle = last_activity_minutes(con, attempt["session"] if attempt else None)
+        other = foreign_active(con, my_session, my_run,
+                               attempt["session"] if attempt else None, args.idle_minutes)
         done = durations(con, task_id)
     finally:
         con.close()
@@ -184,6 +269,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             verdict = BUSY
             reason = (f"run {str(run['run'])[:8]} идёт, активность {('%.0f мин назад' % idle) if idle is not None else 'не измерена'}")
+
+    if verdict == CLEAR and other:
+        verdict = BUSY
+        reason = (f"другой прогон RAGRAF в этом дереве: run {other['run'][:8]} "
+                  f"(сессия {other['session'][:8]}) идёт, активность {other['age']:.0f} мин назад")
 
     advice = ""
     if done and budget:

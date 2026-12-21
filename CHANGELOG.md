@@ -5,6 +5,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-21
+
+### Added
+
+- **Served-context journal: what actually reached the prompt.** `answer` now
+  returns `served_context` in the envelope and writes it to the call journal
+  (`usage_call.served_context`, catch-up column): for every search hit before
+  truncation — `rank` and `score` — plus `chunk_id`, `path`, `start_line`,
+  `end_line`, `in_prompt` and `cut` (`passages` / `max_passages` /
+  `prompt_chars` / empty). `generate.context_trace` computes the trace from
+  the same `build_prompt` blocks the model sees, so a document dropped at the
+  top-k boundary is told apart from one that was in the prompt. Migration
+  adds the column (old rows keep NULL — "not recorded"); `usage` summary adds
+  `served_context_calls`. No new operations or tools: surface unchanged
+  (114/121/33, fingerprint `1bfaad2e8393`). Check —
+  `tests/test_generate.py` (103 properties). Document —
+  `docs/03_implementation/ANSWER-LAYER.md`.
+
+### Fixed
+
+- **Cycle guard sees another RAGRAF run in the same tree.** Measured 21.12.2026:
+  the weekday 01:00 cycle started while the release run (another task, another
+  session, continued after a host restart) was still in progress — `cycle_guard`
+  looked only at the last occurrence of its own task and answered "free", so the
+  cycle began writing into the tree during the release. `foreign_active()` now
+  also reads fresh active runs (`running`/`waiting_approval`/`queued`) whose
+  `workspace_root` is this tree: a writer task (label with `Ideas` or `выпуск`)
+  or an unlabelled manual session with activity not older than `--idle-minutes`
+  yields verdict 10 naming the run; read-only tasks (schedule keeper, git bot,
+  roadmap) and silent runs are ignored. Check — `tests/test_cycle_guard.py`
+  (15 properties, 3 new).
+
 ## [0.29.0] — 2026-12-21
 
 ### Added

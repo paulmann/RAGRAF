@@ -39,8 +39,8 @@
 | запись слоя происхождения в лексическое хранилище | `src/ragraf/provenance.py:360` |
 | сборка производных фактов из документов | `src/ragraf/provenance.py:473` |
 | обратный обход: на что влияет факт | `src/ragraf/provenance.py:725` |
-| операция «что было верно на дату» | `src/ragraf/facade.py:7743` |
-| операция «от чего зависит утверждение» | `src/ragraf/facade.py:7782` |
+| операция «что было верно на дату» | `src/ragraf/facade.py:7750` |
+| операция «от чего зависит утверждение» | `src/ragraf/facade.py:7789` |
 | набор проверок (42 свойства) | `tests/test_provenance.py` |
 | документ возможности | `docs/03_implementation/DOC-PROVENANCE.md` |
 
@@ -106,7 +106,7 @@
 | загрузка якорей всего корпуса | `src/ragraf/anchors.py:277` |
 | закрытый список видов дрейфа (11 видов) | `src/ragraf/contracts.py:69` |
 | сверка манифеста, якорей и графа | `src/ragraf/contracts.py:698` |
-| операция с полем `source` (manifest / anchors / both) | `src/ragraf/facade.py:1865` |
+| операция с полем `source` (manifest / anchors / both) | `src/ragraf/facade.py:1872` |
 | набор проверок (35 свойств) | `tests/test_contracts_anchors.py` |
 | документ возможности | `docs/03_implementation/CONTRACT-ANCHORS.md` |
 
@@ -140,7 +140,7 @@
 | парный прогон `quality_pair` | `src/ragraf/quality_loop.py:711` |
 | чтение решений гейта (не второй журнал) | `src/ragraf/gate.py:469` |
 | запись решения гейта | `src/ragraf/gate.py:488` |
-| операция `quality_pair` | `src/ragraf/facade.py:11081` |
+| операция `quality_pair` | `src/ragraf/facade.py:11094` |
 | инструмент `ragraf_quality_pair` | `src/ragraf/mcp_server.py:843` |
 | набор проверок (49 свойств) | `tests/test_quality_cases.py` |
 | документ возможности | `docs/03_implementation/QUALITY-CASES.md` |
@@ -176,9 +176,9 @@
 | предел чтения файлов на прогон | `src/ragraf/preflight.py:42` |
 | закрытый список видов отказа (9 видов) | `src/ragraf/util.py:682` |
 | единый следующий шаг отказа | `src/ragraf/util.py:735` |
-| операция `preflight` | `src/ragraf/facade.py:1979` |
-| подсказка «в каком конфиге дело» | `src/ragraf/facade.py:9461` |
-| отказ «индекса нет» | `src/ragraf/facade.py:9470` |
+| операция `preflight` | `src/ragraf/facade.py:1986` |
+| подсказка «в каком конфиге дело» | `src/ragraf/facade.py:9468` |
+| отказ «индекса нет» | `src/ragraf/facade.py:9477` |
 | инструмент `ragraf_preflight` | `src/ragraf/mcp_server.py:782` |
 | флаг выборки в командной строке | `src/ragraf/cli.py:3613` |
 | набор проверок (34 свойства) | `tests/test_preflight.py` |
@@ -211,9 +211,9 @@
 | наблюдение хеша на вызове и `pin_mismatch` | `src/ragraf/pin.py:562` |
 | `pin_break` — только после расхождения, и только первый вызов | `src/ragraf/pin.py:633` |
 | состояние пинов, расхождения, события | `src/ragraf/pin.py:1344` |
-| догоняющая миграция колонки `observed_hash` | `src/ragraf/telemetry.py:357` |
-| операция `contract_pin_status` | `src/ragraf/facade.py:2292` |
-| операция `contract_pin_approve` | `src/ragraf/facade.py:2361` |
+| догоняющая миграция колонки `observed_hash` | `src/ragraf/telemetry.py:361` |
+| операция `contract_pin_status` | `src/ragraf/facade.py:2299` |
+| операция `contract_pin_approve` | `src/ragraf/facade.py:2368` |
 | разбор новых операций в командной строке | `src/ragraf/cli.py:1478` |
 | инструмент `ragraf_contract_pin_status` | `src/ragraf/mcp_server.py:652` |
 | инструмент `ragraf_contract_pin_approve` | `src/ragraf/mcp_server.py:735` |

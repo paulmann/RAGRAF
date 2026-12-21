@@ -172,9 +172,14 @@ for h in (plain.get("result") or []):
                   "текст взят из индекса", str(out[0].get("text_source")))
             check(bool((out[0].get("text") or "").strip()), "текст не пуст")
     else:
-        check(h.get("source_kind") == "doc",
-              f"хит без узла — чанк документа: {h['path']}", str(h.get("source_kind")))
-        check(bool(cid), f"у чанка документа есть идентификатор: {h['path']}", str(cid))
+        # Без узла бывают два законных вида чанка: документ ("doc") и текстовое
+        # окно файла, не давшего ни одного символа ("file", indexer: source_kind="file").
+        # Прежняя редакция ждала только "doc" и падала, когда в тройку попадал
+        # скрипт верхнего уровня (21.12.2026: tools/update_agents_ops.py).
+        check(h.get("source_kind") in ("doc", "file"),
+              f"хит без узла — чанк документа или текстовое окно: {h['path']}",
+              str(h.get("source_kind")))
+        check(bool(cid), f"у чанка без узла есть идентификатор: {h['path']}", str(cid))
     by_chunk = facade.op_code(entry_ids=cid)
     check(by_chunk.get("found") is True, f"chunk_id разрешился: {h['path']}",
           str(by_chunk.get("error")))

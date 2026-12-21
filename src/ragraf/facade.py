@@ -1536,6 +1536,12 @@ class Facade:
             # платит разбором AST. Пустая строка — «объявление недоступно»,
             # и это отличается от «хеш совпал».
             observed = self._observed_hash(name)
+            served = ""
+            if isinstance(data, dict) and data.get("served_context"):
+                try:
+                    served = util.dumps(data.get("served_context"))
+                except Exception:
+                    served = ""
             self.telemetry.record(
                 CallRecord(
                     op=name[3:] if name.startswith("op_") else name,
@@ -1554,6 +1560,7 @@ class Facade:
                     arg_digest=arg_digest,
                     replaces_chars=saved_chars,
                     observed_hash=observed,
+                    served_context=served,
                 )
             )
             if observed:
@@ -10682,10 +10689,16 @@ class Facade:
         rev = self.current_rev()
         texts = {str(hit["chunk_id"]): self.lexvec._chunk_text(rev, str(hit["chunk_id"]))
                  for hit in hits}
-        passages = module.passages_from_hits(hits, texts)[:max(1, int(max_passages or 8))]
+        selected = module.passages_from_hits(hits, texts)
+        passages = selected[:max(1, int(max_passages or 8))]
         env.extra["mode"] = str(mode or "auto")
         env.extra["passages"] = len(passages)
         env.extra["search_found"] = bool(found.get("found"))
+        # Состав контекста, дошедшего до промпта (served-context-journal):
+        # ранги и score ДО усечения на пассажи и судьба каждого хита. Ставится
+        # до ранних отказов, чтобы и отказ без пассажей был виден в журнале.
+        env.extra["served_context"] = module.context_trace(
+            hits, selected, passages, module.build_prompt(text_question, passages))
         if not passages:
             env.found = False
             env.error = ("нет пассажей с текстом: цитировать нечего "

@@ -179,6 +179,44 @@ def main() -> int:
             raised = True
         check("неизвестная метка задачи — отказ (не молчаливое «свободно»)", raised)
 
+        # 10. Прогон ДРУГОЙ задачи в том же дереве (замер 21.12.2026: цикл 01:00
+        # стартовал посреди ручного прогона выпуска).
+        def build_other(path: pathlib.Path, idle: float) -> None:
+            con = sqlite3.connect(path)
+            con.executescript(SCHEMA)
+            con.execute("insert into scheduled_tasks values (?,?,?,?,?)",
+                        ("task-ideas", "RAGRAF Ideas — тест", '{"timeoutSeconds": 12600}', None, "enabled"))
+            con.execute("insert into work_runs values (?,?,?,?,?,?)",
+                        ("run-other", "session-other", "running", iso(0), iso(0), str(guard.ROOT)))
+            con.execute("insert into neutral_session_entries values (?,?)",
+                        ("session-other", iso(idle)))
+            con.commit()
+            con.close()
+
+        db_other = tmpdir / "other_fresh.sqlite"
+        build_other(db_other, idle=1)
+        with_own_identity()
+        check("активный прогон другой задачи в этом дереве — занято (код 10)",
+              guard.main(["--task", "RAGRAF Ideas", "--db", str(db_other)]) == guard.BUSY)
+
+        db_other_old = tmpdir / "other_silent.sqlite"
+        build_other(db_other_old, idle=90)
+        check("молчащий 90 мин прогон другой задачи — не блокирует (код 0)",
+              guard.main(["--task", "RAGRAF Ideas", "--db", str(db_other_old),
+                          "--idle-minutes", "20"]) == guard.CLEAR)
+
+        db_reader = tmpdir / "other_reader.sqlite"
+        build_other(db_reader, idle=1)
+        con = sqlite3.connect(db_reader)
+        con.execute("insert into scheduled_tasks values (?,?,?,?,?)",
+                    ("task-watch", "RAGRAF · сторож расписания (тест)", "{}", None, "enabled"))
+        con.execute("insert into scheduled_occurrences values (?,?,?,?)",
+                    ("occ-watch", "task-watch", 1, "session-other"))
+        con.commit()
+        con.close()
+        check("свежий прогон читающей задачи (сторож) — не блокирует (код 0)",
+              guard.main(["--task", "RAGRAF Ideas", "--db", str(db_reader)]) == guard.CLEAR)
+
     without_identity()
     print("-" * 70)
     print(f"ИТОГ: пройдено {CHECKS - FAILED}, провалено {FAILED}")

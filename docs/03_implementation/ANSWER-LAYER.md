@@ -5,7 +5,7 @@
 > цитатам». Реализовано 11.12.2026.
 > Модуль: `src/ragraf/generate.py`; операции `answer`, `answer_rubric`, `answer_validator_regressions`;
 > инструменты `ragraf_answer`, `ragraf_answer_rubric`, `ragraf_answer_validator_regressions`;
-> проверка `tests/test_generate.py` (78 свойств).
+> проверка `tests/test_generate.py` (103 свойства).
 
 ## 1. Задача
 
@@ -107,7 +107,38 @@ Faithfulness-гейт не бесплатен: отвергая ссылку в�
 регрессией, отвергнутый ответ не заслоняет исправление, смешанные ссылки дают
 отказ с кодом).
 
-## 8. Что осталось
+## 8. Журнал состава контекста (served-context-journal, 21.12.2026)
+
+**Зачем.** По выдаче поиска не видно, потерялся документ на границе top-k
+(retrieval) или был в промпте и проигнорирован (generation). Теперь ответ
+`answer` несёт `served_context` в конверте и пишет его в журнал вызовов
+(`usage_call.served_context`).
+
+**Что в записи.** Для каждого хита выдачи ДО усечения на пассажи: `rank`
+(позиция выдачи), `score`, `chunk_id`, `path`, `start_line`, `end_line`, а
+также `in_prompt` (блок есть в промпте целиком или началом) и `cut`:
+`""` — блок в промпте целиком; `"prompt_chars"` — пассаж выбран, но обрезан
+пределом `MAX_PROMPT_CHARS` (или не влез вовсе); `"max_passages"` — пассаж
+был, но срез не взял; `"passages"` — в пассажи не попал (нет текста/адреса
+или предел `passages_from_hits`).
+
+**Где.** `generate.context_trace` (`src/ragraf/generate.py`) считает trace по
+тем же блокам, что печатает `build_prompt` (`_passage_block`); `op_answer`
+ставит `env.extra["served_context"]` (верхний уровень конверта, не тело
+ответа); `facade._record` кладёт его JSON в `CallRecord.served_context`;
+`telemetry` добавляет колонку догоняющей миграцией (старые записи — NULL,
+«не записывалось») и поле `served_context_calls` в сводку `usage`.
+
+**Дисциплина.** Промпт и проверка ответа не меняются; обычный `search`
+колонку не заполняет; без лицензии enterprise (community) `answer`
+отказывает как прежде — trace не считается и не пишется. Схема журнала: та же
+догоняющая миграция, что и `observed_hash`. Проверка —
+`tests/test_generate.py` (103 свойства), разделы `context_trace` и
+`served_context_journal`/`served_context_migration`; приманки: хит без
+текста чанка (`cut=passages`), обрезка `MAX_PROMPT_CHARS`, старая база без
+колонки, отказ издания.
+
+## 9. Что осталось
 
 1. ~~Оценка качества ответов на размеченном наборе~~ — сделано: `answer_rubric`
    (раздел 6), набор `bench/answer_rubric.yaml`; цена валидатора — раздел 7.
