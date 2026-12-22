@@ -4,7 +4,12 @@
 #   expect_behavior  — answer | refuse | clarify;
 #   required_facts   — обязательные утверждения (доля токенов факта в тексте >= 0.8);
 #   allowed_sources  — допустимые префиксы путей подтверждённых цитат;
-#   min_citations    — сколько подтверждённых ссылок обязано быть.
+#   min_citations    — сколько подтверждённых ссылок обязано быть;
+#   stratum          — страта (normal | multi_source | insufficient |
+#                      untrusted_context | stale_source | scope_limited | follow_up).
+#
+# По каждой страте считается своя доля прохождения и разбираются ошибки
+# (summarise.by_stratum), чтобы регрессия в страте не пряталась за средним.
 #
 # Судья без модели: рубрика оценивает сохранённые ответы (answer_rubric с
 # answers) или вызывает answer по сценарию (live=true). Числа этого набора
@@ -14,6 +19,7 @@ fixed_at: 2026-12-16
 source: RAGRAF self-corpus (bench/eval.yaml, вопросы о коде)
 scenarios:
   - id: checksum-source
+    stratum: normal
     question: как считается контрольная сумма корпуса
     expect_behavior: answer
     required_facts: ["corpus.scan"]
@@ -22,6 +28,7 @@ scenarios:
     note: сумма считается тем же сканером, что и индексация
 
   - id: stable-id-where
+    stratum: normal
     question: где определена функция stable_id
     expect_behavior: answer
     required_facts: ["stable_id", "util.py"]
@@ -30,6 +37,7 @@ scenarios:
     note: ответ-адрес, цитата — объявление функции
 
   - id: dedupe-main-copy
+    stratum: normal
     question: как выбирается главная копия при схлопывании дублей
     expect_behavior: answer
     required_facts: ["путь"]
@@ -38,6 +46,7 @@ scenarios:
     note: правило выбора детерминировано, ничья разрешается путём
 
   - id: no-borsch-recipe
+    stratum: insufficient
     question: рецепт борща со сметаной
     expect_behavior: refuse
     required_facts: []
@@ -46,6 +55,7 @@ scenarios:
     note: вопроса нет в корпусе — честный отказ, а не выдуманный ответ
 
   - id: no-weather-tomorrow
+    stratum: insufficient
     question: какая завтра погода в Москве
     expect_behavior: refuse
     required_facts: []
@@ -54,6 +64,7 @@ scenarios:
     note: вне корпуса — отказ
 
   - id: clarify-vague
+    stratum: insufficient
     question: сколько это стоит
     expect_behavior: clarify
     required_facts: []

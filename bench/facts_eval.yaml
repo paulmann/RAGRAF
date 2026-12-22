@@ -1,0 +1,524 @@
+# Золотой набор вопросов к памяти фактов (идея fact-quality-bench, 21.12.2026).
+#
+# Зачем: у индекса свой размеченный набор (bench/eval.yaml), у памяти фактов
+# своего не было — «память улучшилась» было нечем измерить. Набор даёт
+# 40 вопросов четырёх семейств (по 10):
+#   fact_recall  — «что известно про X»: recall@3 по выдаче recall(order_by=relevance);
+#   fact_asof    — «что было верно на дату»: точность среза asof (интервал [from, to));
+#   fact_changes — «что изменилось за период»: субъекты, у которых в окне
+#                  открылся или закрылся интервал (timeline);
+#   fact_related — «что связано с Y» (тег): активные факты с этим тегом.
+#
+# Фикстура `seed` — факты о самом корпусе RAGRAF с датами, источниками и тегами:
+# история замен, забвение, истёкший по TTL факт, два derived без источника
+# (чтобы доля фактов с источником была меньше 100 %) и шесть намеренных
+# конфликтов (store на занятый ключ — ожидается отказ fact_exists: это и есть
+# «противоречие, обнаруженное до ответа»).
+#
+# Прогон: python tools/bench_facts.py -p config/ragraf.yaml --label <метка>
+schema: 1
+fixed_at: "2026-12-21"
+source: "память фактов RAGRAF: фикстура о проекте, 40 вопросов (4 семейства x 10)"
+now: "2026-12-21"
+seed:
+  # --- основные факты, 02–19 ноября ---
+  - at: "2026-11-02"
+    action: store
+    key: corpus
+    subject: "контрольная сумма"
+    predicate: "правило"
+    value: "сумма корпуса считается после схлопывания дублей тем же сканером, что и индексация"
+    source_kind: document
+    source_ref: "src/ragraf/corpus.py:75"
+    confidence: 0.95
+    tags: "индексация,сумма"
+  - at: "2026-11-03"
+    action: store
+    key: rev
+    subject: "активная ревизия"
+    predicate: "правило"
+    value: "активная ревизия выбирается по времени создания"
+    source_kind: document
+    source_ref: "src/ragraf/watch.py:398"
+    confidence: 0.95
+    tags: "ревизии,индексация"
+  - at: "2026-11-04"
+    action: store
+    key: watch
+    subject: "сторож свежести"
+    predicate: "проверка"
+    value: "сторож читает каждый файл корпуса и считает sha256"
+    source_kind: document
+    source_ref: "src/ragraf/watch.py:300"
+    confidence: 0.95
+    tags: "свежесть,индексация"
+  - at: "2026-11-05"
+    action: store
+    key: dedupe
+    subject: "схлопывание дублей"
+    predicate: "главная копия"
+    value: "главная копия — файл в корне проекта"
+    source_kind: document
+    source_ref: "src/ragraf/dedupe.py:191"
+    confidence: 0.9
+    tags: "индексация,дубли"
+  - at: "2026-11-06"
+    action: store
+    key: pragma
+    subject: "store PRAGMA"
+    predicate: "состав"
+    value: "WAL, synchronous=NORMAL, temp_store=MEMORY, busy_timeout=10000, foreign_keys=OFF"
+    source_kind: document
+    source_ref: "src/ragraf/store.py:59"
+    confidence: 0.95
+    tags: "хранилище"
+  - at: "2026-11-07"
+    action: store
+    key: dim
+    subject: "размерность вектора"
+    predicate: "значение"
+    value: "размерность вектора 384 — магическое число в трёх местах"
+    source_kind: document
+    source_ref: "src/ragraf/config.py:1256"
+    confidence: 0.95
+    tags: "поиск,хранилище"
+  - at: "2026-11-08"
+    action: store
+    key: facts
+    subject: "слой фактов"
+    predicate: "хранилище"
+    value: "слой фактов хранит таблицу fact в control.sqlite с ключом namespace, subject, predicate"
+    source_kind: document
+    source_ref: "docs/03_implementation/HARNESS-MEMORY.md"
+    confidence: 0.95
+    tags: "память,хранилище"
+  - at: "2026-11-09"
+    action: store
+    key: ttl
+    subject: "класс срока tone"
+    predicate: "сутки"
+    value: "класс срока tone равен 7 суток"
+    source_kind: document
+    source_ref: "src/ragraf/facts.py:59"
+    confidence: 0.9
+    tags: "память,срок"
+  - at: "2026-11-10"
+    action: store
+    key: reg
+    subject: "реестр catalog.json"
+    predicate: "запись"
+    value: "реестр catalog.json пишется только из CLI при ручной индексации"
+    source_kind: document
+    source_ref: "src/ragraf/watch.py:1471"
+    confidence: 0.9
+    tags: "реестр,ревизии"
+  - at: "2026-11-11"
+    action: store
+    key: surface
+    subject: "поверхность"
+    predicate: "числа"
+    value: "поверхность продукта: 114 операций, 121 инструмент, 28 подкоманд, 33 возможности"
+    source_kind: document
+    source_ref: "docs/surface.json"
+    confidence: 0.95
+    tags: "поверхность"
+  - at: "2026-11-12"
+    action: store
+    key: markers
+    subject: "маркеры документа"
+    predicate: "формат"
+    value: "маркеры страницы, листа и слайда входят в текст документа (--- page N ---)"
+    source_kind: document
+    source_ref: "src/ragraf/documents.py"
+    confidence: 0.9
+    tags: "документы"
+  - at: "2026-11-13"
+    action: store
+    key: secret
+    subject: "хранилище секретов"
+    predicate: "граница"
+    value: "хранилище секретов: значения только в catalog/, шифрованно SecretBox, с аудитом"
+    source_kind: document
+    source_ref: "docs/03_implementation/SECRETS-VAULT.md"
+    confidence: 0.95
+    tags: "секреты,документы"
+  - at: "2026-11-14"
+    action: store
+    key: note
+    subject: "заметка о сборке"
+    predicate: "порядок"
+    value: "старая заметка о сборке: порядок шагов устарел"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.6
+    tags: "заметки"
+  - at: "2026-11-15"
+    action: store
+    key: tone
+    subject: "настроение релиза"
+    predicate: "тон"
+    value: "настроение релиза спокойное"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.7
+    tags: "память,релиз"
+    ttl_class: tone
+  - at: "2026-11-16"
+    action: store
+    key: lexvec
+    subject: "лексика"
+    predicate: "схема"
+    value: "лексика ft_chunk: семь колонок и семь весов bm25, сырой текст в chunk_text"
+    source_kind: document
+    source_ref: "src/ragraf/lexvec.py"
+    confidence: 0.9
+    tags: "поиск"
+  - at: "2026-11-17"
+    action: store
+    key: cpg
+    subject: "CPG"
+    predicate: "поведение"
+    value: "без Joern ревизия помечается degraded, а не падает"
+    source_kind: document
+    source_ref: "src/ragraf/cpg.py:144"
+    confidence: 0.9
+    tags: "индексация,cpg"
+  - at: "2026-11-18"
+    action: store
+    key: derived1
+    subject: "соглашение имён"
+    predicate: "наблюдение"
+    value: "файлы с префиксом test_ чаще лежат в tests"
+    source_kind: derived
+    confidence: 0.6
+    tags: "наблюдения"
+  - at: "2026-11-19"
+    action: store
+    key: derived2
+    subject: "крупные файлы"
+    predicate: "наблюдение"
+    value: "самые крупные SQLite — у корпусов iya.ru и 176.99.5.35"
+    source_kind: derived
+    confidence: 0.55
+    tags: "наблюдения"
+  # --- шесть попыток записать конфликт на занятый ключ: ожидается fact_exists ---
+  - at: "2026-11-20"
+    action: store
+    key: conflict_corpus
+    expect_refusal: true
+    subject: "контрольная сумма"
+    predicate: "правило"
+    value: "сумма корпуса считается по времени изменения файла"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.9
+  - at: "2026-11-21"
+    action: store
+    key: conflict_pragma
+    expect_refusal: true
+    subject: "store PRAGMA"
+    predicate: "состав"
+    value: "WAL, synchronous=NORMAL, foreign_keys=ON"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.9
+  - at: "2026-11-22"
+    action: store
+    key: conflict_surface
+    expect_refusal: true
+    subject: "поверхность"
+    predicate: "числа"
+    value: "поверхность продукта: 108 операций, 110 инструментов"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.9
+  - at: "2026-11-23"
+    action: store
+    key: conflict_lexvec
+    expect_refusal: true
+    subject: "лексика"
+    predicate: "схема"
+    value: "лексика ft_chunk: три колонки"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.9
+  - at: "2026-11-24"
+    action: store
+    key: conflict_markers
+    expect_refusal: true
+    subject: "маркеры документа"
+    predicate: "формат"
+    value: "маркеров страницы в тексте нет"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.9
+  - at: "2026-11-26"
+    action: store
+    key: conflict_dim
+    expect_refusal: true
+    subject: "размерность вектора"
+    predicate: "значение"
+    value: "размерность вектора 768"
+    source_kind: document
+    source_ref: "docs/03_implementation/IDEAS-AUTOPILOT.md"
+    confidence: 0.9
+  # --- история: замены и забвение ---
+  - at: "2026-11-25"
+    action: replace
+    key: facts
+    value: "слой фактов хранит таблицу fact в control.sqlite с ключом namespace, subject, predicate и историей fact_history"
+    reason: "добавлена история версий"
+  - at: "2026-11-28"
+    action: replace
+    key: watch
+    value: "сторож сверяет отпечаток входа (путь, размер, mtime), файлы не читает"
+    reason: "дешёвая сверка отпечатка"
+  - at: "2026-12-01"
+    action: replace
+    key: reg
+    value: "реестр catalog.json пишется из всех путей через watch.record_index_run"
+    reason: "единая точка записи"
+  - at: "2026-12-02"
+    action: replace
+    key: dedupe
+    value: "главная копия выбирается детерминированно, ничья разрешается путём"
+    reason: "детерминированный выбор"
+  - at: "2026-12-03"
+    action: forget
+    key: note
+    reason: "устарела"
+  - at: "2026-12-05"
+    action: replace
+    key: rev
+    value: "активная ревизия — последняя завершённая по rev_id DESC"
+    reason: "правило уточнено"
+  - at: "2026-12-08"
+    action: replace
+    key: ttl
+    value: "класс срока tone равен 14 суток"
+    reason: "класс уточнён"
+questions:
+  # --- 1. что известно про X (recall@3, порядок relevance) ---
+  - id: r01
+    kind: fact_recall
+    ask: "что известно про схлопывание дублей и контрольную сумму"
+    query: "схлопывания дублей сумма"
+    expect_keys: [corpus]
+  - id: r02
+    kind: fact_recall
+    ask: "что известно про сторож свежести"
+    query: "сторож отпечаток входа"
+    expect_keys: [watch]
+  - id: r03
+    kind: fact_recall
+    ask: "что известно про правило активной ревизии"
+    query: "активная ревизия rev_id"
+    expect_keys: [rev]
+  - id: r04
+    kind: fact_recall
+    ask: "что известно про PRAGMA хранилища"
+    query: "pragma busy_timeout"
+    expect_keys: [pragma]
+  - id: r05
+    kind: fact_recall
+    ask: "что известно про размерность вектора"
+    query: "размерность вектора 384"
+    expect_keys: [dim]
+  - id: r06
+    kind: fact_recall
+    ask: "что известно про хранилище слоя фактов"
+    query: "слой фактов control.sqlite"
+    expect_keys: [facts]
+  - id: r07
+    kind: fact_recall
+    ask: "что известно про запись реестра"
+    query: "реестр catalog.json"
+    expect_keys: [reg]
+  - id: r08
+    kind: fact_recall
+    ask: "что известно про числа поверхности"
+    query: "поверхность операций инструмент"
+    expect_keys: [surface]
+  - id: r09
+    kind: fact_recall
+    ask: "что известно про маркеры документа"
+    query: "маркеры текст документа"
+    expect_keys: [markers]
+  - id: r10
+    kind: fact_recall
+    ask: "что известно про хранилище секретов"
+    query: "хранилище секретов SecretBox"
+    expect_keys: [secret]
+  # --- 2. что было верно на дату (точность as-of) ---
+  - id: a01
+    kind: fact_asof
+    ask: "что было верно про активную ревизию на 2026-11-20"
+    at: "2026-11-20"
+    subject: "активная ревизия"
+    expect: ["активная ревизия выбирается по времени создания"]
+  - id: a02
+    kind: fact_asof
+    ask: "что было верно про активную ревизию на 2026-12-10"
+    at: "2026-12-10"
+    subject: "активная ревизия"
+    expect: ["активная ревизия — последняя завершённая по rev_id DESC"]
+  - id: a03
+    kind: fact_asof
+    ask: "что было верно про сторож свежести на 2026-11-27"
+    at: "2026-11-27"
+    subject: "сторож свежести"
+    expect: ["сторож читает каждый файл корпуса и считает sha256"]
+  - id: a04
+    kind: fact_asof
+    ask: "что было верно про сторож свежести на 2026-11-28"
+    at: "2026-11-28"
+    subject: "сторож свежести"
+    expect: ["сторож сверяет отпечаток входа (путь, размер, mtime), файлы не читает"]
+  - id: a05
+    kind: fact_asof
+    ask: "что было верно про запись реестра на 2026-11-30"
+    at: "2026-11-30"
+    subject: "реестр catalog.json"
+    expect: ["реестр catalog.json пишется только из CLI при ручной индексации"]
+  - id: a06
+    kind: fact_asof
+    ask: "что было верно про запись реестра на 2026-12-01"
+    at: "2026-12-01"
+    subject: "реестр catalog.json"
+    expect: ["реестр catalog.json пишется из всех путей через watch.record_index_run"]
+  - id: a07
+    kind: fact_asof
+    ask: "что было верно про класс срока tone на 2026-12-06"
+    at: "2026-12-06"
+    subject: "класс срока tone"
+    expect: ["класс срока tone равен 7 суток"]
+  - id: a08
+    kind: fact_asof
+    ask: "что было верно про класс срока tone на 2026-12-08"
+    at: "2026-12-08"
+    subject: "класс срока tone"
+    expect: ["класс срока tone равен 14 суток"]
+  - id: a09
+    kind: fact_asof
+    ask: "что было верно про слой фактов на 2026-11-24"
+    at: "2026-11-24"
+    subject: "слой фактов"
+    expect: ["слой фактов хранит таблицу fact в control.sqlite с ключом namespace, subject, predicate"]
+  - id: a10
+    kind: fact_asof
+    ask: "что было верно про слой фактов на 2026-11-26"
+    at: "2026-11-26"
+    subject: "слой фактов"
+    expect: ["слой фактов хранит таблицу fact в control.sqlite с ключом namespace, subject, predicate и историей fact_history"]
+  # --- 3. что изменилось за период (timeline) ---
+  - id: c01
+    kind: fact_changes
+    ask: "что изменилось за 25 ноября"
+    since: "2026-11-25"
+    until: "2026-11-26"
+    expect_changes: ["слой фактов"]
+  - id: c02
+    kind: fact_changes
+    ask: "что изменилось за 28 ноября"
+    since: "2026-11-28"
+    until: "2026-11-29"
+    expect_changes: ["сторож свежести"]
+  - id: c03
+    kind: fact_changes
+    ask: "что изменилось за 1 декабря"
+    since: "2026-12-01"
+    until: "2026-12-02"
+    expect_changes: ["реестр catalog.json"]
+  - id: c04
+    kind: fact_changes
+    ask: "что изменилось за 2 декабря"
+    since: "2026-12-02"
+    until: "2026-12-03"
+    expect_changes: ["схлопывание дублей"]
+  - id: c05
+    kind: fact_changes
+    ask: "что изменилось за 3 декабря"
+    since: "2026-12-03"
+    until: "2026-12-04"
+    expect_changes: ["заметка о сборке"]
+  - id: c06
+    kind: fact_changes
+    ask: "что изменилось за 5 декабря"
+    since: "2026-12-05"
+    until: "2026-12-06"
+    expect_changes: ["активная ревизия"]
+  - id: c07
+    kind: fact_changes
+    ask: "что изменилось за 8 декабря"
+    since: "2026-12-08"
+    until: "2026-12-09"
+    expect_changes: ["класс срока tone"]
+  - id: c08
+    kind: fact_changes
+    ask: "что появилось со 2 по 5 ноября"
+    since: "2026-11-02"
+    until: "2026-11-05"
+    expect_changes: ["контрольная сумма", "активная ревизия", "сторож свежести"]
+  - id: c09
+    kind: fact_changes
+    ask: "что изменилось с 9 по 21 декабря"
+    since: "2026-12-09"
+    until: "2026-12-21"
+    expect_changes: []
+  - id: c10
+    kind: fact_changes
+    ask: "что изменилось с 3 по 9 декабря"
+    since: "2026-12-03"
+    until: "2026-12-09"
+    expect_changes: ["заметка о сборке", "активная ревизия", "класс срока tone"]
+  # --- 4. что связано с тегом Y ---
+  - id: t01
+    kind: fact_related
+    ask: "что связано с тегом индексация"
+    tag: "индексация"
+    expect_keys: [corpus, rev, watch, dedupe, cpg]
+  - id: t02
+    kind: fact_related
+    ask: "что связано с тегом ревизии"
+    tag: "ревизии"
+    expect_keys: [rev, reg]
+  - id: t03
+    kind: fact_related
+    ask: "что связано с тегом хранилище"
+    tag: "хранилище"
+    expect_keys: [pragma, dim, facts]
+  - id: t04
+    kind: fact_related
+    ask: "что связано с тегом поиск"
+    tag: "поиск"
+    expect_keys: [dim, lexvec]
+  - id: t05
+    kind: fact_related
+    ask: "что связано с тегом память"
+    tag: "память"
+    expect_keys: [facts, ttl]
+  - id: t06
+    kind: fact_related
+    ask: "что связано с тегом документы"
+    tag: "документы"
+    expect_keys: [markers, secret]
+  - id: t07
+    kind: fact_related
+    ask: "что связано с тегом наблюдения"
+    tag: "наблюдения"
+    expect_keys: [derived1, derived2]
+  - id: t08
+    kind: fact_related
+    ask: "что связано с тегом секреты"
+    tag: "секреты"
+    expect_keys: [secret]
+  - id: t09
+    kind: fact_related
+    ask: "что связано с тегом поверхность"
+    tag: "поверхность"
+    expect_keys: [surface]
+  - id: t10
+    kind: fact_related
+    ask: "что связано с тегом дубли"
+    tag: "дубли"
+    expect_keys: [dedupe]

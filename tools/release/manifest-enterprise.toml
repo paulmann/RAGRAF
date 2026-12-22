@@ -71,6 +71,11 @@ pro_only = [
     # отвечает отказом.
     "src/ragraf/bench.py",
     "tests/test_bench_harness.py",
+    # Золотой набор и метрики памяти фактов (идея fact-quality-bench): модуль,
+    # проверка и командная строка. Та же граница издания, что у bench-harness.
+    "src/ragraf/factbench.py",
+    "tests/test_fact_quality_bench.py",
+    "tools/bench_facts.py",
     # Иерархия сообществ (идея hierarchical-communities): модуль и его проверка.
     # Граница издания — отсутствие файла в Community-сборке.
     "src/ragraf/communities.py",

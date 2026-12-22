@@ -552,6 +552,21 @@ state = "active"
 why = "проверка закрытого модуля: импортирует ragraf.bench, которого в Community нет"
 
 [[exclude]]
+pattern = "src/ragraf/factbench.py"
+state = "active"
+why = "закрытый модуль Enterprise: золотой набор и метрики памяти фактов (расширение возможности bench-harness, идея fact-quality-bench). Модуль живёт рядом с bench.py и в Community не входит: граница — отсутствие кода"
+
+[[exclude]]
+pattern = "tests/test_fact_quality_bench.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.factbench, которого в Community нет"
+
+[[exclude]]
+pattern = "tools/bench_facts.py"
+state = "active"
+why = "командная строка золотого набора памяти фактов: требует закрытого модуля src/ragraf/factbench.py, которого в Community нет"
+
+[[exclude]]
 pattern = "src/ragraf/communities.py"
 state = "active"
 why = "закрытый модуль Enterprise: иерархия сообществ (возможность community-hierarchy). Операция op_communities объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module: граница — отсутствие кода, а не проверка, которую можно обойти"

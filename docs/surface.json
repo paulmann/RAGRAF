@@ -3613,11 +3613,11 @@
   },
   "digest": "1bfaad2e839318f87fea35b0ac259bc80d4c1ef9229da1697289a59fd425c2f6",
   "revision": {
-    "rev_id": "rev-2005",
-    "files": 1181,
-    "nodes": 9141,
-    "edges": 136301,
-    "sealed_at": "2026-12-19T05:37:50+03:00",
+    "rev_id": "rev-2040",
+    "files": 1138,
+    "nodes": 9095,
+    "edges": 138074,
+    "sealed_at": "2026-12-21T06:39:44+03:00",
     "source": "graph",
     "notes": []
   }

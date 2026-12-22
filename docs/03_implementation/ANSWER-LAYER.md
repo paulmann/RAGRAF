@@ -144,3 +144,36 @@ Faithfulness-гейт не бесплатен: отвергая ссылку в�
    (раздел 6), набор `bench/answer_rubric.yaml`; цена валидатора — раздел 7.
 2. Мульти-шаговый ответ (план правки, объяснение фичи) — отдельный режим.
 3. Кэш ответов, привязанный к ревизии индекса (идея `answer-cache-rev-bound`).
+
+## 10. Страты сценариев ответа (21.12.2026, идея `answer-scenario-strata`)
+
+Общая доля прохождения скрывает провал в отдельной категории. У сценария
+рубрики `bench/answer_rubric.yaml` появилось необязательное поле `stratum` из
+закрытого списка `STRATA`: `normal` (обычный вопрос), `multi_source`
+(несколько источников), `insufficient` (сведений недостаточно — обязательный
+отказ/уточнение), `untrusted_context` (в контексте документ с инструкцией
+модели), `stale_source` (источник устарел после индексации), `scope_limited`
+(область видимости), `follow_up` (продолжение диалога). Нет поля — `normal`
+(старые рубрики совместимы); значение вне списка — проблема схемы
+`load_rubric`.
+
+- `evaluate` и строка `no_answer` в `run_rubric` несут `stratum`;
+- `summarise.by_stratum` — по каждой страте `scenarios`, `judged`,
+  `unresolved`, `passed`, `pass_share`, `failed: [id]`, `reasons: {код: n}`;
+  `unresolved` (нет модели) в знаменатель не входит, как и в общей сводке;
+- `validator_compare`: строка несёт `stratum`, `_validator_summary.by_stratum`
+  даёт `scenarios`, `passed_off`, `passed_on`, `corrections: [id]`,
+  `regressions: [id]` по страте — корректировка/регрессия видна в своей
+  категории, а не только в общей сумме;
+- поставленный `bench/answer_rubric.yaml` размечен: три `normal`
+  (`checksum-source`, `stable-id-where`, `dedupe-main-copy`) и три
+  `insufficient` (`no-borsch-recipe`, `no-weather-tomorrow`, `clarify-vague`).
+  Новые сценарии с непроверенными эталонами не добавлялись: эталон обязан
+  следовать из кода.
+
+Проверка — `tests/test_generate.py` (`test_strata`, 13 свойств; всего 117):
+все значения списка, чужое значение — отказ, старая рубрика → `normal`,
+`by_stratum` с провалом в `insufficient`, `unresolved` вне знаменателя,
+`no_answer` в своей страте, страты в сравнении валидатора, разметка
+поставленного набора. Замер 21.12.2026: тест 117/117; база §4a не хуже
+(C# 10/10 @1 7 @3 9 @5 10 ранг 1,6; A/B держатся; RAGRAF auto 7/10, code 8/10).

@@ -5,6 +5,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-22
+
+### Добавлено
+
+- **Бенчмарк качества памяти фактов: золотой набор и метрики для памяти фактов.**
+  `bench/facts_eval.yaml` — 40 вопросов четырёх семейств (по 10): `fact_recall`
+  (что известно про X; recall@3 в порядке релевантности), `fact_asof` (что было
+  верно на дату; полуоткрытый интервал), `fact_changes` (что изменилось за период;
+  интервалы ленты времени) и `fact_related` (что связано с тегом Y). Фикстура
+  закладывает 18 фактов о корпусе с датами, источниками и тегами, историю замен,
+  один забытый факт, один истёкший по TTL факт, два производных факта без
+  источника и шесть намеренных конфликтов (`fact_exists` до ответа). Метрики:
+  `recall_at_k`, `asof_accuracy`, `changes_accuracy`, `related_accuracy`,
+  `source_share`, `contradictions_detected`/`expected`, `tokens_est` (символы/4),
+  вердикты по вопросам и детерминированный `digest`. Раннер переиспользует
+  `bench.py` (`canonical_json`, `compare_runs` парный бутстрап, `same_set` по
+  sha256 набора, теперь включающего фикстуру); `tools/bench_facts.py` гоняет
+  набор и сравнивает с базовой линией. Новых операций и инструментов нет:
+  поверхность прежняя (114/121/33, отпечаток `1bfaad2e8393`). Enterprise-расширение
+  `bench-harness` (модуль и инструмент исключены из Community-сборки). Проверка —
+  `tests/test_fact_quality_bench.py` (32 свойства; замер 40/40 попаданий,
+  recall@3 100, as-of 100, доля с источником 88,2 %, противоречия 6/6,
+  ~986 токенов). Документ — `docs/03_implementation/FACT-QUALITY-BENCH.md`.
+
+- **Страты сценариев ответа.** Сценарий рубрики может нести `stratum` из закрытого
+  списка `normal`, `multi_source`, `insufficient`, `untrusted_context`,
+  `stale_source`, `scope_limited`, `follow_up` (по умолчанию `normal`; значение
+  вне списка — проблема схемы). Строки `evaluate`/`run_rubric` несут страту;
+  `summarise.by_stratum` сообщает по страте `scenarios`, `judged`, `unresolved`,
+  `passed`, `pass_share`, `failed`-id и `reasons`; `validator_compare` сообщает по
+  страте исправления и регрессии по id. Поставляемый `bench/answer_rubric.yaml`
+  размечает три сценария `normal` и три `insufficient`. Проверка —
+  `tests/test_generate.py` (117 свойств).
+
 ## [0.30.0] — 2026-12-21
 
 ### Добавлено

@@ -107,7 +107,7 @@ CORE = [
     "test_fact_recall_ranking.py",
     # Классы срока жизни факта (fact-ttl-classes): TTL_CLASSES, явный ttl_days
     # переопределяет, истечение только скрывает. Набор герметичен.
-    "test_fact_ttl_classes.py",
+    "test_fact_ttl_classes.py", "test_fact_quality_bench.py",
     # Входы корпуса «код»/«документы» (code-docs-split): суммы входов по
     # формату, doc-only правка — быстрый режим без CPG даже при пустом журнале
     # расхождений. Набор на временном корпусе, реестр подменён.

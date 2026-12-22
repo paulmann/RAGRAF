@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-22
+
+### Added
+
+- **Fact quality bench: a golden set and metrics for the facts memory.**
+  `bench/facts_eval.yaml` — 40 questions of four families (10 each):
+  `fact_recall` (what is known about X; recall@3 on relevance order),
+  `fact_asof` (what was true on a date; half-open interval), `fact_changes`
+  (what changed over a period; timeline intervals) and `fact_related` (what
+  is linked to tag Y). The fixture plants 18 facts about the corpus with dates,
+  sources and tags, history replacements, one forgotten fact, one TTL-expired
+  fact, two derived facts without a source and six deliberate conflicts
+  (`fact_exists` before the answer). Metrics: `recall_at_k`, `asof_accuracy`,
+  `changes_accuracy`, `related_accuracy`, `source_share`,
+  `contradictions_detected`/`expected`, `tokens_est` (chars/4), per-question
+  verdicts and a deterministic `digest`. The runner reuses `bench.py`
+  (`canonical_json`, `compare_runs` paired bootstrap, `same_set` by set
+  sha256 that now includes the fixture); `tools/bench_facts.py` runs a set
+  and compares with a baseline. No new operations or tools: surface unchanged
+  (114/121/33, fingerprint `1bfaad2e8393`). Enterprise extension of
+  `bench-harness` (module and tool excluded from the Community build). Check —
+  `tests/test_fact_quality_bench.py` (32 properties; measured 40/40 hit,
+  recall@3 100, as-of 100, source share 88.2 %, contradictions 6/6,
+  ~986 tokens). Document — `docs/03_implementation/FACT-QUALITY-BENCH.md`.
+
+- **Answer scenario strata.** A rubric scenario may carry `stratum` from the closed list `normal`, `multi_source`, `insufficient`, `untrusted_context`, `stale_source`, `scope_limited`, `follow_up` (default `normal`; a value outside the list is a schema problem). `evaluate`/`run_rubric` rows carry the stratum; `summarise.by_stratum` reports per stratum `scenarios`, `judged`, `unresolved`, `passed`, `pass_share`, `failed` ids and `reasons`; `validator_compare` reports per stratum corrections and regressions by id. The shipped `bench/answer_rubric.yaml` labels three `normal` and three `insufficient` scenarios. Check — `tests/test_generate.py` (117 properties).
+
 ## [0.30.0] — 2026-12-21
 
 ### Added
