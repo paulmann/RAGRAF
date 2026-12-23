@@ -16,9 +16,9 @@
 | компактный список | `src/ragraf/quality_traces.py:163` |
 | полная трасса | `src/ragraf/quality_traces.py:185` |
 | повтор с вердиктом | `src/ragraf/quality_traces.py:203` |
-| операция фасада `quality_trace` | `src/ragraf/facade.py:10347` |
-| шаги сеанса и решения гейта (публичные помощники) | `src/ragraf/quality_cases.py:356`, `:361` |
-| проверка одного кейса | `src/ragraf/quality_cases.py:366` |
+| операция фасада `quality_trace` | `src/ragraf/facade.py:10357` |
+| шаги сеанса и решения гейта (публичные помощники) | `src/ragraf/quality_cases.py:362`, `:361` |
+| проверка одного кейса | `src/ragraf/quality_cases.py:372` |
 | свойства | `tests/test_quality_traces.py` |
 
 ## 2. Что лежит в трассе

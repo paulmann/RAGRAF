@@ -240,6 +240,7 @@ ADMIN_TOOLS: frozenset[str] = frozenset({
     "ragraf_broker_rotate",  # меняет ключ посредника
     "ragraf_license_offline",  # работает с лицензией
     "ragraf_attest_bundle",    # собирает пакет подтверждения
+    "ragraf_fact_erase",       # физически стирает факты безвозвратно (fact-export-erase)
 })
 
 #: «write_check» — только проверка плана записи, состояние не меняет. Исключение

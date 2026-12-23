@@ -5,6 +5,56 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-23
+
+### Added
+
+- **Fact export and physical erasure with backup and audit.**
+  `fact_export(namespace, subject, fact_id)` returns every version and source
+  (`facts` + `history`, provenance, intervals, `reason`, `superseded_by`;
+  deterministic order; an empty slice is an answer, not an error).
+  `fact_erase(fact_id, subject, namespace, reason, confirm)` physically deletes
+  `fact` and `fact_history` rows and their `fact_fts` entries: a reason
+  (`reason_required`), a scope (an empty call is `scope_required`) and
+  `confirm=True` are required — without confirm `confirmation_required` reports
+  `facts`/`history`/`fact_ids` and changes nothing. Before deletion a backup is
+  written to `<ragraf_dir>/backups/facts-erase-<UTC>.json` (failure aborts with
+  `backup_failed`); after it an audit note (`task=fact_erase`: how many facts,
+  the reason, who) is added, its failure is named `audit_error` without
+  cancelling the deletion. The answer carries `residual_fts` (0 — no leftovers),
+  `fts_removed` and `elapsed_ms`. `ragraf_fact_erase` requires the `admin`
+  scope (a read token cannot call it); `ragraf_fact_export` is a read; `forget`
+  stays soft. CLI `fact_export` / `fact_erase` (`--confirm`), MCP
+  `ragraf_fact_export` / `ragraf_fact_erase`; surface 118 operations, 125
+  tools, 28 subcommands, 33 capabilities, fingerprint `3f8c76f04d9d`. Check —
+  `tests/test_fact_export_erase.py` (37 properties). Document —
+  `docs/03_implementation/HARNESS-MEMORY.md`.
+
+- **Fact supersession: a replacement carries a reason, history keeps
+  `superseded_by`, contradictions are reported.** `fact_supersede(fact_id,
+  value, reason, valid_to)` requires a non-empty `reason` (`reason_required`)
+  and takes an optional end of validity for the new value (`valid_to`, half-open
+  interval; unparsable date or `valid_to <= now` → `bad_date`). The history row
+  of the replaced version stores `reason` and `superseded_by =
+  "{fact_id}:v{version}"`; `fact_history` and the `replace`/`supersede` answers
+  carry it. `fact_store` with confidence >= 0.8 on the same subject and a close
+  predicate with a different value now requires `reason` (`reason_required`,
+  detail names the conflicting fact); close predicates are normalized forms
+  equal or one a word-boundary prefix of the other ("цена" and "цена за штуку"
+  are close, "цвет" and "размер" are not). New `fact_contradictions(namespace,
+  subject, min_confidence=0.8)` lists pairs of active facts of one subject with
+  close predicates, different values and confidence above the threshold, with
+  the provenance of both. Additive migration adds `fact_history.superseded_by`
+  and `fact.reason`; `fact_replace` keeps its contract (reason optional) and
+  also fills `superseded_by` and accepts `valid_to`. CLI `fact_supersede` /
+  `fact_contradictions` (`--valid-to`, `--reason`), MCP `ragraf_fact_supersede`
+  / `ragraf_fact_contradictions`; surface 116 operations, 123 tools, 28
+  subcommands, 33 capabilities, fingerprint `3dcd6f920a6f`. Check —
+  `tests/test_fact_supersession.py` (40 properties). Document —
+  `docs/03_implementation/HARNESS-MEMORY.md`.
+
+- **Flaky vs regression classification for flipped cases.** `quality_pair` and `ragraf_quality_pair` accept optional `reruns` (`{case_id: [statuses]}` or `{case_id: {statuses, owner}}`). A flipped case is blocked first (`blocked=true`, verdict `worse`); `classify_flip` then reports `<3` reruns → `needs_reruns`, all fail → `regression` (`fix`), 0–1 fail of ≥3 → `flaky` (`block=false`, `debt=true`, `quarantine_allowed=true`, owner required: `assign_owner` / `track_with_owner`), 2+ not all → `mixed` (block), `unknown` → `mixed`. When every regression is classified `flaky`, the verdict is `flaky`. Check — `tests/test_flaky_classification.py` (27 properties).
+
 ## [0.31.0] — 2026-12-22
 
 ### Added

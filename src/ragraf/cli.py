@@ -60,7 +60,8 @@ OPS = [
     "diff", "note", "notes",
     # Память фактов (уровень pro): версии, история замещений, срок жизни.
     "fact_store", "fact_recall", "fact_replace", "fact_forget", "fact_history",
-    "fact_asof", "fact_timeline",
+    "fact_asof", "fact_timeline", "fact_supersede", "fact_contradictions",
+    "fact_export", "fact_erase",
     # Каталог навыков (уровень pro): что есть и что читать по требованию.
     "skill_catalog", "skill_load", "skill_reference",
     # Обмен навыками: источники и запись по SEP-2640 (community), бандл и
@@ -1571,6 +1572,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_quality_pair(
             from_run=int(getattr(args, "from_run", 0) or 0),
             to_run=int(getattr(args, "to_run", 0) or 0),
+            reruns=getattr(args, "reruns", "") or None,
         )
     if op == "quality_trace":
         return fc.op_quality_trace(
@@ -1657,6 +1659,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             stated_at=float(getattr(args, "fact_stated_at", None) or 0.0),
             author=getattr(args, "fact_author", "") or "",
             importance=int(getattr(args, "importance", 5) or 5),
+            reason=getattr(args, "reason", "") or "",
         )
     if op == "fact_recall":
         return fc.op_fact_recall(
@@ -1680,6 +1683,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             ttl_days=getattr(args, "ttl_days", None),
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
             importance=getattr(args, "importance", None),
+            valid_to=str(getattr(args, "valid_to", "") or ""),
         )
     if op == "fact_forget":
         return fc.op_fact_forget(
@@ -1704,6 +1708,39 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             subject=getattr(args, "subject", "") or "",
             predicate=getattr(args, "predicate", "") or "",
             limit=int(getattr(args, "limit", 50) or 50),
+        )
+    if op == "fact_supersede":
+        confidence = getattr(args, "confidence", None)
+        return fc.op_fact_supersede(
+            fact_id=getattr(args, "fact_id", "") or "",
+            value=getattr(args, "value", "") or (args.text or ""),
+            reason=getattr(args, "reason", "") or "",
+            valid_to=str(getattr(args, "valid_to", "") or ""),
+            confidence=None if confidence is None else float(confidence),
+            ttl_days=getattr(args, "ttl_days", None),
+            expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
+            importance=getattr(args, "importance", None),
+        )
+    if op == "fact_contradictions":
+        return fc.op_fact_contradictions(
+            namespace=getattr(args, "namespace", "") or "",
+            subject=getattr(args, "subject", "") or "",
+            min_confidence=float(getattr(args, "min_confidence", None) or 0.8),
+            limit=int(getattr(args, "limit", 200) or 200),
+        )
+    if op == "fact_export":
+        return fc.op_fact_export(
+            namespace=getattr(args, "namespace", "") or "",
+            subject=getattr(args, "subject", "") or "",
+            fact_id=getattr(args, "fact_id", "") or "",
+        )
+    if op == "fact_erase":
+        return fc.op_fact_erase(
+            fact_id=getattr(args, "fact_id", "") or "",
+            subject=getattr(args, "subject", "") or "",
+            namespace=getattr(args, "namespace", "") or "",
+            reason=getattr(args, "reason", "") or "",
+            confirm=bool(getattr(args, "confirm", False)),
         )
     # --- каталог навыков (возможность skills-catalog, уровень pro) ---
     if op == "skill_catalog":
@@ -3440,7 +3477,9 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--include-expired", dest="include_expired", action="store_true",
                     help="fact_recall: показать истёкшие")
     pq.add_argument("--reason", default="",
-                    help="fact_replace/fact_forget: причина действия")
+                    help="fact_replace/fact_forget/fact_supersede: причина действия")
+    pq.add_argument("--valid-to", dest="valid_to", default="",
+                    help="fact_replace/fact_supersede: когда новое значение перестаёт действовать (ГГГГ-ММ-ДД или число эпохи)")
     pq.add_argument("--rubric", default="",
                     help="answer_rubric/answer_validator_regressions: путь к рубрике "
                          "(по умолчанию bench/answer_rubric.yaml)")
@@ -3628,6 +3667,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="quality_diff/quality_pair: номер прогона «от»")
     pq.add_argument("--to-run", dest="to_run", type=int, default=0,
                     help="quality_diff/quality_pair: номер прогона «до»")
+    pq.add_argument("--reruns", dest="reruns", default="",
+                    help="quality_pair: JSON {case_id: [статусы повторов]} или "
+                         "{case_id: {statuses, owner}} для классификации флипа")
     # Прореживание журнала прогонов (ПРОМТ-И10). Три аргумента, и все три
     # названы явно: `--keep`, `--dry-run` (по умолчанию включён), `--confirm`.
     # Отдельный `--no-dry-run` нужен потому, что argparse не умеет «флаг,

@@ -470,3 +470,76 @@ index:
 `tests/test_fact_ttl_classes.py` (19 свойств), приманки: явный `ttl_days=0`
 при классе — бессрочно; отрицательный `ttl_days` при классе — `bad_ttl`;
 истёкший по классу не удалён из таблицы.
+
+## Замена с причиной и противоречия (22.12.2026, идея `fact-supersession`, 7/10)
+
+**Замена с причиной.** Операция `fact_supersede(fact_id, value, reason,
+valid_to="")` (`FactStore.supersede`): пустой `reason` — отказ
+`reason_required`; `valid_to` (ГГГГ-ММ-ДД или число эпохи) закрывает интервал
+НОВОГО значения, полуоткрытый `[valid_from, valid_to)`; неразобранная дата или
+`valid_to <= now` — `bad_date`. `fact_replace` прежний контракт сохраняет
+(без причины работает), но тоже получил `valid_to` и пишет `superseded_by`.
+
+**История.** Догоняющая миграция: `fact_history.superseded_by` (ссылка на
+версию-преемника `"{fact_id}:v{version}"` у `replaced`-строки) и
+`fact.reason` (причина записи/замены у активной строки; `replace` без
+причины прежнюю причину сохраняет). `history()` и ответ `replace`/`supersede`
+отдают `superseded_by`.
+
+**Противоречие при записи.** `store(..., reason="")`: если уверенность
+>= 0.8, а у того же namespace+subject есть активный факт с БЛИЗКИМ предикатом
+и другим значением — без `reason` отказ `reason_required` (деталь называет
+`conflict_fact_id`, `conflict_predicate`, `conflict_value`), с причиной факт
+пишется. Близкие предикаты (`_predicates_close`): нормализованные формы
+(`casefold`, ё→е, знаки → пробел) равны или одна — префикс другой по границе
+слова («цена» и «цена за штуку» близки; «цвет» и «размер» — нет). Занятый
+ключ — по-прежнему `fact_exists`, а не `reason_required`.
+
+**Отчёт противоречий.** Операция `fact_contradictions(namespace, subject,
+min_confidence=0.8, limit=200)` (`FactStore.contradictions`): пары активных
+(`is_deleted = 0`) фактов одного namespace+subject с близкими предикатами,
+разными значениями и уверенностью >= порога; у каждой пары — провенанс обоих
+(`fact_id`, `predicate`, `value`, `confidence`, `source_kind`, `source_ref`);
+порядок детерминирован; `min_confidence` вне 0..1 — `bad_confidence`.
+Истёкший по TTL виден (срок скрывает факт от выдачи, но не делает знание
+непротиворечивым).
+
+**Поверхность.** Операции `fact_supersede` и `fact_contradictions` входят в
+возможность `memory-facts` (pro): 116 операций, 123 инструмента, 28 подкоманд,
+33 возможности, отпечаток `3dcd6f920a6f`. Проверка —
+`tests/test_fact_supersession.py` (40 свойств), приманки: занятый ключ —
+`fact_exists`; равное значение / низкая уверенность / далёкий предикат /
+другой namespace причины не требуют; `valid_to` не позже момента замены —
+`bad_date`; `replace` без причины по-прежнему работает; миграция старой базы.
+
+## Экспорт и физическое стирание (23.12.2026, идея `fact-export-erase`, 7/10)
+
+**Экспорт.** `fact_export(namespace, subject, fact_id)` (`FactStore.export`) —
+читающая операция: JSON-совместимый срез `facts` (строки `fact`, включая
+забытые с `is_deleted=1`) и `history` (все строки `fact_history`) с
+провенансом, интервалами действия, `reason` и `superseded_by`; порядок
+детерминирован (`fact_id`, `history_id`); пустой срез — ответ, не ошибка.
+
+**Физическое стирание.** `fact_erase(fact_id, subject, namespace, reason,
+confirm)` (`FactStore.erase`) — необратимое удаление строк `fact` и
+`fact_history` выбранных фактов и производных записей (`fact_fts`). Три
+преграды: причина (`reason_required`), область (`scope_required` — пустой
+вызов не стирает корпус) и `confirm=True` (без него — `confirmation_required`
+с предварительным счётом `facts`/`history`/`fact_ids`, ничего не удаляется).
+До удаления пишется бэкап
+`<ragraf_dir>/backups/facts-erase-<ГГГГММДД-HHMMSS>.json` (неудача отменяет
+стирание: `backup_failed`); после — аудит заметкой (`NotesStore.add`,
+`task="fact_erase"`): «стёрто N фактов, M строк истории; основание; кто»;
+неудача аудита не отменяет состоявшееся стирание и названа `audit_error`.
+Ответ несёт `residual_fts` (0 — остатков нет), `fts_removed`, `elapsed_ms`.
+`forget` остаётся мягким (надгробие), его поведение не изменилось.
+
+**Права.** `ragraf_fact_erase` — в `ADMIN_TOOLS` (`access.py`): операция
+чтения его не выполнит; `ragraf_fact_export` — чтение (`read`).
+
+**Поверхность.** Обе операции входят в `memory-facts` (pro): 118 операций, 125
+инструментов, 28 подкоманд, 33 возможности, отпечаток `3f8c76f04d9d`.
+Проверка — `tests/test_fact_export_erase.py` (37 свойств), приманки:
+недоступный каталог бэкапа (`backup_failed`, ничего не удалено); `confirm=False`
+ничего не меняет; стирание по subject/namespace не задевает чужое;
+`forget` остаётся мягким.

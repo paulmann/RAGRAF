@@ -6611,7 +6611,8 @@ class Facade:
                       ttl_days: int | None = None, tags: str = "", path: str = "",
                       task: str = "", source_kind: str = "", source_ref: str = "",
                       stated_at: float = 0.0, author: str = "",
-                      importance: int = 5, ttl_class: str = "") -> dict:
+                      importance: int = 5, ttl_class: str = "",
+                      reason: str = "") -> dict:
         """Записать факт: короткое знание с ключом, версией и сроком жизни.
 
         Зачем. Знание «в этой базе часть колонок генерируемые, писать нельзя»
@@ -6629,6 +6630,10 @@ class Facade:
         (включая 0) переопределяет класс. В ответе `ttl_class`, `ttl_days`,
         `ttl_source` (`explicit`|`class`|`default`). Неизвестный класс — отказ
         `bad_ttl_class`. `fact_replace` без `ttl_days` срок не продлевает.
+
+        Противоречие (`fact-supersession`): если достоверность >= 0.8, а у того
+        же субъекта есть активный факт с БЛИЗКИМ предикатом и другим значением,
+        без `reason` — отказ `reason_required`; с причиной факт пишется.
         """
         env = self.make_env("fact_store")
         facts_mod, refusal = self._facts_store("fact_store")
@@ -6638,7 +6643,7 @@ class Facade:
             data = facts_mod.FactStore(self.control).store(
                 subject=subject, predicate=predicate, value=value,
                 namespace=namespace, confidence=confidence, ttl_days=ttl_days,
-                ttl_class=ttl_class,
+                ttl_class=ttl_class, reason=reason,
                 tags=tags, path=path, rev_id=self.current_rev() or "",
                 agent=self.agent or "", task=task,
                 source_kind=source_kind, source_ref=source_ref,
@@ -6710,7 +6715,8 @@ class Facade:
                         confidence: float | None = None,
                         ttl_days: int | None = None,
                         expected_version: int | None = None,
-                        importance: int | None = None) -> dict:
+                        importance: int | None = None,
+                        valid_to: str = "") -> dict:
         """Заменить значение факта, сохранив прежнюю версию в истории.
 
         `ttl_days` не передан — срок жизни НЕ пересчитывается: правка текста не
@@ -6719,6 +6725,9 @@ class Facade:
         `expected_version` — предусловие записи: если факт успел измениться после
         чтения, замена не применяется и отказ называет текущую версию. Это
         закрывает зазор «проверил — записал»: проверка и запись — один шаг.
+
+        `valid_to` (ГГГГ-ММ-ДД или число эпохи) закрывает интервал нового
+        значения; в истории прежней версии — `superseded_by`.
         """
         env = self.make_env("fact_replace")
         facts_mod, refusal = self._facts_store("fact_replace")
@@ -6729,6 +6738,7 @@ class Facade:
                 fact_id=fact_id, value=value, reason=reason,
                 confidence=confidence, ttl_days=ttl_days,
                 expected_version=expected_version, importance=importance,
+                valid_to=(valid_to or None),
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_replace", exc.code, exc.message, exc.detail)
@@ -11091,7 +11101,8 @@ class Facade:
                 "обновите набор, иначе мера относится к прошлому состоянию")
         return env.to_dict()
 
-    def op_quality_pair(self, from_run: int = 0, to_run: int = 0) -> dict:
+    def op_quality_pair(self, from_run: int = 0, to_run: int = 0,
+                        reruns: dict | str | None = None) -> dict:
         """50. Парный прогон: те же фиксированные кейсы, два прогона, вердикт по кейсам.
 
         Зачем отдельная операция, а не ветка `quality_diff`. `quality_diff`
@@ -11107,17 +11118,43 @@ class Facade:
 
         Ничего не пишется: прогоны уже записаны `quality_suite`, здесь только
         чтение журнала и сравнение блоков `cases`.
+
+        Классификация флипа: `reruns` — словарь `{case_id: [статусы повторов]}`
+        или `{case_id: {"statuses": [...], "owner": "..."}}` (JSON-строка тоже
+        принимается). Каждый перевёрнутый кейс получает `classification`:
+        `<3` повторов — `needs_reruns` (блок), все `fail` — `regression`
+        (`action=fix`), ровно один `fail` из >=3 — `flaky` (`block=false`,
+        `debt=true`, `quarantine_allowed=true`, нужен владелец), 2+ не все —
+        `mixed` (блок и ещё прогоны). Без `reruns` поведение прежнее: `worse`
+        и блок; если все регрессии классифицированы `flaky` — вердикт `flaky`.
         """
         env = self.make_env("quality_pair", provenance="journal")
         quality_mod, refusal = self._feature_module(
             "quality_pair", "quality_loop", "quality-loop")
         if refusal is not None:
             return refusal
+        parsed_reruns = None
+        if reruns not in (None, ""):
+            if isinstance(reruns, str):
+                try:
+                    parsed_reruns = _json.loads(reruns)
+                except Exception as exc:  # noqa: BLE001 — причина названа
+                    env.found = False
+                    env.error = f"reruns не JSON: {type(exc).__name__}: {exc}"
+                    return env.to_dict()
+            else:
+                parsed_reruns = reruns
+            if not isinstance(parsed_reruns, dict):
+                env.found = False
+                env.error = ("reruns должен быть объектом "
+                             "{case_id: статусы_или_{statuses, owner}}")
+                return env.to_dict()
         try:
             data = quality_mod.pair_runs(
                 quality_mod.Sources.from_facade(self),
                 from_run=int(from_run or 0),
                 to_run=int(to_run or 0),
+                reruns=parsed_reruns,
             )
         except quality_mod.QualityRefusal as exc:
             data = {"ok": False, "reason": str(exc)}
@@ -11134,6 +11171,8 @@ class Facade:
             env.extra["pair_basis"] = data.get("pair_basis")
             env.extra["regressions"] = list(data.get("regressions") or [])
             env.extra["same_state"] = bool(data.get("same_state"))
+            env.extra["blocked"] = bool(data.get("blocked"))
+            env.extra["quarantine_allowed"] = list(data.get("quarantine_allowed") or [])
         self._record_external(
             "quality_pair",
             {**data, "reason": data.get("reason") or "сравнение выполнено"},
@@ -12718,6 +12757,148 @@ class Facade:
         env.found = bool(data["intervals"])
         env.extra["source"] = "fact"
         env.extra["total"] = data["total"]
+        return env.to_dict()
+
+    def op_fact_supersede(self, fact_id: str = "", value: str = "",
+                          reason: str = "", valid_to: str = "",
+                          confidence: float | None = None,
+                          ttl_days: int | None = None,
+                          expected_version: int | None = None,
+                          importance: int | None = None) -> dict:
+        """Явная замена факта С ПРИЧИНОЙ и датой окончания действия.
+
+        Отличие от `fact_replace`: пустой `reason` — отказ `reason_required`
+        («почему изменилось» — часть знания), а `valid_to` (ГГГГ-ММ-ДД или
+        число эпохи) закрывает интервал НОВОГО значения. В истории прежней
+        версии остаётся `reason` и ссылка `superseded_by = "{id}:v{версия}"`.
+        """
+        env = self.make_env("fact_supersede")
+        facts_mod, refusal = self._facts_store("fact_supersede")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = facts_mod.FactStore(self.control).supersede(
+                fact_id=fact_id, value=value, reason=reason,
+                valid_to=(valid_to or None), confidence=confidence,
+                ttl_days=ttl_days, expected_version=expected_version,
+                importance=importance,
+            )
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_supersede", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        return env.to_dict()
+
+    def op_fact_contradictions(self, namespace: str = "", subject: str = "",
+                               min_confidence: float = 0.8,
+                               limit: int = 200) -> dict:
+        """Отчёт противоречий: пары фактов одного субъекта с близкими
+        предикатами, разными значениями и высокой уверенностью.
+
+        «Активный» — не забытый; истёкший по сроку виден: TTL скрывает факт от
+        выдачи, но не делает знание непротиворечивым. Пара — только при близких
+        предикатах («цена» и «цена за штуку»); «цвет» и «размер» — разные
+        свойства, а не противоречие. Каждая пара несёт провенанс обоих фактов.
+        """
+        env = self.make_env("fact_contradictions")
+        facts_mod, refusal = self._facts_store("fact_contradictions")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = facts_mod.FactStore(self.control).contradictions(
+                namespace=namespace, subject=subject,
+                min_confidence=min_confidence, limit=limit,
+            )
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_contradictions", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data["pairs"]
+        env.found = bool(data["pairs"])
+        env.extra["source"] = "fact"
+        env.extra["total"] = data["total"]
+        env.extra["min_confidence"] = data["min_confidence"]
+        if not data["pairs"]:
+            env.extra["note"] = "противоречий не найдено: это ответ, а не ошибка"
+        return env.to_dict()
+
+    def op_fact_export(self, namespace: str = "", subject: str = "",
+                       fact_id: str = "") -> dict:
+        """Экспорт фактов: все версии и источники (идея fact-export-erase).
+
+        Возвращает JSON-совместимый срез: `facts` (строки `fact`, включая
+        забытые с `is_deleted=1`) и `history` (все строки `fact_history`) с
+        провенансом, интервалами действия, `reason` и `superseded_by`.
+        Фильтры `fact_id`, `subject`, `namespace`; пусто — весь корпус.
+        Читающая операция: ничего не пишет. Пустой результат — ответ, не ошибка.
+        """
+        env = self.make_env("fact_export")
+        facts_mod, refusal = self._facts_store("fact_export")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = facts_mod.FactStore(self.control).export(
+                namespace=namespace, subject=subject, fact_id=fact_id)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_export", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = bool(data["total_facts"] or data["total_history"])
+        env.extra["source"] = "fact"
+        return env.to_dict()
+
+    def op_fact_erase(self, fact_id: str = "", subject: str = "",
+                      namespace: str = "", reason: str = "",
+                      confirm: bool = False, by: str = "") -> dict:
+        """Физическое стирание фактов с подтверждением, бэкапом и аудитом.
+
+        Необратимо: нужна причина (`reason_required`), область (`fact_id`,
+        `subject` или `namespace`; пустой вызов — `scope_required`) и явное
+        `confirm=True`; без него — отказ `confirmation_required` с
+        предварительным счётом (ничего не удаляется). Бэкап стираемых строк —
+        `<root>/.ragraf/backups/facts-erase-*.json` (неудача отменяет стирание:
+        `backup_failed`); аудит — заметка `task=fact_erase`; проверка остатков
+        FTS в ответе (`residual_fts`). `forget` остаётся мягким.
+        """
+        env = self.make_env("fact_erase")
+        facts_mod, refusal = self._facts_store("fact_erase")
+        if facts_mod is None:
+            return refusal
+        if getattr(self.control, "readonly", False):
+            env.found = False
+            env.error = "хранилище только для чтения: стирание невозможно"
+            return env.to_dict()
+        try:
+            data = facts_mod.FactStore(self.control).erase(
+                fact_id=fact_id, subject=subject, namespace=namespace,
+                reason=reason, confirm=bool(confirm),
+                by=(by or self.agent or ""))
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_erase", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        if data.get("audit_error"):
+            env.limits.append(
+                "аудит стирания не записан: " + str(data["audit_error"]))
         return env.to_dict()
 
     def op_answer_rubric(self, rubric: str = "", answers: str = "",

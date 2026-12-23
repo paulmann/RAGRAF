@@ -851,13 +851,19 @@ TOOLS: list[dict[str, Any]] = [
             "состояние (та же ревизия и отпечаток) даёт все not_sure честно. "
             "От quality_diff отличается предметом: тот сравнивает показатели "
             "индекса и между ревизиями вердикт не выносит. Возможность издания "
-            "pro (quality-loop)."
+            "pro (quality-loop). Классификация флипа: reruns — объект {case_id: "
+            "[статусы повторов]} или {case_id: {statuses, owner}}; <3 повторов — "
+            "needs_reruns (блок), все fail — regression (fix), ровно 1 fail из >=3 "
+            "— flaky (block false, debt true, quarantine_allowed true, нужен "
+            "владелец), 2+ не все — mixed (блок)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "from_run": {"type": "integer", "description": "номер прогона «от»"},
                 "to_run": {"type": "integer", "description": "номер прогона «до»"},
+                "reruns": {"type": "object",
+                           "description": "повторы перевёрнутых кейсов: {case_id: [статусы]} или {case_id: {statuses, owner}}"},
             },
             "additionalProperties": False,
         },
@@ -2506,6 +2512,8 @@ TOOLS: list[dict[str, Any]] = [
                 "author": {"type": "string", "description": "кто утверждает"},
                 "importance": {"type": "integer", "minimum": 1, "maximum": 10,
                                "description": "важность 1..10 для порядка recall (по умолчанию 5)"},
+                "reason": {"type": "string",
+                           "description": "причина записи; при противоречии >= 0.8 (тот же субъект, близкий предикат, другое значение) обязательна — иначе отказ reason_required"},
             },
             "required": ["subject", "predicate", "value"],
             "additionalProperties": False,
@@ -2562,6 +2570,8 @@ TOOLS: list[dict[str, Any]] = [
                         "замена не применяется (отказ version_conflict)"
                     ),
                 },
+                "valid_to": {"type": "string",
+                             "description": "ГГГГ-ММ-ДД или число эпохи: когда новое значение перестаёт действовать (пусто — бессрочно)"},
             },
             "required": ["fact_id", "value"],
             "additionalProperties": False,
@@ -2645,6 +2655,93 @@ TOOLS: list[dict[str, Any]] = [
                 "predicate": {"type": "string", "description": "фильтр по predicate"},
                 "limit": {"type": "integer", "description": "предел выдачи (по умолчанию 200)"},
             },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_supersede",
+        "description": (
+            "Явная замена факта С ПРИЧИНОЙ и датой окончания действия. Пустой "
+            "reason — отказ reason_required; valid_to закрывает интервал нового "
+            "значения; в истории прежней версии — reason и superseded_by. "
+            "Возможность уровня pro (memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {"type": "string", "description": "идентификатор факта"},
+                "value": {"type": "string", "description": "новое значение"},
+                "reason": {"type": "string", "description": "почему значение изменилось (обязательно)"},
+                "valid_to": {"type": "string",
+                             "description": "ГГГГ-ММ-ДД или число эпохи: когда новое значение перестаёт действовать (пусто — бессрочно)"},
+                "confidence": {"type": "number", "description": "новая достоверность (не указана — не меняется)"},
+                "ttl_days": {"type": "integer", "description": "новый срок жизни (не указан — не меняется)"},
+                "importance": {"type": "integer", "minimum": 1, "maximum": 10,
+                               "description": "новая важность 1..10 (не указана — не меняется)"},
+                "expected_version": {"type": "integer",
+                                     "description": "предусловие версии (отказ version_conflict)"},
+            },
+            "required": ["fact_id", "value", "reason"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_contradictions",
+        "description": (
+            "Отчёт противоречий: пары активных фактов одного субъекта с близкими "
+            "предикатами, разными значениями и уверенностью >= порога; у каждой "
+            "пары — провенанс обоих фактов. Возможность уровня pro (memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "namespace": {"type": "string", "description": "фильтр по пространству имён"},
+                "subject": {"type": "string", "description": "фильтр по subject"},
+                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1,
+                                   "description": "порог уверенности (по умолчанию 0.8)"},
+                "limit": {"type": "integer", "description": "предел числа пар (по умолчанию 200)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_export",
+        "description": (
+            "Экспорт фактов: все строки и версии с источниками (facts + history, "
+            "провенанс, интервалы, reason, superseded_by). Фильтры fact_id / "
+            "subject / namespace; пусто — весь корпус. Читающая операция. "
+            "Возможность уровня pro (memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {"type": "string", "description": "фильтр по идентификатору факта"},
+                "subject": {"type": "string", "description": "фильтр по subject"},
+                "namespace": {"type": "string", "description": "фильтр по пространству имён"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_erase",
+        "description": (
+            "Физически стереть факты, их историю и производные записи (FTS) — "
+            "необратимо. Нужны reason, область (fact_id / subject / namespace) "
+            "и confirm=true; без confirm — отказ confirmation_required со "
+            "счётом. Перед удалением — бэкап в .ragraf/backups/, после — аудит "
+            "заметкой (fact_erase). Право — admin. Возможность уровня pro "
+            "(memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {"type": "string", "description": "область: один факт"},
+                "subject": {"type": "string", "description": "область: все факты субъекта"},
+                "namespace": {"type": "string", "description": "область: всё пространство имён"},
+                "reason": {"type": "string", "description": "основание стирания (обязательно)"},
+                "confirm": {"type": "boolean", "description": "подтверждение необратимого стирания"},
+            },
+            "required": ["reason"],
             "additionalProperties": False,
         },
     },
@@ -3354,6 +3451,26 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     "ragraf_fact_timeline": {
         "title": "Память фактов: интервалы и причины закрытия",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_supersede": {
+        "title": "Память фактов: замена с причиной и датой окончания",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_contradictions": {
+        "title": "Память фактов: отчёт противоречий",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_export": {
+        "title": "Память фактов: экспорт версий и источников",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_erase": {
+        "title": "Память фактов: физическое стирание с бэкапом и аудитом",
+        "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
         "openWorldHint": False,
     },
     "ragraf_skill_catalog": {
@@ -5045,6 +5162,7 @@ class McpServer:
             "ragraf_quality_pair": lambda a: f().op_quality_pair(
                 from_run=int(a.get("from_run") or 0),
                 to_run=int(a.get("to_run") or 0),
+                reruns=a.get("reruns"),
             ),
             "ragraf_quality_trace": lambda a: f().op_quality_trace(
                 action=str(a.get("action") or "list"),
@@ -5329,6 +5447,7 @@ class McpServer:
                 stated_at=float(a.get("stated_at") or 0.0),
                 author=str(a.get("author") or ""),
                 importance=int(a.get("importance") or 5),
+                reason=str(a.get("reason") or ""),
             ),
             "ragraf_fact_recall": lambda a: f().op_fact_recall(
                 query=str(a.get("query") or ""),
@@ -5352,6 +5471,7 @@ class McpServer:
                                   else int(a.get("expected_version"))),
                 importance=(None if a.get("importance") is None
                             else int(a.get("importance"))),
+                valid_to=str(a.get("valid_to") or ""),
             ),
             "ragraf_fact_forget": lambda a: f().op_fact_forget(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5375,6 +5495,38 @@ class McpServer:
                 subject=str(a.get("subject") or ""),
                 predicate=str(a.get("predicate") or ""),
                 limit=int(a.get("limit") or 200),
+            ),
+            "ragraf_fact_supersede": lambda a: f().op_fact_supersede(
+                fact_id=str(a.get("fact_id") or ""),
+                value=str(a.get("value") or ""),
+                reason=str(a.get("reason") or ""),
+                valid_to=str(a.get("valid_to") or ""),
+                confidence=(None if a.get("confidence") is None
+                            else float(a.get("confidence"))),
+                ttl_days=(None if a.get("ttl_days") is None
+                          else int(a.get("ttl_days"))),
+                expected_version=(None if a.get("expected_version") is None
+                                  else int(a.get("expected_version"))),
+                importance=(None if a.get("importance") is None
+                            else int(a.get("importance"))),
+            ),
+            "ragraf_fact_contradictions": lambda a: f().op_fact_contradictions(
+                namespace=str(a.get("namespace") or ""),
+                subject=str(a.get("subject") or ""),
+                min_confidence=float(a.get("min_confidence") if a.get("min_confidence") is not None else 0.8),
+                limit=int(a.get("limit") or 200),
+            ),
+            "ragraf_fact_export": lambda a: f().op_fact_export(
+                namespace=str(a.get("namespace") or ""),
+                subject=str(a.get("subject") or ""),
+                fact_id=str(a.get("fact_id") or ""),
+            ),
+            "ragraf_fact_erase": lambda a: f().op_fact_erase(
+                fact_id=str(a.get("fact_id") or ""),
+                subject=str(a.get("subject") or ""),
+                namespace=str(a.get("namespace") or ""),
+                reason=str(a.get("reason") or ""),
+                confirm=bool(a.get("confirm", False)),
             ),
             "ragraf_skill_catalog": lambda a: f().op_skill_catalog(),
             "ragraf_skill_load": lambda a: f().op_skill_load(

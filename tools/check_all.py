@@ -107,7 +107,7 @@ CORE = [
     "test_fact_recall_ranking.py",
     # Классы срока жизни факта (fact-ttl-classes): TTL_CLASSES, явный ttl_days
     # переопределяет, истечение только скрывает. Набор герметичен.
-    "test_fact_ttl_classes.py", "test_fact_quality_bench.py",
+    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py",
     # Входы корпуса «код»/«документы» (code-docs-split): суммы входов по
     # формату, doc-only правка — быстрый режим без CPG даже при пустом журнале
     # расхождений. Набор на временном корпусе, реестр подменён.
@@ -360,6 +360,8 @@ CORE = [
     # 20.12.2026: отчёты сообществ верхнего уровня в глобальном поиске
     # (hierarchical-communities, срез 1): песочница, свой индекс, без сети.
     "test_communities_global.py",
+    # 22.12.2026: флип кейса — блок, затем классификация flaky/regression.
+    "test_flaky_classification.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).

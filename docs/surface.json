@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 114,
-    "tools": 121,
+    "ops": 118,
+    "tools": 125,
     "cli": 28,
     "tree": 29,
     "text": 41,
@@ -1266,6 +1266,92 @@
       "returns_from": "variable"
     },
     {
+      "name": "fact_contradictions",
+      "params": [
+        {
+          "name": "namespace",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "subject",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "min_confidence",
+          "type": "float",
+          "default": "0.8"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "200"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "fact_erase",
+      "params": [
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "subject",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "namespace",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "confirm",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "by",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "fact_export",
+      "params": [
+        {
+          "name": "namespace",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "subject",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
       "name": "fact_forget",
       "params": [
         {
@@ -1388,6 +1474,11 @@
           "name": "importance",
           "type": "int | None",
           "default": "None"
+        },
+        {
+          "name": "valid_to",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1470,6 +1561,58 @@
           "name": "ttl_class",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "fact_supersede",
+      "params": [
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "value",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "valid_to",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "confidence",
+          "type": "float | None",
+          "default": "None"
+        },
+        {
+          "name": "ttl_days",
+          "type": "int | None",
+          "default": "None"
+        },
+        {
+          "name": "expected_version",
+          "type": "int | None",
+          "default": "None"
+        },
+        {
+          "name": "importance",
+          "type": "int | None",
+          "default": "None"
         }
       ],
       "returns": [],
@@ -2113,6 +2256,11 @@
           "name": "to_run",
           "type": "int",
           "default": "0"
+        },
+        {
+          "name": "reruns",
+          "type": "dict | str | None",
+          "default": "None"
         }
       ],
       "returns": [],
@@ -3137,11 +3285,15 @@
     "ragraf_entrypoints",
     "ragraf_excludes",
     "ragraf_fact_asof",
+    "ragraf_fact_contradictions",
+    "ragraf_fact_erase",
+    "ragraf_fact_export",
     "ragraf_fact_forget",
     "ragraf_fact_history",
     "ragraf_fact_recall",
     "ragraf_fact_replace",
     "ragraf_fact_store",
+    "ragraf_fact_supersede",
     "ragraf_fact_timeline",
     "ragraf_freshness",
     "ragraf_global_overview",
@@ -3491,11 +3643,15 @@
       "status": "shipped",
       "operations": [
         "fact_asof",
+        "fact_contradictions",
+        "fact_erase",
+        "fact_export",
         "fact_forget",
         "fact_history",
         "fact_recall",
         "fact_replace",
         "fact_store",
+        "fact_supersede",
         "fact_timeline"
       ]
     },
@@ -3611,13 +3767,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "1bfaad2e839318f87fea35b0ac259bc80d4c1ef9229da1697289a59fd425c2f6",
+  "digest": "3f8c76f04d9dd2c939e69f4023b0fc9b28490251b48e25b9afdd916067d58447",
   "revision": {
-    "rev_id": "rev-2040",
-    "files": 1138,
-    "nodes": 9095,
-    "edges": 138074,
-    "sealed_at": "2026-12-21T06:39:44+03:00",
+    "rev_id": "rev-2058",
+    "files": 1144,
+    "nodes": 9165,
+    "edges": 139628,
+    "sealed_at": "2026-12-22T21:13:54+03:00",
     "source": "graph",
     "notes": []
   }

@@ -25,7 +25,7 @@ cases:
 
 Схема закрыта: ключ вне списка, дубль `id`, `kind` вне трёх значений,
 пересечение `required_steps` и `forbidden` — отказ с причиной
-(`src/ragraf/quality_cases.py:140`). Файл читается из корня корпуса
+(`src/ragraf/quality_cases.py:146`). Файл читается из корня корпуса
 (`quality-cases.yaml`), второго хранилища не заводится: кейсы — файл проекта,
 как и `contracts.yaml`.
 
@@ -36,7 +36,7 @@ cases:
 
 **Пин ревизии — часть кейса.** Кейс, привязанный к `rev-A`, на прогоне `rev-B`
 не «прошёл»: он `unknown`, и в ответе названы обе ревизии
-(`src/ragraf/quality_cases.py:384`). Иначе парный прогон сравнивал бы разные вопросы и
+(`src/ragraf/quality_cases.py:390`). Иначе парный прогон сравнивал бы разные вопросы и
 называл разницу регрессией.
 
 ## 2. Три источника проверки
@@ -83,7 +83,7 @@ cases:
 | всё остальное | `not_sure` |
 
 **Блокирующее правило.** Если упал хотя бы один ранее проходивший кейс, общий
-вердикт не может быть «не хуже»: он `worse` (`src/ragraf/quality_cases.py:539`). Среднее по
+вердикт не может быть «не хуже»: он `worse` (`src/ragraf/quality_cases.py:632`). Среднее по
 кейсам скрыло бы ровно тот случай, ради которого парный прогон и делается.
 
 **Одинаковое состояние** (та же ревизия и тот же отпечаток) даёт все `not_sure` с
@@ -128,3 +128,36 @@ cases:
 `mcp_server.py`, `edition_baseline.json`, удалить `quality_cases.py` и
 `tests/test_quality_cases.py`. Операция `quality_pair` исчезнет из поверхности,
 `quality_suite` продолжит работать: блок `cases` просто не появится.
+
+## 8. Классификация флипа: блок, потом флаки или регрессия (22.12.2026)
+
+Идея `flaky-vs-regression-classification`. Когда ранее проходивший кейс один
+раз перевернулся, `quality_pair` сначала БЛОКИРУЕТ (`blocked=true`, прежний
+вердикт `worse`), а затем классифицирует переворот по повторам (`reruns`):
+
+- `reruns` — `{case_id: [статусы повторов]}` или
+  `{case_id: {"statuses": [...], "owner": "..."}}`; JSON-строка тоже
+  принимается (CLI `--reruns`, MCP свойство `reruns`);
+- `classify_flip(statuses, owner)` (чистая функция в `quality_cases.py`):
+  - меньше 3 повторов → `needs_reruns` (`action=block_then_rerun`, блок);
+  - все `fail` → `regression` (`action=fix`, блок, карантин запрещён);
+  - 0–1 `fail` из ≥3 при остальных `ok` → `flaky` (`block=false`,
+    `debt=true`, `quarantine_allowed=true`, `action=assign_owner` без
+    владельца / `track_with_owner` с владельцем; карантин — только после
+    классификации и это ДОЛГ, а не решение);
+  - 2+ `fail`, но не все → `mixed` (`action=block_more_reruns`, блок);
+  - `unknown` среди повторов → `mixed` (не доказательство флаки);
+- в ответе `pair`: у каждого регресс-кейса `classification`, наверху
+  `classifications`, `blocked`, `quarantine_allowed` (id кейсов); если все
+  регрессии классифицированы `flaky` — вердикт `flaky` (не `worse` и не
+  `better`), `blocked=false`;
+- без `reruns` поведение прежнее: `worse`, `blocked=true`, классификация
+  `needs_reruns`; `same_state` по-прежнему даёт `not_sure`, повторы его не
+  делают хуже.
+
+`quality_pair` и `ragraf_quality_pair` получили необязательный `reruns`;
+пины контракта подтверждены владельцем, число операций/инструментов не
+изменилось (114/121/33). Проверка — `tests/test_flaky_classification.py`
+(27 свойств, в группе core): все исходы `classify_flip`, приманки «2 из 3»,
+«unknown среди повторов», «reruns без регрессии игнорируются», сохранение
+прежнего `worse` без `reruns`.

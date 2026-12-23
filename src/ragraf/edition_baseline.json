@@ -311,7 +311,11 @@
         "fact_forget",
         "fact_history",
         "fact_asof",
-        "fact_timeline"
+        "fact_timeline",
+        "fact_supersede",
+        "fact_contradictions",
+        "fact_export",
+        "fact_erase"
       ]
     },
     {

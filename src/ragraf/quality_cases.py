@@ -62,7 +62,13 @@ SCHEMA = 1
 #: Закрытые списки. Значение вне списка — отказ, а не молчаливое «наверное, ok».
 CASE_KINDS = ("index", "trace", "bench")
 CASE_STATUSES = ("ok", "fail", "unknown")
-VERDICTS = ("better", "worse", "not_sure")
+VERDICTS = ("better", "worse", "not_sure", "flaky")
+
+#: Классификация флипа (flaky-vs-regression-classification): после переворота
+#: кейса — сначала блок, потом 3–5 повторов, и только потом вердикт.
+FLIP_CLASSIFICATIONS = ("needs_reruns", "regression", "flaky", "mixed")
+FLIP_MIN_RUNS = 3
+FLIP_MAX_RUNS = 5
 
 #: Закрытый список ключей кейса.
 CASE_KEYS = ("id", "kind", "expected", "required_steps", "forbidden", "rev", "note")
@@ -480,8 +486,82 @@ def _index_of(block: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def classify_flip(statuses: list[str] | None, owner: str = "") -> dict[str, Any]:
+    """Классифицировать перевёрнутый кейс по повторам (чистая функция).
+
+    Сначала блок, потом прогон 3–5 раз:
+      * меньше 3 прогонов → `needs_reruns` (блок остаётся);
+      * все `fail` → `regression` (`action=fix`, блок остаётся);
+      * ровно один `fail` из >=3 вперемешку с `ok` → `flaky`
+        (`block=False`, `debt=True`, `quarantine_allowed=True` — карантин
+        только после классификации и это долг, а не решение; без владельца
+        `action=assign_owner`, с владельцем — `track_with_owner`);
+      * 2+ fail, но не все → `mixed` (блок и ещё прогоны);
+      * неизвестный статус среди повторов → `mixed` (не доказательство).
+    """
+    clean = [str(item).strip().lower() for item in (statuses or []) if str(item).strip()]
+    failed = sum(1 for item in clean if item == "fail")
+    passed = sum(1 for item in clean if item == "ok")
+    other = len(clean) - failed - passed
+    own = str(owner or "").strip()
+    result: dict[str, Any] = {
+        "status": "", "action": "", "block": True, "debt": False,
+        "quarantine_allowed": False, "runs": len(clean),
+        "failed": failed, "passed": passed, "other": other,
+        "owner": own, "owner_missing": False, "reason": "",
+    }
+    if len(clean) < FLIP_MIN_RUNS:
+        result["status"] = "needs_reruns"
+        result["action"] = "block_then_rerun"
+        result["reason"] = (f"флип: сначала блок PR, затем прогнать 3–5 раз "
+                            f"(повторов {len(clean)})")
+    elif other:
+        result["status"] = "mixed"
+        result["action"] = "block_more_reruns"
+        result["reason"] = f"в повторах есть unknown/иное: {other} — нужны ещё прогоны"
+    elif failed == len(clean):
+        result["status"] = "regression"
+        result["action"] = "fix"
+        result["reason"] = f"детерминированный провал: {failed} из {len(clean)}"
+    elif failed <= 1:
+        result["status"] = "flaky"
+        result["block"] = False
+        result["debt"] = True
+        result["quarantine_allowed"] = True
+        if own:
+            result["action"] = "track_with_owner"
+        else:
+            result["action"] = "assign_owner"
+            result["owner_missing"] = True
+        result["reason"] = (f"флаки: {failed} провал(ов) из {len(clean)} — трекинг с "
+                            f"владельцем (карантин — долг, не решение)")
+    else:
+        result["status"] = "mixed"
+        result["action"] = "block_more_reruns"
+        result["reason"] = (f"провалов {failed} из {len(clean)}: не детерминированный "
+                            f"провал и не 1 из {len(clean)} — нужны ещё прогоны")
+    return result
+
+
+def _rerun_entry(reruns: Any, case_id: str) -> tuple[list[str], str]:
+    """Достать из `reruns` статусы повторов и владельца для кейса."""
+    if not isinstance(reruns, dict):
+        return [], ""
+    entry = reruns.get(case_id)
+    if isinstance(entry, dict):
+        statuses = entry.get("statuses") or []
+        owner = str(entry.get("owner") or "")
+        return ([str(item) for item in statuses if str(item).strip()], owner)
+    if isinstance(entry, (list, tuple)):
+        return ([str(item) for item in entry if str(item).strip()], "")
+    if isinstance(entry, str) and entry.strip():
+        return [entry], ""
+    return [], ""
+
+
 def pair(before: dict[str, Any], after: dict[str, Any], *,
-         from_run: dict[str, Any], to_run: dict[str, Any]) -> dict[str, Any]:
+         from_run: dict[str, Any], to_run: dict[str, Any],
+         reruns: dict[str, Any] | None = None) -> dict[str, Any]:
     """Сравнить два прогона ПО КЕЙСАМ.
 
     Почему отдельно от `quality_diff`. `quality_diff` сравнивает показатели
@@ -524,6 +604,15 @@ def pair(before: dict[str, Any], after: dict[str, Any], *,
             "address": str(curr.get("address") or prev.get("address") or ""),
             "reason": str(curr.get("reason") or prev.get("reason") or ""),
         })
+    classifications: dict[str, dict[str, Any]] = {}
+    for case_id in regressions:
+        statuses, owner = _rerun_entry(reruns, case_id)
+        classifications[case_id] = classify_flip(statuses, owner)
+        for row in rows:
+            if row.get("id") == case_id:
+                row["classification"] = classifications[case_id]
+    blocked = bool(classifications) and any(
+        bool(item.get("block")) for item in classifications.values())
     rev_before = str(from_run.get("rev") or "")
     rev_after = str(to_run.get("rev") or "")
     digest_before = str((from_run.get("suite") or {}).get("digest") or "")
@@ -536,10 +625,16 @@ def pair(before: dict[str, Any], after: dict[str, Any], *,
         verdict = "not_sure"
         reason = ("прогоны на одном состоянии (ревизия и отпечаток совпадают): "
                   "изменений нет, и «улучшение» здесь было бы выдумкой")
+    elif regressions and not blocked:
+        verdict = "flaky"
+        reason = ("флаки: перевёрнутые кейсы классифицированы как 1 провал из "
+                  "повторов — трекинг с владельцем, не игнор: " + ", ".join(regressions))
     elif regressions:
         verdict = "worse"
+        pending = [case_id for case_id in regressions
+                   if not classifications.get(case_id, {}).get("status") == "flaky"]
         reason = ("регрессия: ранее проходившие кейсы упали — "
-                  + ", ".join(regressions))
+                  + ", ".join(pending or regressions))
     elif improvements:
         verdict = "better"
         reason = "кейсы, падавшие раньше, теперь проходят: " + ", ".join(improvements)
@@ -560,6 +655,10 @@ def pair(before: dict[str, Any], after: dict[str, Any], *,
         "reason": reason,
         "regressions": regressions,
         "improvements": improvements,
+        "classifications": classifications,
+        "blocked": blocked,
+        "quarantine_allowed": [case_id for case_id, item in classifications.items()
+                               if item.get("quarantine_allowed")],
         "cases": rows[:MAX_LISTED],
         "shown": min(len(rows), MAX_LISTED),
         "total": len(rows),
