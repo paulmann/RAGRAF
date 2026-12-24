@@ -364,6 +364,48 @@ def current_hashes(cfg: ProjectConfig) -> tuple[str, str, int, dict[str, str]]:
     return state.corpus_hash, state.config_hash, state.files, state.by_path
 
 
+def storage_gap(cfg: ProjectConfig, rev_id: str = "") -> str:
+    """Почему хранилища индекса не готовы (пусто — всё на месте).
+
+    Замер 22.12.2026: после удаления `.ragraf` у зарегистрированного корпуса
+    `indexed_hashes` брал хеш из реестра, `watch.check` сравнивал сумму корпуса
+    с этим хешем и объявлял `actual`, хотя graph.sqlite/lexvec.sqlite не было и
+    следующий `search` отказывал «индекс не создан». Проверка закрывает этот
+    разрыв: пустой ответ — есть оба хранилища и завершённая ревизия в графе.
+    """
+    missing: list[str] = []
+    for label, path in (("graph", cfg.graph_db), ("lexvec", cfg.lexvec_db)):
+        try:
+            if not path.is_file():
+                missing.append(f"{label}={path.name}")
+        except OSError:
+            missing.append(label)
+    if missing:
+        return "нет хранилищ индекса: " + ", ".join(missing)
+    try:
+        from . import store
+
+        conn = store.connect(cfg.graph_db, readonly=True)
+        try:
+            if rev_id:
+                row = conn.execute(
+                    "SELECT 1 FROM rev WHERE rev_id = ? AND state = 'ready'",
+                    (rev_id,)).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT 1 FROM rev WHERE state = 'ready'"
+                    " ORDER BY rev_id DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 — причина называется, не трассировка
+        return f"граф индекса не читается: {type(exc).__name__}: {exc}"
+    if row is None:
+        if rev_id:
+            return f"ревизия {rev_id} не найдена в графе"
+        return "в графе нет завершённой ревизии"
+    return ""
+
+
 def indexed_hashes(category: str, cfg: ProjectConfig) -> tuple[str, str, str]:
     """Суммы, которые были зафиксированы при последней индексации.
 
@@ -413,7 +455,7 @@ def indexed_hashes(category: str, cfg: ProjectConfig) -> tuple[str, str, str]:
     except Exception:
         pass
 
-    if not corpus_hash:
+    if not corpus_hash and not storage_gap(cfg, rev_id):
         entry = Catalog().get(category)
         if entry is not None:
             corpus_hash = entry.corpus_hash
@@ -744,8 +786,15 @@ def check(
         cached = _CACHE.get(cat)
         if cached is not None and (now - cached[0]) < FRESHNESS_TTL_SEC:
             fresh = cached[1]
-            fresh.from_cache = True
-            return fresh
+            # Кэш свежести не имеет права пережить исчезновение (или
+            # появление) хранилищ: удалённый .ragraf делает «актуален» ложью,
+            # а восстановленный — делает ложью кэш «индекса нет» (замер 22.12.2026).
+            cached_gap = storage_gap(cfg, fresh.rev_id or "") != ""
+            if bool(fresh.indexed) != cached_gap:
+                # indexed=True и gap пуст ИЛИ indexed=False и gap есть — согласовано
+                fresh.from_cache = True
+                return fresh
+            _CACHE.pop(cat, None)
 
     # Дешёвый путь (шаг 0.2 плана). Измерено на корпусе RAGRAF 23.10.2026:
     # полная сверка `current_hashes` — 1111 мс на 713 файлах (каждый файл
@@ -780,6 +829,17 @@ def check(
     except Exception:  # noqa: BLE001 — суммы входов необязательны для сверки
         inlet_hashes_now = {}
     expected_hash, expected_config, rev_id = indexed_hashes(cat, cfg)
+    # Хранилища активной ревизии могли исчезнуть (удалён .ragraf): реестр
+    # помнит хеш, но индекса нет. Без этой проверки ensure отвечал «актуален»,
+    # а следующий search — «индекс не создан» (замер 22.12.2026).
+    missing_note = ""
+    gap = storage_gap(cfg, rev_id)
+    if gap:
+        if expected_hash:
+            expected_hash = ""
+            expected_config = ""
+            rev_id = ""
+        missing_note = f"индекс не создан: {gap}; требуется индексация"
     # Новая ревизия могла начать собираться и не завершиться: тогда
     # активной считается прежняя, и причина названа явно.
     _rev_note = unfinished_revision(cfg, rev_id)
@@ -803,7 +863,7 @@ def check(
         # Индекса нет вовсе: это не «изменился», это «не проиндексировано».
         fresh.changed = True
         fresh.stale = True
-        fresh.note = "индекс не создан: факты недоступны, требуется индексация"
+        fresh.note = missing_note or "индекс не создан: факты недоступны, требуется индексация"
         # Определено и здесь: при отсутствии индекса короткий путь по входам
         # не применяется (входы не с чем сравнивать), а обращение к
         # переменной ниже падало UnboundLocalError (поймано test_watch_single_scan).
@@ -908,6 +968,13 @@ def check(
     mode, mode_info = choose_mode(
         cfg, rev_id, changed=True,
         inlets_changed=(None if index_changed else fresh.inlets_changed))
+    if missing_note and mode != "none":
+        # Хранилища восстанавливаются только полной сборкой: быстрый режим
+        # ожидает существующие базы и не создаёт пропавшую lexvec (замер
+        # 22.12.2026 — быстрый после удаления lexvec.sqlite оставлял её нет).
+        mode = "full"
+        mode_info["reason"] = missing_note
+        mode_info["forced"] = "missing_storage"
     if mode == "none":
         # Расхождение есть, но пересбор не нужен или невыполним в бюджете.
         # Причина берётся из выбора режима: «меньше порога» и «не влезает в
@@ -970,6 +1037,7 @@ def check(
         fresh.files_now = new_files
         fresh.changed = False
         fresh.stale = False
+        fresh.indexed = True
         fresh.rev_id = rev
         # Счётчик накопления обнулён: правки вошли в новую ревизию.
         # Пороги передаются в ответ и после реиндексации — иначе агент
@@ -1409,8 +1477,9 @@ def quick_check(cfg: ProjectConfig, category: str | None = None) -> Freshness | 
 
     cat = category or category_for(cfg)
     expected_hash, expected_config, rev_id = indexed_hashes(cat, cfg)
-    if not expected_hash:
-        # Индекса нет: отпечаток не делает его существующим.
+    if not expected_hash or storage_gap(cfg, rev_id):
+        # Индекса нет или его хранилища исчезли: отпечаток не делает его
+        # существующим (замер 22.12.2026: живой граф без lexvec).
         return None
     if expected_config and cfg.config_hash != expected_config:
         # Конфиг корпуса правили — прежняя ревизия несопоставима с новой, и

@@ -32,12 +32,31 @@ python tools/ragraf.py ensure <каталог проекта>      # найти,
 python tools/ragraf.py -p config/ragraf.yaml check   # только сверка суммы
 ```
 
-`ensure` отвечает полем `status`: `actual` — индекс актуален, `reindexed` —
-пересобран только что, `created` — корпуса не было и он создан, `not_a_project` —
-каталог не похож на проект, `error` — причина в поле `reason`.
+`ensure <каталог проекта>` принимает и каталог (не только файл конфигурации):
+подходящий конфиг ищется в реестре и по имени каталога, битая запись реестра
+чинится; `ConfigError` на каталоге больше не возникает. `ensure` отвечает полем
+`status`: `actual` — индекс актуален, `reindexed` — пересобран только что,
+`created` — корпуса не было и он создан, `not_a_project` — каталог не похож на
+проект, `error` — причина в поле `reason`.
 
 Признак `stale` в ответе любой операции означает, что код ушёл вперёд и факты
 индекса неверны. Работать по ним нельзя.
+
+`freshness` по умолчанию только читает: при расхождении он отвечает `stale=true`,
+`stale_reason`, `recommendation`, `read_only=true` и НЕ меняет индекс. Пересборка —
+только явным флагом `freshness --reindex` (или командами `ensure`/`reindex`);
+в A/B-режиме (`RAGRAF_PHASE`/`RAGRAF_QUERY_ID`) журнал замера включается сам
+(`RAGRAF_MEASURE` не обязателен), а явная переиндексация пишется событием
+`freshness_reindex` в `measure.jsonl`.
+
+Замер в A/B-режиме: `RAGRAF_MEASURE` включает запись журнала вручную (в режиме
+A/B с `RAGRAF_PHASE`/`RAGRAF_QUERY_ID` журнал пишется сам — `measure.py`);
+`usage` различает `replacing_output_chars` (факт вывода заменяющих вызовов,
+`SUM(result_chars) WHERE replaces=1`) и `replaces_candidates_chars` (кандидаты,
+`SUM(replaces_chars)` — НЕ факт экономии), а `est_lines_not_read` — ОЦЕНКА
+(`replacing_output_chars / 45`), не измерение. `usage --agent <имя>` (алиас
+`--agent-name`) фильтрует по агенту, `--agent-kind autoclaw|external|internal` —
+по семейству.
 
 ## 3. Выбор операции вместо чтения файлов
 
@@ -53,7 +72,7 @@ python tools/ragraf.py -p config/ragraf.yaml check   # только сверка
 | «Можно ли так записать» — до написания SQL | `write_check` |
 | «Кто и по какому условию получает право» | `policy_trace` |
 | «Есть ли правило в стилях и где класс применён» | `class_usage` |
-| «Актуален ли индекс» | `freshness`, `index_status` |
+| «Актуален ли индекс» | `freshness` (только чтение; `--reindex` — явно), `index_status` |
 | «Общая структура» | `repo_map` |
 | «Что заведено в реестре» | `catalog` |
 | «Куда идти за ответом: где лежит и какой корпус отвечает» | `route` |

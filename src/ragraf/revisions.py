@@ -30,6 +30,12 @@ class RevInfo:
     edges: int
     corpus_hash: str
     config_hash: str
+    # capability-degraded-reason: почему CPG не собиралась в этом прогоне и кто
+    # выключил (watch|indexer|config|joern), плюс причина понижения покрытия.
+    # Пустая строка — «не записывалось» (ревизии до этой колонки).
+    cpg_disabled_reason: str = ""
+    cpg_initiator: str = ""
+    cpg_downgrade_reason: str = ""
 
 
 class ControlStore:
@@ -221,7 +227,8 @@ class ControlStore:
         self.conn.execute(
             """UPDATE rev_history
                SET state = 'ready', sealed_at = ?, files = ?, nodes = ?, edges = ?,
-                   capability = ?, joern_used = ?
+                   capability = ?, joern_used = ?,
+                   cpg_disabled_reason = ?, cpg_initiator = ?, cpg_downgrade_reason = ?
                WHERE rev_id = ?""",
             (
                 util.now_iso(),
@@ -230,6 +237,9 @@ class ControlStore:
                 edges,
                 capability,
                 1 if joern_used else 0,
+                str((cpg or {}).get("disabled_reason") or ""),
+                str((cpg or {}).get("initiator") or ""),
+                str((cpg or {}).get("downgrade_reason") or ""),
                 rev_id,
             ),
         )
@@ -251,6 +261,12 @@ class ControlStore:
             "calls_added": calls_added,
             "carried_from": cpg_src.get("carried_from"),
             "downgraded": bool(cpg_src.get("downgraded")),
+            # capability-degraded-reason: причина/инициатор отключения CPG и
+            # причина понижения покрытия пишутся ВСЕГДА (пустая строка — CPG
+            # собиралась или ревизия до этой версии).
+            "disabled_reason": str(cpg_src.get("disabled_reason") or ""),
+            "initiator": str(cpg_src.get("initiator") or ""),
+            "downgrade_reason": str(cpg_src.get("downgrade_reason") or ""),
         }
         # Активная ревизия ровно одна (архитектура §10).
         payload: dict = {
@@ -283,11 +299,21 @@ class ControlStore:
         self.conn.commit()
 
     def history(self, limit: int = 50) -> list[RevInfo]:
+        # Колонки причины CPG могли отсутствовать в старом журнале (открытом
+        # только на чтение и не мигрировавшем): тогда читается пустая строка,
+        # а не падаем на неизвестной колонке.
+        cols = {str(r[1]) for r in self.conn.execute("PRAGMA table_info(rev_history)")}
+
+        def _col(name: str) -> str:
+            return name if name in cols else f"'' AS {name}"
+
         rows = self.conn.execute(
-            """SELECT rev_id, parent_rev, created_at, state, capability, joern_used,
-                      COALESCE(files,0) AS files, COALESCE(nodes,0) AS nodes,
-                      COALESCE(edges,0) AS edges, corpus_hash, config_hash
-               FROM rev_history ORDER BY rev_id DESC LIMIT ?""",
+            "SELECT rev_id, parent_rev, created_at, state, capability, joern_used,"
+            " COALESCE(files,0) AS files, COALESCE(nodes,0) AS nodes,"
+            " COALESCE(edges,0) AS edges, corpus_hash, config_hash,"
+            f" {_col('cpg_disabled_reason')}, {_col('cpg_initiator')},"
+            f" {_col('cpg_downgrade_reason')}"
+            " FROM rev_history ORDER BY rev_id DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [
@@ -303,6 +329,9 @@ class ControlStore:
                 edges=int(r["edges"]),
                 corpus_hash=str(r["corpus_hash"]),
                 config_hash=str(r["config_hash"]),
+                cpg_disabled_reason=str(r["cpg_disabled_reason"] or ""),
+                cpg_initiator=str(r["cpg_initiator"] or ""),
+                cpg_downgrade_reason=str(r["cpg_downgrade_reason"] or ""),
             )
             for r in rows
         ]

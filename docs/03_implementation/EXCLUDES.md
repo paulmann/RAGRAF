@@ -88,3 +88,27 @@ MCP: инструмент `ragraf_excludes` с теми же действиям�
 - `python tools/check_admin_i18n.py` — строки вкладки на русском и китайском;
 - `python tools/check_service_excludes.py` — служебные каталоги не попадают в
   скан собственного корпуса RAGRAF.
+
+
+## 7. Типовые каталоги агента — вне первого индекса (24.12.2026)
+
+Идея `exclude-agent-dirs-preindex` (7/10). Замер A/B MD.Viewer.Windows: первый
+индекс включил `.ghagent` (11 markdown, rev-0001 235 файлов), исключать
+пришлось после сборки (`excludes add .ghagent` → 224), а `excludes` ДО первого
+индекса отвечал «нужен существующий индекс».
+
+* **Базовые исключения.** `DEFAULT_EXCLUDES` (`config.py`) и `EXCLUDE_DIRS`
+  (`init_corpus.py`) дополнены: `**/.ghagent/**`, `**/_work/**`,
+  `**/BASE/**`, `**/.tmp/**` (`.work`, `_ab`, `_ab-*`, `.claude`, `.venvs`
+  уже были). Свежий клон с `.ghagent` не включает его в первый `index`.
+* **`excludes` до первой сборки.** Фасад требует собранный индекс, поэтому
+  CLI для `excludes` при отсутствии `graph_db`/`lexvec_db` идёт путём
+  `facade.excludes_preindex` → `_excludes_apply` (та же логика, что у
+  `Facade.op_excludes`: `show/impact/apply/add/remove/disable`, отказ на
+  файлы кода без `force`, запись через `settings.write_project_settings`).
+  Итог: `query excludes --action add --target <имя>` работает до `index`.
+* **Доля дублей имён до индексации.** `ensure._note_repeated_names` считает
+  и печатает «путей с повторяющимся именем файла: N из M (P %)» с примерами
+  (`README.md×6`) — работает без индекса.
+
+Проверка — `tests/test_exclude_agent_dirs.py` (21 свойство).

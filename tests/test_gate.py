@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -190,10 +191,17 @@ def main() -> int:
     print("3. ХУК (живой прогон tools/harness_gate.py)")
     print("=" * 78)
 
+    # Хуки проверки — во временном состоянии гейта и в тестовом пространстве
+    # имён: решения `hook-test`/`hook-deny` не пишутся в боевые счётчики.
+    hook_state = (Path(tempfile.mkdtemp(prefix="ragraf-gate-hook-"))
+                  / "gate_state.json")
+    hook_env = {**os.environ, "RAGRAF_GATE_TEST": "1",
+                "RAGRAF_GATE_STATE": str(hook_state)}
+
     def run_hook(stage: str, payload: dict) -> subprocess.CompletedProcess:
         return subprocess.run([PY, HOOK, stage], input=json.dumps(payload),
                               capture_output=True, text=True, encoding="utf-8",
-                              timeout=180)
+                              timeout=180, env=hook_env)
 
     payload = {"hook_event_name": "SessionStart", "session_id": "hook-test",
                "cwd": str(REPO)}
@@ -218,7 +226,7 @@ def main() -> int:
     # поэтому «отказ» проверяется в режиме deny явным аргументом).
     proc = subprocess.run([PY, HOOK, "pre-tool", "--mode=deny"],
                           input=json.dumps(payload), capture_output=True, text=True,
-                          encoding="utf-8", timeout=180)
+                          encoding="utf-8", timeout=180, env=hook_env)
     check(proc.returncode == 2, "deny отдаётся кодом 2 (единственный код блокировки)",
           f"код {proc.returncode}, stdout={proc.stdout[:120]!r}")
     check("RAGRAF" in (proc.stderr or ""), "причина отказа уходит в stderr",

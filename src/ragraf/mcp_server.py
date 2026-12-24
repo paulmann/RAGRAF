@@ -1805,7 +1805,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "scope": {"type": "string", "description": "подкаталог"},
                 "budget_tokens": {"type": "integer", "default": 2000},
-                "detail": {"type": "string", "enum": ["normal", "deep"], "default": "normal"},
+                "detail": {"type": "string", "enum": ["normal", "deep", "compact"], "default": "normal"},
             },
             "additionalProperties": False,
         },

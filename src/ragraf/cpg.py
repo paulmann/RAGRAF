@@ -254,7 +254,11 @@ def find_joern_scripts(cfg: ProjectConfig) -> dict[str, Path]:
              # Парсер Python: у Joern 4.0.99 он отдельный и даже умеет
              # --exclude. Без него граф вызовов по Python не строится,
              # и индексация заканчивается статусом degraded.
-             "pysrc2cpg")
+             "pysrc2cpg",
+             # Парсер C# (csharpsrc2cpg): до 24.12.2026 его не искали, поэтому
+             # CPG по C#-корпусу не строилась, а Joern запускался чужим
+             # парсером (замер: 0 подтверждённых вызовов из 95).
+             "csharpsrc2cpg")
     for base in bases:
         if not base.exists():
             continue
@@ -662,15 +666,25 @@ class JoernRunner:
             return CpgResult(
                 False, None, round(time.perf_counter() - started, 3),
                 note=("в корпусе нет файлов на языках, которые понимает Joern "
-                      "(PHP и Python): граф вызовов не строится"),
+                      "(PHP, Python и C#): граф вызовов не строится"),
             )
 
-        # Для Python используется свой скрипт-парсер: joern-parse
-        # с `--language PYTHON` не разбирает Python так же полно.
+        # Для Python и C# используются свои скрипты-парсеры: joern-parse
+        # с `--language PYTHON` не разбирает Python так же полно, а для C#
+        # в Joern 4.0.99 отдельный csharpsrc2cpg (проверено вызовом на
+        # пробном C#-корпусе: строит CPG и отдаёт вызовы с owner_file).
         if lang == "PYTHON":
             py_script = self.scripts.get("pysrc2cpg")
             if py_script is not None:
                 script = py_script
+        elif lang == "CSHARP":
+            cs_script = self.scripts.get("csharpsrc2cpg")
+            if cs_script is None:
+                return CpgResult(
+                    False, None, round(time.perf_counter() - started, 3),
+                    note="парсер C# (csharpsrc2cpg) не найден в .tools/joern-cli",
+                )
+            script = cs_script
 
         cmd = [
             str(script),
@@ -757,13 +771,20 @@ class JoernRunner:
     def _joern_language(self) -> str | None:
         """Какой язык подать в Joern: выбирается по составу корпуса.
 
-        Возвращается `PHP`, `PYTHON` или None, если файлов на этих языках
-        в корпусе нет — тогда граф строить не имеет смысла.
+        Возвращается `PHP`, `PYTHON`, `CSHARP` или None, если файлов на этих
+        языках в корпусе нет — тогда граф строить не имеет смысла.
 
         Выбор по БОЛЬШИНСТВУ файлов: смешанные корпуса редки, а Joern
         разбирает один язык за прогон. Если в корпусе есть и PHP, и Python,
         берётся тот, файлов которого больше: второй останется на разборе
         деревом (рёбра `calls` и `calls_heuristic` всё равно строятся).
+
+        C# считается с 24.12.2026. Замер A/B MD.Viewer.Windows: в корпусе было
+        78 файлов C# и один Python-скрипт сборки в build/, а выбор знал только
+        PHP и Python — Joern запускался парсером Python по одному скрипту,
+        и «CPG-подтверждённых вызовов 0 из 95» оказались вызовами из него, а не
+        из C#. При равенстве языков порядок фиксирован: PHP, затем Python,
+        затем C# — выбор детерминирован.
         """
         try:
             from . import corpus as corpus_mod
@@ -773,12 +794,15 @@ class JoernRunner:
             return "PHP"   # не удалось осмотреть — сохраняется прежнее поведение
         counts: dict[str, int] = {}
         for f in result.files:
-            if f.lang in ("php", "python"):
+            if f.lang in ("php", "python", "csharp"):
                 counts[f.lang] = counts.get(f.lang, 0) + 1
         if not counts:
             return None
-        top = max(counts, key=lambda k: counts[k])
-        return "PHP" if top == "php" else "PYTHON"
+        top = "php"
+        for lang in ("php", "python", "csharp"):
+            if counts.get(lang, 0) > counts.get(top, 0):
+                top = lang
+        return {"php": "PHP", "python": "PYTHON", "csharp": "CSHARP"}[top]
 
     def _exclude_dirs(self) -> list[str]:
         """Каталоги, которые НЕ надо разбирать в Python-режиме.

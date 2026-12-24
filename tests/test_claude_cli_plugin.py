@@ -15,9 +15,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -135,9 +137,16 @@ def main() -> int:
           ((version_run.stdout or "") + (version_run.stderr or ""))[-200:])
     payload = json.dumps({"session_id": "test-cli-plugin", "cwd": str(REPO),
                           "hook_event_name": "SessionStart", "source": "startup"})
+    # Состояние гейта — во временном файле и с пометкой тестовой сессии:
+    # проверка не имеет права писать в боевые счётчики и метки задач.
+    hook_state = (Path(tempfile.mkdtemp(prefix="ragraf-cli-plugin-state-"))
+                  / "gate_state.json")
+    hook_env = {**os.environ, "RAGRAF_GATE_TEST": "1",
+                "RAGRAF_GATE_STATE": str(hook_state)}
     hook_run = subprocess.run([sys.executable, str(LAUNCHER), "hook", "session-start"],
                               input=payload, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=180)
+                              encoding="utf-8", errors="replace", timeout=180,
+                              env=hook_env)
     hook_json = {}
     try:
         hook_json = json.loads(hook_run.stdout or "{}")
@@ -166,7 +175,6 @@ def main() -> int:
               ((profiled.stdout or "") + (profiled.stderr or ""))[-300:])
     else:
         check(True, "claude plugin validate: CLI не найден — проверка пропущена (названо)")
-    import tempfile
 
     out = Path(tempfile.mkdtemp(prefix="ragraf-cli-pkg-"))
     try:

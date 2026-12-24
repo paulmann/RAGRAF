@@ -26,6 +26,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -161,7 +162,11 @@ def plugin_checks() -> None:
                                         "hook_event_name": "SessionStart",
                                         "source": "startup"}),
                       capture_output=True, text=True, encoding="utf-8",
-                      errors="replace", timeout=180)
+                      errors="replace", timeout=180,
+                      env={**os.environ, "RAGRAF_GATE_TEST": "1",
+                           "RAGRAF_GATE_STATE": str(
+                               Path(tempfile.mkdtemp(prefix="ragraf-hook-state-"))
+                               / "gate_state.json")})
     hook_json = {}
     try:
         hook_json = json.loads(hook_run.stdout or "{}")
@@ -363,12 +368,16 @@ def main() -> int:
     check(live_before == live_after, "установка в песочницу не меняет живой settings.json")
 
     print("7. Хуки на пробном payload")
+    # Состояние гейта — во временном файле, сессия помечена тестовой: иначе
+    # прогон пишет решения `t-1` в боевые счётчики и task_stats их видит.
+    hook_env = {**os.environ, "RAGRAF_GATE_TEST": "1",
+                "RAGRAF_GATE_STATE": str(base / "hook_gate_state.json")}
     session = subprocess.run(f'"{sys.executable}" "{HOOK}" session-start', shell=True,
                              input=json.dumps({"session_id": "t-1", "cwd": str(REPO),
                                                "hook_event_name": "SessionStart",
                                                "source": "startup"}),
                              capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=180)
+                             errors="replace", timeout=180, env=hook_env)
     try:
         payload = json.loads(session.stdout or "{}")
     except ValueError:
@@ -386,7 +395,7 @@ def main() -> int:
                                            "tool_name": "Grep",
                                            "tool_input": {"pattern": "facade"}}),
                          capture_output=True, text=True, encoding="utf-8",
-                         errors="replace", timeout=180)
+                         errors="replace", timeout=180, env=hook_env)
     try:
         pre_payload = json.loads(pre.stdout or "{}")
     except ValueError:

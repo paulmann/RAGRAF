@@ -53,7 +53,7 @@ CORE = [
     # python, каталоги — во временном.
     "test_cpg_telemetry.py",
     "test_cpg_call_names.py", "test_graph_algo.py", "test_capability_consistency.py",
-    "test_text_from_index.py", "test_dedupe.py", "test_ensure.py",
+    "test_text_from_index.py", "test_dedupe.py", "test_ensure.py", "test_ensure_entry_config.py",
     "test_mcp.py", "test_mcp_compat.py", "test_access_live.py", "test_mcp_http.py",
     # 13.12.2026: `-p` на КАТАЛОГ корпуса. На Windows открытие каталога как файла
     # даёт «Permission denied», и ошибка читается как проблема прав (отчёт клиента
@@ -107,7 +107,7 @@ CORE = [
     "test_fact_recall_ranking.py",
     # Классы срока жизни факта (fact-ttl-classes): TTL_CLASSES, явный ttl_days
     # переопределяет, истечение только скрывает. Набор герметичен.
-    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py",
+    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_ab_journal_v2.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py",
     # Входы корпуса «код»/«документы» (code-docs-split): суммы входов по
     # формату, doc-only правка — быстрый режим без CPG даже при пустом журнале
     # расхождений. Набор на временном корпусе, реестр подменён.
@@ -138,7 +138,7 @@ CORE = [
     # Проверки ядра, которым не нужны ни чужие корпуса, ни сервисы.
     "test_cli_agent_env.py", "test_codes_in_index.py", "test_csharp_records.py",
     "test_dedupe_stability.py", "test_doc_role_index.py", "test_drift_e2e.py",
-    "test_exclude_configs.py", "test_excludes_summary.py", "test_init_project.py",
+    "test_exclude_configs.py", "test_excludes_summary.py", "test_exclude_agent_dirs.py", "test_duplicate_paths_share.py", "test_init_project.py",
     "test_mcp_agent.py", "test_node_accounting.py", "test_ragraf_interpreter.py",
     "test_ragraf_mode.py", "test_script_extract.py", "test_signature_cut.py",
     "test_doc_layer.py",
@@ -362,6 +362,8 @@ CORE = [
     "test_communities_global.py",
     # 22.12.2026: флип кейса — блок, затем классификация flaky/regression.
     "test_flaky_classification.py",
+    # 23.12.2026: ensure после исчезновения .ragraf не говорит «индекс актуален».
+    "test_ensure_missing_index.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).

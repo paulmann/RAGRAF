@@ -496,4 +496,48 @@ def scan(root: str | Path, *, sample: int = 50,
     # --- время, готовность ---------------------------------------------------
     report["timing"] = _parse_sample(target, code_files, sample)
     report["readiness"] = {"vectors": _vectors_readiness(), "joern": _joern_readiness()}
+    report["size_estimate"] = _size_estimate(
+        int(report["files"].get("total") or 0),
+        int(report["files"].get("bytes") or 0))
     return report
+
+
+#: База линейной сметы размера .ragraf (index-light-profile, 24.12.2026):
+#: MD.Viewer.Windows 244 файла / 2,9 МБ исходников → 45 МиБ без векторов
+#: (лексика; замер прямой индексацией) и 153,9 МиБ с векторами (замер A/B).
+_SIZE_BASE_FILES = 244
+_SIZE_BASE_SOURCE_MB = 2.93
+_SIZE_BASE_LIGHT_MB = 45.0
+_SIZE_BASE_FULL_MB = 153.9
+
+
+def _size_estimate(files: int, source_bytes: int) -> dict[str, Any]:
+    """Смета размера `.ragraf` ДО индексации: лёгкий и полный профиль.
+
+    Это ОЦЕНКА по числу файлов (и объёму исходников), а не измерение: база —
+    замер MD.Viewer.Windows (244 файла / 2,9 МБ → 45 МиБ light, 153,9 МиБ full).
+    Нужна, чтобы до сборки видеть цену и выбрать `index.light_profile: true`.
+    """
+    if files <= 0:
+        return {"available": False, "reason": "файлов не найдено",
+                "light_mb": 0.0, "full_mb": 0.0}
+    scale_files = files / float(_SIZE_BASE_FILES)
+    scale_bytes = ((source_bytes / 1_048_576.0) / _SIZE_BASE_SOURCE_MB
+                   if source_bytes else 0.0)
+    scale = max(0.05, scale_files, scale_bytes)
+    light = round(_SIZE_BASE_LIGHT_MB * scale, 1)
+    full = round(_SIZE_BASE_FULL_MB * scale, 1)
+    return {
+        "available": True,
+        "light_mb": light,
+        "full_mb": full,
+        "light_saves_mb": round(full - light, 1),
+        "light_profile": {
+            "vectors": False, "mb": light,
+            "how": "index.light_profile: true (векторный слой отключён, поиск по лексике)"},
+        "full_profile": {"vectors": True, "mb": full, "how": "index.light_profile: false"},
+        "basis": (f"линейная оценка от замера: {_SIZE_BASE_FILES} файла / "
+                  f"{_SIZE_BASE_SOURCE_MB} МБ → {_SIZE_BASE_LIGHT_MB} МиБ (light) "
+                  f"и {_SIZE_BASE_FULL_MB} МиБ (full)"),
+        "method": "ОЦЕНКА, не измерение: масштаб по files и bytes сканирования",
+    }

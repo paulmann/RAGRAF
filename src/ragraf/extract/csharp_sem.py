@@ -624,6 +624,22 @@ class _Analyzer:
             self._declare(node, scope)
         if node.type in ("catch_declaration",):
             self._declare(node, scope)
+        if node.type == "foreach_statement":
+            # `foreach (string paragraph in ...)`: переменная объявлена прямо
+            # в заголовке, а не variable_declaration; без этого её тип терялся,
+            # и `paragraph.Split(...)` уходил в @ext:method:Split (замер
+            # MD.Viewer: 31 ребро).
+            kids = list(node.children)
+            for i, child in enumerate(kids[:-1]):
+                if child.type in TYPE_EXPR_NODES:
+                    nxt = kids[i + 1]
+                    if nxt.type == "identifier":
+                        tname = type_text(child, self.data)
+                        vname = self.data[nxt.start_byte:nxt.end_byte].decode(
+                            "utf-8", errors="replace").strip()
+                        if vname and tname and tname != "var":
+                            scope[vname] = tname
+                    break
         for child in node.children:
             self._collect_locals(child, scope)
 
@@ -681,22 +697,39 @@ class _Analyzer:
             name = self.data[expr.start_byte:expr.end_byte].decode(
                 "utf-8", errors="replace").strip()
             if name in scope:
-                return "" if scope[name] in BUILTIN_TYPES else scope[name]
+                return scope[name]
             # Поле или свойство этого типа.
             slot = self.slot_types.get(owner, {}).get(name)
             if slot:
-                return "" if slot in BUILTIN_TYPES else slot
+                return slot
             member = self.members.get(owner, {}).get(name)
             if member is not None and member.get("type"):
-                mtype = member["type"]
-                return "" if mtype in BUILTIN_TYPES else mtype
+                return member["type"]
             # Имя типа: статический вызов `Helper.Run()`.
             if name in self.types_by_short or name in self.types:
                 return name
             return ""
-        if t in ("member_access_expression", "invocation_expression",
-                 "object_creation_expression", "cast_expression",
-                 "conditional_access_expression"):
+        if t in ("member_access_expression", "conditional_access_expression"):
+            # `this.поле.Метод(...)`, `ctx.G.DrawString(...)`: тип поля/свойства
+            # выводится из объявления члена его типа. Цепочка `ctx.G` раньше
+            # давала пустой тип, и вызов уходил в @ext:method:DrawString.
+            parts = [c for c in expr.children if c.type in ("identifier", "generic_name")]
+            base_expr = expr.children[0] if expr.children else None
+            if parts and base_expr is not None:
+                nm = self.data[parts[-1].start_byte:parts[-1].end_byte].decode(
+                    "utf-8", errors="replace").strip()
+                btype = self._receiver_type(base_expr, owner, scope)
+                if btype and nm:
+                    mt = self._member_type(btype, nm)
+                    if mt:
+                        return mt
+                    # База известна, а член — нет (объявлен в другом файле или
+                    # тип внешний: `ctx.G.DrawString`, где PaintContext из
+                    # соседнего файла). Возвращаем маркер «член неизвестен»:
+                    # вызов не должен попадать в поиск по одному имени метода
+                    # и приклеиваться к чужому одноимённому методу корпуса.
+                    if not btype.startswith("~"):
+                        return "~"
             for child in expr.children:
                 if child.type == "object_creation_expression":
                     return self._created_type(child)
@@ -705,6 +738,68 @@ class _Analyzer:
                         if cc.type in TYPE_EXPR_NODES:
                             return type_text(cc, self.data)
             return ""
+        if t == "invocation_expression":
+            # `Сделать().Метод(...)`: тип результата — возвращаемый тип метода
+            # этого же типа, если он объявлен в файле.
+            func = None
+            for child in expr.children:
+                if child.type in ("identifier", "member_access_expression",
+                                  "generic_name", "qualified_name"):
+                    func = child
+                    break
+            mname = ""
+            if func is not None:
+                if func.type == "identifier":
+                    mname = self.data[func.start_byte:func.end_byte].decode(
+                        "utf-8", errors="replace").strip()
+                else:
+                    ids = [c for c in func.children if c.type == "identifier"]
+                    if ids:
+                        mname = self.data[ids[-1].start_byte:ids[-1].end_byte].decode(
+                            "utf-8", errors="replace").strip()
+            if mname:
+                member = self.members.get(owner, {}).get(mname)
+                if member is not None and member.get("type"):
+                    return member["type"]
+            for child in expr.children:
+                if child.type == "object_creation_expression":
+                    return self._created_type(child)
+            return ""
+        if t == "object_creation_expression":
+            return self._created_type(expr)
+        if t == "cast_expression":
+            for cc in expr.children:
+                if cc.type in TYPE_EXPR_NODES:
+                    return type_text(cc, self.data)
+            return ""
+        if t in ("predefined_type", "qualified_name", "generic_name"):
+            return type_text(expr, self.data)
+        return ""
+
+    @staticmethod
+    def _base_type(rtype: str) -> str:
+        """Имя типа без дженерик-аргументов и `?`: `List<string>?` → `List`."""
+        return str(rtype or "").split("<", 1)[0].strip().rstrip("?").strip()
+
+    def _member_type(self, owner_type: str, name: str) -> str:
+        """Тип члена `name` у типа `owner_type` (короткое имя или полное qname)."""
+        owner_type = str(owner_type or "").strip()
+        if not owner_type:
+            return ""
+        short = owner_type.rsplit(".", 1)[-1]
+        keys: list[str] = []
+        if owner_type in self.members or owner_type in self.slot_types:
+            keys.append(owner_type)
+        for q in (self.types_by_short.get(short) or []):
+            if q not in keys:
+                keys.append(q)
+        for key in keys:
+            member = (self.members.get(key) or {}).get(name)
+            if member is not None and member.get("type"):
+                return str(member["type"])
+            slot = (self.slot_types.get(key) or {}).get(name)
+            if slot:
+                return str(slot)
         return ""
 
     def _call_target(self, func, owner: str, scope: dict[str, str]) -> tuple[str, str]:
@@ -722,7 +817,12 @@ class _Analyzer:
             parts = [c for c in func.children if c.type in (
                 "identifier", "this_expression", "base_expression",
                 "invocation_expression", "object_creation_expression",
-                "member_access_expression", "generic_name")]
+                "member_access_expression", "generic_name",
+                # `string.Join`, `int.TryParse`, `char.IsLetter`: в грамматике
+                # это predefined_type, а не identifier; без него получатель
+                # терялся и вызов уходил в @ext:method:string.Join (замер
+                # MD.Viewer: 56+45+41+38+27+38+20+19+18 рёбер).
+                "predefined_type", "qualified_name")]
             if len(parts) < 2:
                 name = self.data[func.start_byte:func.end_byte].decode(
                     "utf-8", errors="replace").strip()
@@ -742,9 +842,24 @@ class _Analyzer:
                 # вызовах в соседнем файле.
                 raw = self.data[recv.start_byte:recv.end_byte].decode(
                     "utf-8", errors="replace").strip()
-                if raw[:1].isupper():
+                if raw[:1].isupper() or raw in BUILTIN_TYPES:
                     rtype = raw
+            if rtype == "~":
+                # Получатель — член типа, объявленного не в этом файле: цель
+                # внешняя, по одному имени метода не угадывается.
+                return f"{CS_PREFIX}ext:member.{name}", name
             if rtype:
+                # Вызов на встроенном типе (`string.Trim`, `char.IsWhiteSpace`)
+                # — это BCL, а не метод корпуса. Раньше такой получатель давал
+                # `@ext:method:Trim`, и резолвер имён искал одноимённые методы
+                # корпуса (замер MD.Viewer: 2031 «неоднозначных» ребра — почти
+                # всё `StartsWith`/`Trim`/`Parse`/`string.Join`). Помечаем
+                # целью `@ext:cs:ext:builtin.<тип>.<член>`: резолвер имён её не
+                # трогает, а `_resolve_csharp_members` не находит в корпусе и
+                # оставляет заглушкой, не считая «неоднозначностью метода».
+                base = self._base_type(rtype)
+                if base in BUILTIN_TYPES:
+                    return f"{CS_PREFIX}ext:builtin.{base}.{name}", name
                 return f"{CS_PREFIX}m:{rtype}.{name}", name
             return f"{EXT_PREFIX}method:{name}", name
         if func.type in ("generic_name", "qualified_name", "predefined_type"):

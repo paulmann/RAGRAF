@@ -109,7 +109,11 @@ MIN_EDGE_CONFIDENCE = 0.5
 #: `drift`/`quality.journal`/размер `control`, поэтому версия поднята.
 #: Версия 5 (19.12.2026): добавлен блок `inlets` (числа и суммы входов
 #: «код»/«документы» активной ревизии); старый снимок без него не отдаётся.
-STATUS_SNAPSHOT_VERSION = 5
+#: Версия 6 (24.12.2026): добавлен блок `cpg` (режим CPG, причина и инициатор
+#: отключения, причина понижения покрытия); старый снимок без него не отдаётся.
+#: Версия 7 (24.12.2026): добавлен блок `counter_check` (сверка счётчиков
+#: ревизии: coverage, edge_kinds, таблицы и rev_history).
+STATUS_SNAPSHOT_VERSION = 7
 
 # Срок жизни кэша ответа `catalog` (шаг 0.4 плана). Измерено 23.10.2026:
 # полный ответ стоил 242 255 мс, потому что пересчитывал контрольные суммы
@@ -392,7 +396,7 @@ OP_CHOICES: dict[tuple[str, str], tuple[str, ...]] = {
     ("doc_search_levels", "mode"): ("local", "global", "both"),
     ("impact", "mode"): ("full", "hard", "all"),
     ("slice", "direction"): ("back", "forward"),
-    ("repo_map", "detail"): ("normal", "deep"),
+    ("repo_map", "detail"): ("normal", "deep", "compact"),
     ("table_usage", "mode"): ("all", "read", "write"),
     ("class_usage", "mode"): ("all", "missing", "unused"),
 }
@@ -720,6 +724,32 @@ def summarize_result(data: dict | None) -> tuple[int, int, int]:
     return len(items), spans, chars
 
 
+#: Известные ключи-списки выдачи для `result_hits` (ab-v2-journal-complete).
+_HIT_LIST_KEYS = ("hits", "results", "facts", "items", "families", "pairs",
+                  "intervals")
+
+
+def result_hits(data: dict | None) -> int | None:
+    """Число элементов выдачи (ab-v2-journal-complete). None — не применимо.
+
+    Результат операции лежит под `result`: список — его длина; словарь —
+    длина первого известного списка из `_HIT_LIST_KEYS`. Скаляр, пусто или
+    словарь без известного списка — None («не применимо»), а не 0: ноль
+    означал бы «выдача пуста» и смешивал бы разные вещи.
+    """
+    if not isinstance(data, dict):
+        return None
+    res = data.get("result")
+    if isinstance(res, list):
+        return len(res)
+    if isinstance(res, dict):
+        for key in _HIT_LIST_KEYS:
+            value = res.get(key)
+            if isinstance(value, list):
+                return len(value)
+    return None
+
+
 def _count_by(items) -> dict[str, int]:
     """Сколько раз встретилось каждое значение (детерминированный словарь)."""
     out: dict[str, int] = {}
@@ -895,6 +925,109 @@ def rev_pointer_guard(data: dict, active: dict | None) -> dict:
     return merged
 
 
+def _excludes_apply(env, cfg, action: str = "show", dirs: str = "",
+                    force: bool = False) -> dict:
+    """Тело операции `excludes` — общее для фасада и пути ДО первого индекса."""
+    from . import excludes as excludes_mod
+    from . import settings as settings_mod
+
+    act = str(action or "show").lower()
+    current = excludes_mod.describe(cfg)
+    raw = str(dirs or "").strip() or ",".join(current["dirs"] or [])
+    try:
+        names = excludes_mod.normalize(raw)
+    except excludes_mod.ExcludeError as exc:
+        env.found = False
+        env.error = str(exc)
+        return env.to_dict()
+
+    if act in ("show", "impact", "check"):
+        data = excludes_mod.impact(cfg, names)
+        env.result = {"current": current, "impact": data}
+        env.found = True
+        env.extra["source"] = "settings"
+        env.extra["note"] = (
+            "эффект посчитан тем же сканером, что и индексация, при "
+            "выключенном профиле: это ответ «что выпадет», а не «что уже "
+            "выпало»"
+        )
+        return env.to_dict()
+
+    if act not in ("apply", "enable", "disable", "add", "remove"):
+        env.found = False
+        env.error = (f"неизвестное действие {act!r}: допустимы "
+                     "show, impact, apply, add, remove, disable")
+        return env.to_dict()
+
+    if act == "disable":
+        written = settings_mod.write_project_settings(
+            cfg.config_path, {"exclude_noisy_enabled": False})
+        env.result = {"written": written, "dirs": names}
+        env.found = True
+        env.extra["next"] = ("профиль выключен: состав корпуса вернулся к "
+                             "прежнему, переиндексация не требуется")
+        return env.to_dict()
+
+    if act == "remove":
+        # Удаление НЕ проверяется на «безопасность»: оно возвращает файлы в
+        # индекс, а не выбрасывает их. Отсутствующее имя — факт, а не отказ.
+        kept, missing = excludes_mod.remove_name(current["dirs"], raw)
+        written = settings_mod.write_project_settings(
+            cfg.config_path,
+            {"exclude_noisy_enabled": bool(kept),
+             "exclude_noisy_dirs": ",".join(kept)},
+        )
+        env.result = {"written": written, "dirs": kept,
+                      "removed": [n for n in names if n not in kept],
+                      "missing": missing}
+        env.found = True
+        env.extra["next"] = (
+            "имя убрано из профиля: состав корпуса вырос — переиндексация "
+            "вернёт эти файлы в индекс"
+        )
+        return env.to_dict()
+
+    if act == "add":
+        # Добавление — надстройка над текущим набором, а не замена: агент
+        # говорит «исключи .tmp», не выясняя сперва, что уже исключено.
+        names = excludes_mod.add_name(current["dirs"], raw)
+
+    report = excludes_mod.apply(cfg, cfg.config_path, names,
+                                force=bool(force))
+    if not report.get("ok"):
+        env.result = report.get("impact")
+        env.found = False
+        env.error = str(report.get("error") or "")
+        return env.to_dict()
+
+    env.result = {"written": report.get("written"),
+                  "impact": report.get("impact"),
+                  "dirs": report.get("dirs"),
+                  "forced": report.get("forced")}
+    env.found = True
+    env.extra["next"] = (
+        "настройка записана; состав корпуса изменился, поэтому нужна "
+        "переиндексация: ragraf reindex (или check)"
+    )
+    return env.to_dict()
+
+
+def excludes_preindex(cfg, *, action: str = "show", dirs: str = "",
+                      force: bool = False) -> dict:
+    """`excludes` без фасада: настройка исключений работает и до первой сборки.
+
+    Фасад требует собранный индекс (граф + лексика), а настройка исключений
+    нужна ДО первой индексации: иначе служебный каталог агента (.ghagent,
+    _ab, _work, BASE) попадает в rev-0001 и его приходится исключать уже
+    после сборки (замер A/B MD.Viewer.Windows: .ghagent дал 11 markdown в
+    первом индексе). Логика та же, что у Facade.op_excludes.
+    """
+    env = Envelope(op="excludes", index_rev=None, capability="degraded",
+                   drift={"files": 0, "symbols": 0, "entries": 0},
+                   provenance="settings")
+    env.extra["note"] = "индекс ещё не создан: исключения считаются по конфигу и сканеру"
+    return _excludes_apply(env, cfg, action=action, dirs=dirs, force=force)
+
 class Facade:
     """Все операции чтения. Индекс не изменяется (ФТ-24)."""
 
@@ -928,14 +1061,24 @@ class Facade:
         # считала бы провал там, где индексом пользовались. В документах корпуса z
         # четыре отчёта подряд фиксируют «инструментов `ragraf_*` в сеансе нет —
         # работал через CLI» — то есть MCP-только метрика показывала бы ноль.
+        # `task_source` называет, откуда метка взялась: explicit (аргумент/env),
+        # named (task_set для этого корня), session (активный сеанс гейта).
+        self.task_source = "explicit" if task else ""
         if not task:
             try:
                 from . import gate as gate_mod
 
                 # Порядок: названная задача (клиент её не передаёт — метку задаёт
                 # агент вызовом `ragraf_task`), затем активный сеанс гейта.
-                task = (gate_mod.state().current_task(str(cfg.root))
-                        or gate_mod.active_task(cfg.root) or None)
+                _named = gate_mod.state().current_task(str(cfg.root))
+                if _named:
+                    task = _named
+                    self.task_source = "named"
+                else:
+                    _active = gate_mod.active_task(cfg.root)
+                    if _active:
+                        task = _active
+                        self.task_source = "session"
             except Exception:  # noqa: BLE001 — привязка задачи не имеет права падать
                 task = None
         self.task = task
@@ -1015,7 +1158,8 @@ class Facade:
         self.telemetry = (
             Telemetry(self.control, tool=tool, agent=agent,
                       agent_kind=agent_kind, task=task,
-                      token_id=token_id, token_label=token_label)
+                      token_id=token_id, token_label=token_label,
+                      phase=self.measure_phase, query_id=self.measure_query)
             if telemetry else None
         )
         if self.telemetry is not None:
@@ -1186,14 +1330,17 @@ class Facade:
             payload = util.dumps(data or {}) if isinstance(data, dict) else str(data or "")
             op = name[3:] if name.startswith("op_") else name
             primary = str(args[0]) if args and isinstance(args[0], (str, int)) else ""
+            found = bool((data or {}).get("found")) if isinstance(data, dict) else False
             measure_mod.record(
                 op=op, payload=payload, ms=elapsed_ms,
-                found=bool((data or {}).get("found")) if isinstance(data, dict) else False,
+                found=found,
                 stale=bool((data or {}).get("stale")) if isinstance(data, dict) else False,
                 rev=str((data or {}).get("index_rev") or "") if isinstance(data, dict) else "",
                 exit_code=1 if error else 0,
                 phase=self.measure_phase, query_id=self.measure_query,
                 args_text=primary, extra={"error": error} if error else None,
+                hits=result_hits(data if isinstance(data, dict) else None),
+                accepted=1 if (found and not error) else 0,
             )
         except Exception as exc:  # noqa: BLE001 — но сказать о нём обязательно
             print(f"[ragraf-measure] запись не выполнена: {type(exc).__name__}: {exc}",
@@ -1484,6 +1631,28 @@ class Facade:
             print(f"[ragraf-facade] дешёвая сверка не удалась: {type(exc).__name__}", file=sys.stderr)
         self._run_guard()
 
+    def _pickup_named_task(self) -> None:
+        """Подхватить названную метку задачи, если процесс её ещё не имеет.
+
+        Долгоживущий MCP-сервер читает `RAGRAF_TASK` один раз при старте, а
+        `task_set` может быть назван позже; фасад из пула к этому моменту уже
+        создан без метки. Здесь метка перечитывается из состояния гейта по
+        корню корпуса — иначе вызовы процесса после `task_set` писались бы без
+        задачи (замер A/B 23.12.2026: метка была у 8 вызовов из 31).
+        """
+        if not self.telemetry or getattr(self.telemetry, "task", ""):
+            return
+        try:
+            from . import gate as gate_mod
+
+            named = gate_mod.state().current_task(str(self.cfg.root))
+        except Exception:  # noqa: BLE001 — метка не имеет права ломать вызов
+            return
+        if named:
+            self.task = named
+            self.task_source = "named"
+            self.telemetry.set_task(named)
+
     def _record(self, name: str, duration_ms: float, data: dict, error: str | None,
                 args: tuple = (), kwargs: dict | None = None) -> None:
         """Записать одну операцию в журнал (никогда не ломает ответ).
@@ -1499,6 +1668,7 @@ class Facade:
         # читает такую разработку ради статистики, а не ради её пополнения.
         if getattr(self.control, "readonly", False):
             return
+        self._pickup_named_task()
         try:
             facts, spans, chars = summarize_result(data)
             saved_chars = self._saved_chars(data)
@@ -1561,6 +1731,12 @@ class Facade:
                     replaces_chars=saved_chars,
                     observed_hash=observed,
                     served_context=served,
+                    # ab-v2-journal-complete: поля A/B v2. `accepted` — эвристика
+                    # слоя (найдено и без ошибки); `hits` — длина выдачи (None —
+                    # не применимо); `exit` — 0/1 слоя (1 при ошибке).
+                    accepted=1 if (bool(data.get("found")) and not error) else 0,
+                    hits=result_hits(data),
+                    exit_code=1 if error else 0,
                 )
             )
             if observed:
@@ -2762,21 +2938,69 @@ class Facade:
 
     # ---------------- сторож и реестр ----------------
 
-    def op_freshness(self, force: bool = False, auto_reindex: bool = True) -> dict:
+    def op_freshness(self, force: bool = False, auto_reindex: bool = False,
+                     reindex: bool = False) -> dict:
         """20. Свежесть индекса: совпадает ли контрольная сумма корпуса с кодом.
 
         Смысл операции — дать агенту явный ответ, можно ли доверять фактам
         прямо сейчас. При force=true проверка идёт минуя кэш: это нужно сразу
         после правки кода, чтобы убедиться, что реиндексация сработала.
+
+        ПО УМОЛЧАНИЮ ТОЛЬКО ЧТЕНИЕ (freshness-read-only). Замер A/B
+        MD.Viewer.Windows: `freshness --force` внутри вызова переиндексировал
+        корпус за 7–12 с и менял ревизию (rev-0004→5→6), ломая R3 аудита
+        (rev_before == rev_after). Теперь при расхождении операция отвечает
+        stale + причиной + рекомендацией (ensure/reindex/--reindex) и НЕ
+        трогает индекс. Пересборка — только явным `reindex=True` (CLI
+        `freshness --reindex`) либо отдельной командой index/reindex: тогда в
+        ответе reindex_seconds и rev_change (до/после), а в A/B-режиме событие
+        пишется в measure.jsonl (`freshness_reindex`).
         """
         env = self.make_env("freshness")
         try:
             from . import watch as watch_mod
 
-            fresh = watch_mod.check(self.cfg, auto_reindex=auto_reindex, force=force,
+            do_reindex = bool(reindex or auto_reindex)
+            rev_before = self.current_rev() or ""
+            fresh = watch_mod.check(self.cfg, auto_reindex=do_reindex, force=force,
                                     lock_wait_sec=0.05)
             self._freshness = fresh.to_dict()
-            env.result = fresh.to_dict()
+            result = fresh.to_dict()
+            rev_after = self.current_rev() or ""
+            result["read_only"] = not do_reindex
+            result["rev_before"] = rev_before
+            result["rev_after"] = rev_after
+            result["rev_change"] = rev_before != rev_after
+            if do_reindex:
+                result["reindex_seconds"] = round(float(fresh.reindex_seconds), 2)
+                result["explicit_reindex"] = True
+                if fresh.reindexed:
+                    try:
+                        from . import measure as measure_mod
+
+                        if measure_mod.enabled():
+                            measure_mod.record(
+                                op="freshness_reindex",
+                                payload=util.dumps({
+                                    "rev_before": rev_before,
+                                    "rev_after": rev_after,
+                                    "seconds": result["reindex_seconds"],
+                                }),
+                                ms=float(fresh.reindex_seconds) * 1000.0,
+                                found=True, stale=False, rev=rev_after,
+                                exit_code=0, phase=self.measure_phase,
+                                query_id=self.measure_query,
+                                args_text="freshness --reindex",
+                            )
+                    except Exception:  # noqa: BLE001 — журнал не ломает ответ
+                        pass
+            elif fresh.stale:
+                result["stale_reason"] = fresh.note or "корпус изменился после индексации"
+                result["recommendation"] = (
+                    "запустите `ensure` / `reindex` (или `freshness --reindex`): "
+                    "freshness только читает и сам индекс не меняет")
+                env.extra["note"] = str(result["recommendation"])
+            env.result = result
             # Свежесть подмешивается в сам ответ: операция обязана сообщать
             # состояние индекса так же, как и любая другая — чтобы наличие
             # поля freshness было единообразным во всех ответах.
@@ -3425,11 +3649,26 @@ class Facade:
         # а проверка качества на том же состоянии печатала ok с тем же числом —
         # отчёт расходился сам с собой. Это и был блокер замера «векторный чанк».
         vectors_in_rev = int(lex_counts.get("vec_chunk") or 0)
+        # capability-degraded-reason: режим CPG и причина его отключения из
+        # паспорта ревизии (rev.json). Пустая причина — CPG собиралась или
+        # ревизия до этой версии; тогда различать нечего.
+        cpg_src = (self.rev_info() or {}).get("cpg") or {}
+        cpg_view = {
+            "mode": str(cpg_src.get("mode") or ""),
+            "used": bool(cpg_src.get("used")),
+            "calls_added": int(cpg_src.get("calls_added") or 0),
+            "carried_from": cpg_src.get("carried_from"),
+            "downgraded": bool(cpg_src.get("downgraded")),
+            "disabled_reason": str(cpg_src.get("disabled_reason") or ""),
+            "initiator": str(cpg_src.get("initiator") or ""),
+            "downgrade_reason": str(cpg_src.get("downgrade_reason") or ""),
+        }
         env.result = {
             "rev": dict(row) if row else None,
             "coverage": cov,
             "stages": stages,
             "lexvec": lex_counts,
+            "cpg": cpg_view,
             # Три разных факта, которые раньше сливались в один. `vector_library`
             # — расширение/модель на месте; `vectors_indexed` — векторы реально
             # лежат в ревизии; `vector_available` оставлено ради совместимости и
@@ -3480,6 +3719,32 @@ class Facade:
             "nodes": int(row["node_count"]) if row else 0,
             "edges": int(row["edge_count"]) if row else 0,
         }
+        # Часть файлов разобрана неполно (partial): это предупреждение, а не
+        # «зелёный статус» — раньше виделись только полностью проваленные.
+        _parse_block = env.result.get("parse") or {}
+        if _parse_block.get("partial_warning"):
+            env.limits.append(str(_parse_block["partial_warning"]))
+        # revision-counters-single-source: один источник счётчиков — таблицы
+        # graph.sqlite; coverage, edge_kinds и rev_history обязаны с ними
+        # совпадать. Расхождение — не молчаливая цифра, а предупреждение.
+        try:
+            from .indexer import revision_counter_check
+
+            _cc = revision_counter_check(self.graph, self.control.conn, rev)
+        except Exception as exc:  # noqa: BLE001 — сверка не ломает статус
+            _cc = {"ok": False,
+                   "problems": [f"сверка не выполнена: {type(exc).__name__}: {exc}"]}
+        env.result["counter_check"] = _cc
+        if not _cc.get("ok"):
+            _cc_msg = ("счётчики ревизии расходятся: "
+                       + "; ".join(str(p) for p in (_cc.get("problems") or [])[:3]))
+            env.limits.append(_cc_msg)
+            _q = env.result.get("quality")
+            if isinstance(_q, dict):
+                _probs = list(_q.get("problems") or [])
+                _probs.append(_cc_msg)
+                _q["problems"] = _probs
+                _q["healthy"] = False
         # «Зелёная проверка, которая ничего не осмотрела» — это провал, а не
         # здоровье. Ситуация наблюдалась 14.10.2026: ревизия сменена другим
         # процессом, данные старой удалены ротацией, и `index_status` отвечал
@@ -5125,22 +5390,34 @@ class Facade:
         # Теперь считаем фактическую полезную нагрузку: сумму сериализованной
         # записи файла. Заявленное число обязано быть не меньше фактического,
         # иначе это не бюджет, а метка.
+        compact = str(detail).lower() == "compact"
         for r in rows:
             p = str(r["path"])
             if scope and not p.startswith(util.to_posix(scope)):
                 continue
-            top = self.graph.execute(
-                """SELECT name, kind, start_line, fqn FROM node
-                   WHERE rev_id = ? AND path = ? AND kind IN ('class','function','method')
-                   ORDER BY kind, start_line LIMIT ?""",
-                (rev, p, 4 if detail == "normal" else 8),
-            ).fetchall()
-            entry = {
-                "path": p,
-                "line": 1,   # файл начинается со строки 1: ссылка всегда локализуема
-                "symbols": int(r["symbols"]),
-                "top": [dict(t) for t in top],
-            }
+            if compact:
+                # Компактный режим (fact-count-vs-span-ratio): только файлы
+                # с числом символов — без top/центральности, каждый факт со
+                # ссылкой path:line, меньше шума в выдаче.
+                entry = {"path": p, "line": 1, "symbols": int(r["symbols"])}
+            else:
+                top = self.graph.execute(
+                    """SELECT name, kind, start_line, fqn FROM node
+                       WHERE rev_id = ? AND path = ? AND kind IN ('class','function','method')
+                       ORDER BY kind, start_line LIMIT ?""",
+                    (rev, p, 4 if detail == "normal" else 8),
+                ).fetchall()
+                entry = {
+                    "path": p,
+                    "line": 1,   # файл начинается со строки 1: ссылка всегда локализуема
+                    "symbols": int(r["symbols"]),
+                    # Путь повторяется у каждого символа: без него факт
+                    # «символ» не проверить по коду (есть start_line, нет path),
+                    # и доля фактов со ссылкой у repo_map была 16.9 % (замер A/B
+                    # MD.Viewer.Windows: 11 span из 65). Теперь каждый символ —
+                    # адресуемая ссылка `path:start_line`.
+                    "top": [{**dict(t), "path": p} for t in top],
+                }
             weight = _payload_weight_list(files + [entry])
             if files and weight > budget_chars:
                 break
@@ -5166,10 +5443,16 @@ class Facade:
                 if ranking == "centrality"
                 else "по числу символов: графовая центральность недоступна"
             ),
+            "detail": str(detail),
+            "compact": compact,
         }
-        if scores:
+        if scores and not compact:
             env.result["top_centrality"] = [
-                {"path": p, "score": round(v, 8)} for p, v in central["scores_ordered"][:10]
+                # line=1: это ссылка на ФАЙЛ (ранжирование по центральности
+                # файла), и без строки факт считался непроверяемым, хотя путь
+                # у него есть. Строка 1 — начало файла, всегда существует.
+                {"path": p, "line": 1, "score": round(v, 8)}
+                for p, v in central["scores_ordered"][:10]
             ]
             env.result["graph_compute"] = central.get("status")
         env.extra["budget_ok"] = used <= budget_chars
@@ -6939,85 +7222,8 @@ class Facade:
         from . import settings as settings_mod
 
         env = self.make_env("excludes")
-        act = str(action or "show").lower()
-        current = excludes_mod.describe(self.cfg)
-        raw = str(dirs or "").strip() or ",".join(current["dirs"] or [])
-        try:
-            names = excludes_mod.normalize(raw)
-        except excludes_mod.ExcludeError as exc:
-            env.found = False
-            env.error = str(exc)
-            return env.to_dict()
-
-        if act in ("show", "impact", "check"):
-            data = excludes_mod.impact(self.cfg, names)
-            env.result = {"current": current, "impact": data}
-            env.found = True
-            env.extra["source"] = "settings"
-            env.extra["note"] = (
-                "эффект посчитан тем же сканером, что и индексация, при "
-                "выключенном профиле: это ответ «что выпадет», а не «что уже "
-                "выпало»"
-            )
-            return env.to_dict()
-
-        if act not in ("apply", "enable", "disable", "add", "remove"):
-            env.found = False
-            env.error = (f"неизвестное действие {act!r}: допустимы "
-                         "show, impact, apply, add, remove, disable")
-            return env.to_dict()
-
-        if act == "disable":
-            written = settings_mod.write_project_settings(
-                self.cfg.config_path, {"exclude_noisy_enabled": False})
-            env.result = {"written": written, "dirs": names}
-            env.found = True
-            env.extra["next"] = ("профиль выключен: состав корпуса вернулся к "
-                                 "прежнему, переиндексация не требуется")
-            return env.to_dict()
-
-        if act == "remove":
-            # Удаление НЕ проверяется на «безопасность»: оно возвращает файлы в
-            # индекс, а не выбрасывает их. Отсутствующее имя — факт, а не отказ.
-            kept, missing = excludes_mod.remove_name(current["dirs"], raw)
-            written = settings_mod.write_project_settings(
-                self.cfg.config_path,
-                {"exclude_noisy_enabled": bool(kept),
-                 "exclude_noisy_dirs": ",".join(kept)},
-            )
-            env.result = {"written": written, "dirs": kept,
-                          "removed": [n for n in names if n not in kept],
-                          "missing": missing}
-            env.found = True
-            env.extra["next"] = (
-                "имя убрано из профиля: состав корпуса вырос — переиндексация "
-                "вернёт эти файлы в индекс"
-            )
-            return env.to_dict()
-
-        if act == "add":
-            # Добавление — надстройка над текущим набором, а не замена: агент
-            # говорит «исключи .tmp», не выясняя сперва, что уже исключено.
-            names = excludes_mod.add_name(current["dirs"], raw)
-
-        report = excludes_mod.apply(self.cfg, self.cfg.config_path, names,
-                                    force=bool(force))
-        if not report.get("ok"):
-            env.result = report.get("impact")
-            env.found = False
-            env.error = str(report.get("error") or "")
-            return env.to_dict()
-
-        env.result = {"written": report.get("written"),
-                      "impact": report.get("impact"),
-                      "dirs": report.get("dirs"),
-                      "forced": report.get("forced")}
-        env.found = True
-        env.extra["next"] = (
-            "настройка записана; состав корпуса изменился, поэтому нужна "
-            "переиндексация: ragraf reindex (или check)"
-        )
-        return env.to_dict()
+        return _excludes_apply(env, self.cfg, action=action, dirs=dirs,
+                               force=force)
 
     def op_gate(self, payload: dict | str | None = None, mode: str | None = None) -> dict:
         """P3-1 (§3.2). Решение гейта по вызову инструмента: allow / ask / deny.
@@ -7096,34 +7302,50 @@ class Facade:
         wanted = "" if clear else str(name or "").strip()
         if not wanted:
             record = state_obj.set_current_task("", root=str(self.cfg.root))
+            # Метка снимается ТОЛЬКО у этого корня; живой фасад и журнал
+            # перестают её применять сразу.
+            self.task = None
+            self.task_source = ""
+            if self.telemetry is not None:
+                self.telemetry.set_task("")
             env.result = {
                 "task": "",
+                "applied": "",
                 "previous": previous,
                 "cleared": bool(previous),
+                "root": record["root"],
+                "label_source": "",
                 "state_file": str(gate_mod.state_path()),
             }
             env.found = True
             env.extra["note"] = (
-                "метка задачи снята: обращения к индексу пойдут без задачи "
-                "(в отчёте это видно как 0 по любой метке)"
+                "метка задачи снята (только для этого корня): обращения к индексу "
+                "пойдут без задачи (в отчёте это видно как 0 по любой метке)"
             )
             return env.to_dict()
         record = state_obj.set_current_task(wanted, root=str(self.cfg.root),
                                            session_id=self.task or "")
+        self.task = record["name"]
+        self.task_source = "named"
+        if self.telemetry is not None:
+            self.telemetry.set_task(record["name"])
         env.result = {
             "task": record["name"],
+            "applied": record["name"],
             "previous": previous,
             "changed": previous != record["name"],
             "root": record["root"],
+            "label_source": "named",
             "ttl_seconds": int(gate_mod.TASK_TTL_SEC),
             "state_file": str(gate_mod.state_path()),
             "env_var": "RAGRAF_TASK",
         }
         env.found = True
         env.extra["note"] = (
-            "метка действует для этого корпуса и живёт "
-            f"{int(gate_mod.TASK_TTL_SEC)} с; она перебивает метку сеанса, но "
-            "уступает переменной окружения RAGRAF_TASK, если та задана"
+            "метка применена к этому корню и живёт "
+            f"{int(gate_mod.TASK_TTL_SEC)} с; её читают и CLI-процессы этого "
+            "корня, и MCP-сервер; метки других корней не затираются; метка "
+            "сеанса уступает названной, а переменная окружения RAGRAF_TASK — ей"
         )
         return env.to_dict()
 
@@ -7141,6 +7363,7 @@ class Facade:
 
         env = self.make_env("task_stats")
         resolved = (task or self.task or "").strip()
+        label_source = ("argument" if task else self.task_source) if resolved else ""
         summary = self.usage_summary(task=resolved or None)
         if summary.get("error"):
             env.found = False
@@ -7148,6 +7371,7 @@ class Facade:
             return env.to_dict()
         figures = {
             "task": resolved,
+            "task_source": label_source,
             "calls": int(summary.get("calls_total") or 0),
             "calls_with_facts": int(summary.get("calls_with_facts") or 0),
             "facts": int(summary.get("facts_total") or 0),
@@ -7160,14 +7384,34 @@ class Facade:
             "by_task": summary.get("by_task") or {},
         }
         gate = gate_mod.state().summary(limit=500)
-        recent_all = [d for d in gate["recent"] if not resolved or d.get("task") == resolved]
+        # При пустой метке чужие решения НЕ подмешиваются: `not resolved or …`
+        # раньше превращал отчёт без метки в сводку по всему состоянию гейта
+        # (замер A/B 23.12.2026: 63 решения тестовых сессий в отчёте задачи).
+        # Тестовые сессии (test-*, ragraf-preflight, t-N, RAGRAF_GATE_TEST) и
+        # решения другого корня отсеиваются: у них своё пространство имён.
+        _own_root = gate_mod._path_key(str(self.cfg.root))
+
+        def _decision_belongs(d: dict) -> bool:
+            if d.get("test") or gate_mod.is_test_session(str(d.get("session_id") or "")):
+                return False
+            if d.get("task") != resolved:
+                return False
+            droot = str(d.get("root") or "")
+            if droot and _own_root and gate_mod._path_key(droot) != _own_root:
+                return False
+            return True
+
+        recent_all = ([d for d in gate["recent"] if _decision_belongs(d)]
+                      if resolved else [])
         recent = recent_all[:max(1, min(50, int(limit or 10)))]
         gate_figures = {
             "counters": gate["counters"],
+            "counters_test": gate.get("counters_test") or {},
             "decisions_for_task": len(recent_all),
             "ask": sum(1 for d in recent_all if d.get("verdict") == "ask"),
             "deny": sum(1 for d in recent_all if d.get("verdict") == "deny"),
             "sessions": gate["sessions"],
+            "sessions_test": int(gate.get("sessions_test") or 0),
             "write_failures": gate["write_failures"],
         }
         try:
@@ -7178,6 +7422,17 @@ class Facade:
         figures["gate"] = gate_figures
 
         lines = [f"# Отчёт по задаче: {resolved or '(метка не задана)'}", ""]
+        if resolved:
+            origin = {
+                "named": "названа `task_set` для этого корня",
+                "session": "активный сеанс гейта",
+                "explicit": "аргумент/переменная RAGRAF_TASK",
+                "argument": "аргумент --task",
+            }.get(label_source, label_source or "—")
+            lines.append(f"* метка задачи: `{resolved}` (источник: {origin})")
+        else:
+            lines.append("* метка задачи не задана: решения гейта чужих корней и "
+                         "задач в отчёт НЕ подмешиваются (решений по задаче 0)")
         lines.append(f"* индекс: ревизия `{self.current_rev() or '—'}`, "
                      f"режим `{self.capability()}`")
         lines.append(f"* обращений к индексу: **{figures['calls']}**, "
@@ -7205,10 +7460,14 @@ class Facade:
         lines.append(f"* решений по задаче: {gate_figures['decisions_for_task']} "
                      f"(запрос подтверждения {gate_figures['ask']}, "
                      f"отказов {gate_figures['deny']})")
-        lines.append(f"* всего решений: {gate_figures['counters'].get('total', 0)} "
+        lines.append(f"* всего решений (рабочие сессии): "
+                     f"{gate_figures['counters'].get('total', 0)} "
                      f"(allow {gate_figures['counters'].get('allow', 0)}, "
                      f"ask {gate_figures['counters'].get('ask', 0)}, "
                      f"deny {gate_figures['counters'].get('deny', 0)})")
+        lines.append(f"* тестовые сессии — отдельно: {gate_figures['sessions_test']} "
+                     f"(решений {gate_figures['counters_test'].get('total', 0)}); "
+                     "в решения задачи и счётчики выше НЕ входят")
         if recent:
             lines.append("")
             for d in recent[:5]:
@@ -7223,6 +7482,7 @@ class Facade:
 
         env.result = {
             "task": resolved,
+            "task_source": label_source,
             "markdown": markdown,
             "figures": figures,
             "report": markdown if str(fmt).lower() == "markdown" else figures,

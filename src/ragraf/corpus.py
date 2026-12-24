@@ -106,7 +106,10 @@ class CorpusScan:
         ДОЛЯ повторяющихся имён — дешёвый признак того, что корпус засорён,
         и его можно назвать до того, как агент потратит вызов.
 
-        Возвращает `{files, repeated, share, top}` — топ-5 имён по числу копий.
+        Возвращает `{files, repeated, share, top, by_dir}` — топ-5 имён по
+        числу копий и разбивку повторяющихся путей по каталогам-источникам
+        (первый сегмент пути): видно, откуда копии — `artifacts/`, `wiki/`,
+        `docs/`. Замер A/B MD.Viewer.Windows: 101 файл из `artifacts/`.
         """
         counts: dict[str, int] = {}
         for item in self.files:
@@ -116,11 +119,19 @@ class CorpusScan:
         repeated = sum(n for n in counts.values() if n > 1)
         top = sorted(((name, n) for name, n in counts.items() if n > 1),
                      key=lambda item: (-item[1], item[0]))[:5]
+        by_dir: dict[str, int] = {}
+        for item in self.files:
+            name = item.path.rsplit("/", 1)[-1]
+            if counts.get(name, 0) > 1:
+                head = item.path.split("/", 1)[0] + "/" if "/" in item.path else "."
+                by_dir[head] = by_dir.get(head, 0) + 1
+        dirs = sorted(by_dir.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
         return {
             "files": total,
             "repeated": repeated,
             "share": round(repeated / total, 4) if total else 0.0,
             "top": [{"name": name, "copies": n} for name, n in top],
+            "by_dir": [{"dir": d, "files": n} for d, n in dirs],
         }
 
     def summary(self) -> dict:

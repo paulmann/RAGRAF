@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 import sys
 import time
@@ -65,6 +66,37 @@ READ_REPLACING_OPS = {
     "slice",
     "live_read",
 }
+
+#: Диагностические/служебные операции: их «факты» — элементы ОТЧЁТА о самом
+#: RAGRAF (index_status отдаёт 29 диагностических пунктов, task_stats — 8/10/10),
+#: а не найденные факты кода. Замер A/B: 183 «факта» / 43 span, hit_rate 74,2 %
+#: по fact_count>0 — и он рос от этих операций. Для retrieval-метрик они
+#: отделены: `diagnostic_items` не входят в `retrieval_facts`, `span_ratio`,
+#: `hit_rate`.
+DIAGNOSTIC_OPS = frozenset({
+    "index_status", "task_stats", "task_set", "usage", "freshness", "catalog",
+    "gate", "calibrate", "quality_suite", "quality_diff", "quality_prune",
+    "quality_pair", "bench_run", "preflight", "drift_report", "drift_ack",
+    "contract_pin_status", "contract_pin_approve", "contract_pin_history",
+    "contract_pin_sample", "contract_diff", "communities", "answer_rubric",
+    "answer_validator_regressions", "graph_coverage", "excludes",
+})
+
+
+def percentile_nearest_rank(values: list[float], q: float) -> float:
+    """Перцентиль по методу nearest-rank: sorted[ceil(q*n) - 1].
+
+    Почему явно. Отчёт A/B получил p95=1180.777 там, где nearest-rank даёт
+    7033.479: «среднее двух соседних» / линейная интерполяция на 31 значении
+    даёт число, которого нет в данных. Nearest-rank всегда возвращает
+    РЕАЛЬНОЕ наблюдение: rank = ceil(q*n), индекс = rank - 1.
+    """
+    data = sorted(float(v) for v in values)
+    if not data:
+        return 0.0
+    q = min(1.0, max(0.0, float(q)))
+    rank = max(1, int(math.ceil(q * len(data))))
+    return data[min(len(data), rank) - 1]
 
 
 def normalize_arg(value: Any) -> tuple[str, str]:
@@ -123,6 +155,15 @@ class CallRecord:
     # (хиты выдачи: rank, score, chunk_id, in_prompt, cut). Пусто — операция
     # не строила промпт (или старая запись журнала — «не записывалось»).
     served_context: str = ""
+    # ab-v2-journal-complete: поля A/B v2. Прежние записи журнала их не имеют
+    # (NULL — «не записывалось»), поэтому у всех значений допустимо None/"".
+    # `accepted` — эвристика слоя (1: найдено и без ошибки, 0: иначе);
+    # `hits` — число элементов выдачи; `exit` — код возврата слоя/команды.
+    phase: str = ""
+    query_id: str = ""
+    accepted: int | None = None
+    hits: int | None = None
+    exit_code: int | None = None
 
     @property
     def est_tokens(self) -> int:
@@ -151,7 +192,8 @@ class Telemetry:
 
     def __init__(self, control, tool: str = "unknown", agent: str = "unknown",
                  agent_kind: str = "unknown", task: str = "",
-                 token_id: str = "", token_label: str = "") -> None:
+                 token_id: str = "", token_label: str = "",
+                 phase: str = "", query_id: str = "") -> None:
         """Журнал использования.
 
         Разделяются ДВЕ разные вещи, которые раньше смешивались в поле `tool`:
@@ -183,6 +225,11 @@ class Telemetry:
         # каким доступом его вызвали, и передаёт это сюда; пусто — без него.
         self.token_id = (token_id or "").strip()
         self.token_label = (token_label or "").strip()
+        # ab-v2-journal-complete: контекст A/B v2 процесса. Параметр сильнее
+        # окружения (RAGRAF_PHASE / RAGRAF_QUERY_ID); пусто — вне замера.
+        from . import measure as _measure
+        self.phase = (phase or "").strip() or _measure.context_phase()
+        self.query_id = (query_id or "").strip() or _measure.context_query()
         # --- учёт потерь журнала ---
         # Ошибка записи не прерывает операцию (журнал вспомогательный), но
         # молчать о ней нельзя. Измерено 13.10.2026 в сессии HARNESS: 12 вызовов
@@ -211,6 +258,8 @@ class Telemetry:
         reading.task = ""
         reading.token_id = ""
         reading.token_label = ""
+        reading.phase = ""
+        reading.query_id = ""
         reading.write_failures = 0
         reading.write_error = ""
         reading._warned_failures = set()
@@ -396,6 +445,28 @@ class Telemetry:
                 self.control.conn.execute(f"ALTER TABLE usage_call ADD COLUMN {column} TEXT")
             except Exception:
                 pass   # колонка уже есть: это норма при повторном запуске
+        # ab-v2-journal-complete: поля A/B v2 (phase, query_id, accepted, hits,
+        # exit). Прежние журналы не требуют удаления: у старых строк NULL —
+        # «не записывалось», и доля заполненных считается честно (journal_completeness).
+        for column in ("phase", "query_id"):
+            for table in ("usage_call", "usage_session"):
+                try:
+                    self.control.conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+                except Exception:
+                    pass
+        for column in ("accepted", "hits", "exit"):
+            try:
+                self.control.conn.execute(
+                    f"ALTER TABLE usage_call ADD COLUMN {column} INTEGER")
+            except Exception:
+                pass
+        try:
+            self.control.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_usage_call_ab "
+                "ON usage_call(phase, query_id)")
+        except Exception:
+            pass
         # TOKEN-ATTRIBUTION-PATCH
         # Догоняющая миграция колонок доступа: прежние журналы не требуют
         # удаления — тот же приём, которым добавлялись agent/task/arg_hash.
@@ -429,6 +500,26 @@ class Telemetry:
             pass
         self.control.conn.commit()
 
+    def set_task(self, name: str) -> None:
+        """Обновить метку задачи у ЖИВОГО процесса (MCP) после `task_set`.
+
+        Сервер MCP читает `RAGRAF_TASK` один раз при старте, а названная через
+        `task_set` метка живёт в состоянии гейта. Без этого метода вызовы того
+        же процесса после `task_set` писались бы со старой меткой (или без неё).
+        """
+        wanted = (name or "").strip()
+        if wanted == self.task:
+            return
+        self.task = wanted
+        if not self.session_id or getattr(self.control, "readonly", False):
+            return
+        try:
+            self._write("usage_session",
+                        "UPDATE usage_session SET task = ? WHERE session_id = ?",
+                        (wanted, self.session_id))
+        except Exception:  # noqa: BLE001 — журнал вспомогательный
+            pass
+
     def _start_session(self) -> str:
         """Открыть сессию использования.
 
@@ -444,10 +535,12 @@ class Telemetry:
         self._write(
             "usage_session",
             "INSERT INTO usage_session(session_id, started_at, tool, agent,"
-            " agent_kind, task, note, token_id, token_label)"
-            " VALUES(?,?,?,?,?,?,?,?,?)",
+            " agent_kind, task, note, token_id, token_label, phase, query_id)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (sid, time.time(), self.tool, self.agent, self.agent_kind,
-             self.task, "", self.token_id, self.token_label),
+             self.task, "", self.token_id, self.token_label,
+             getattr(self, "phase", "") or None,
+             getattr(self, "query_id", "") or None),
         )
         return sid
 
@@ -460,14 +553,20 @@ class Telemetry:
         в обоих местах, можно отвечать и на вопрос «сколько сессий у агента»,
         и на «сколько вызовов от агента», а они могут расходиться.
         """
+        from . import measure as _measure
+        phase = (rec.phase or getattr(self, "phase", "") or "").strip() \
+            or _measure.context_phase() or None
+        query_id = (rec.query_id or getattr(self, "query_id", "") or "").strip() \
+            or _measure.context_query() or None
         self._write(
             "usage_call",
             """INSERT INTO usage_call(session_id, ts, op, rev_id, capability, duration_ms,
                        found, fact_count, facts_with_span, result_chars, est_tokens,
                        replaces, replaces_chars, error, tool, agent, agent_kind, task,
                        arg_hash, arg_digest, token_id, token_label,
-                       stale, missed, observed_hash, served_context)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       stale, missed, observed_hash, served_context,
+                       phase, query_id, accepted, hits, exit)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.session_id,
                 time.time(),
@@ -501,6 +600,11 @@ class Telemetry:
                 1 if rec.missed else 0,
                 rec.observed_hash or None,
                 rec.served_context or None,
+                phase,
+                query_id,
+                None if rec.accepted is None else (1 if rec.accepted else 0),
+                None if rec.hits is None else int(rec.hits),
+                None if rec.exit_code is None else int(rec.exit_code),
             ),
         )
 
@@ -508,7 +612,9 @@ class Telemetry:
 
     def summary(self, since_session: bool = False, agent: str | None = None,
                 agent_kind: str | None = None, task: str | None = None,
-                scope: str = "", session_id: str | None = None) -> dict:
+                scope: str = "", session_id: str | None = None,
+                since_ts: float | None = None,
+                until_ts: float | None = None) -> dict:
         """Сводка по журналу: общая, по сессии или по агенту.
 
         Три режима, которые нужны владельцу:
@@ -569,6 +675,16 @@ class Telemetry:
                 params = params + (task,)
 
         conn = self.control.conn
+        # ab-v2-journal-complete: согласованный снимок по границе ts. Окно
+        # [since_ts, until_ts] (epoch, включительно) отсекает всё, что записано
+        # позже границы, — иначе сводка руки A/B, снятая в разное время,
+        # расходится с журналом замера, обрезанным по той же границе.
+        if since_ts is not None:
+            where = (where + " AND " if where else "WHERE ") + "ts >= ?"
+            params = params + (float(since_ts),)
+        if until_ts is not None:
+            where = (where + " AND " if where else "WHERE ") + "ts <= ?"
+            params = params + (float(until_ts),)
         total = conn.execute(
             f"SELECT COUNT(*) AS c FROM usage_call {where}", params
         ).fetchone()["c"]
@@ -583,6 +699,7 @@ class Telemetry:
                            SUM(facts_with_span)           AS with_span,
                            SUM(result_chars)              AS chars,
                            SUM(CASE WHEN replaces = 1 THEN result_chars ELSE 0 END) AS replacing_chars,
+                           SUM(COALESCE(replaces_chars, 0)) AS replaces_candidates_chars,
                            ROUND(AVG(duration_ms), 2)     AS avg_ms,
                            SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
                            SUM(COALESCE(stale, 0))        AS stale_served,
@@ -665,6 +782,8 @@ class Telemetry:
         with_span = sum(r["with_span"] or 0 for r in by_op)
         chars = sum(r["chars"] or 0 for r in by_op)
         replacing = sum(r["replacing_chars"] or 0 for r in by_op)
+        replaces_candidates = sum(int(r.get("replaces_candidates_chars") or 0)
+                                  for r in by_op)
         errors = sum(r["errors"] or 0 for r in by_op)
         # Метрики приёмки «индекс используется всегда» (пункт 3.4 ТЗ):
         # `stale_served` — сколько ответов отдано с пометкой устаревания
@@ -699,22 +818,67 @@ class Telemetry:
             served_context_calls = int(served_row["c"] or 0) if served_row else 0
         except Exception:
             served_context_calls = 0
+        # ab-v2-journal-complete: journal_completeness — доля вызовов выборки,
+        # у которых заполнены phase, query_id и exit. Старые строки (NULL) в
+        # долю не входят: «не записывалось» не равно «записано пустым».
+        try:
+            jc_sql = (
+                f"SELECT COUNT(*) AS c FROM usage_call {where} "
+                + ("AND " if where else "WHERE ")
+                + "COALESCE(TRIM(phase), '') <> '' "
+                + "AND COALESCE(TRIM(query_id), '') <> '' AND exit IS NOT NULL")
+            jc_row = conn.execute(jc_sql, params).fetchone()
+            calls_with_ab = int(jc_row["c"] or 0) if jc_row else 0
+        except Exception:
+            calls_with_ab = 0
         # Доля попаданий считается ПО ВЫЗОВАМ, а не по операциям: «операция
         # приносила факты хоть раз» и «вызов принёс факт» — разные утверждения,
         # и подмена дала бы hit_rate 0,0135 вместо настоящей доли (измерено).
+        diag_literal = ", ".join("'" + op + "'" for op in sorted(DIAGNOSTIC_OPS))
         try:
             agg = conn.execute(
-                f"""SELECT SUM(CASE WHEN COALESCE(fact_count, 0) > 0 THEN 1 ELSE 0 END)
-                              AS calls_with_facts,
-                           ROUND(AVG(duration_ms), 2) AS avg_ms
+                f"""SELECT
+                      SUM(CASE WHEN op NOT IN ({diag_literal}) THEN 1 ELSE 0 END) AS retrieval_calls,
+                      SUM(CASE WHEN op NOT IN ({diag_literal})
+                                AND COALESCE(facts_with_span, 0) > 0 THEN 1 ELSE 0 END) AS calls_with_facts,
+                      SUM(CASE WHEN op NOT IN ({diag_literal})
+                                AND COALESCE(fact_count, 0) > 0 THEN 1 ELSE 0 END) AS calls_with_any_fact,
+                      SUM(CASE WHEN op NOT IN ({diag_literal})
+                                THEN COALESCE(fact_count, 0) ELSE 0 END) AS retrieval_facts,
+                      SUM(CASE WHEN op NOT IN ({diag_literal})
+                                THEN COALESCE(facts_with_span, 0) ELSE 0 END) AS retrieval_facts_with_span,
+                      SUM(CASE WHEN op IN ({diag_literal})
+                                THEN COALESCE(fact_count, 0) ELSE 0 END) AS diagnostic_items,
+                      SUM(CASE WHEN op IN ({diag_literal}) THEN 1 ELSE 0 END) AS diagnostic_calls,
+                      ROUND(AVG(duration_ms), 2) AS avg_ms
                       FROM usage_call {where}""",
                 params,
             ).fetchone()
             calls_with_facts = int(agg["calls_with_facts"] or 0) if agg else 0
+            calls_with_any_fact = int(agg["calls_with_any_fact"] or 0) if agg else 0
+            retrieval_calls = int(agg["retrieval_calls"] or 0) if agg else 0
+            retrieval_facts = int(agg["retrieval_facts"] or 0) if agg else 0
+            retrieval_facts_with_span = int(agg["retrieval_facts_with_span"] or 0) if agg else 0
+            diagnostic_items = int(agg["diagnostic_items"] or 0) if agg else 0
+            diagnostic_calls = int(agg["diagnostic_calls"] or 0) if agg else 0
             avg_ms = float(agg["avg_ms"] or 0.0) if agg else 0.0
         except Exception:
-            calls_with_facts = 0
+            calls_with_facts = calls_with_any_fact = 0
+            retrieval_calls = retrieval_facts = retrieval_facts_with_span = 0
+            diagnostic_items = diagnostic_calls = 0
             avg_ms = 0.0
+        # p95 — nearest-rank (реальное наблюдение), а не интерполяция:
+        # отчёт A/B получил 1180.777 там, где nearest-rank даёт 7033.479.
+        p95_ms = median_ms = max_ms = None
+        try:
+            _dur = [float(r[0] or 0.0) for r in conn.execute(
+                f"SELECT duration_ms FROM usage_call {where}", params).fetchall()]
+            if _dur:
+                p95_ms = round(percentile_nearest_rank(_dur, 0.95), 3)
+                median_ms = round(percentile_nearest_rank(_dur, 0.50), 3)
+                max_ms = round(max(_dur), 3)
+        except Exception:  # noqa: BLE001 — p95 вспомогателен
+            p95_ms = median_ms = max_ms = None
 
         # --- разбивка по агентам ---
         # Это ответ на запрос владельца: видеть, КАКОЙ агент использовал
@@ -928,6 +1092,9 @@ class Telemetry:
                 "session_id": sid or (
                     self.session_id if (since_session or scope == "session") else ""
                 ),
+                # ab-v2-journal-complete: граница снимка по ts (None — всё).
+                "since_ts": since_ts,
+                "until_ts": until_ts,
             },
             "agents_total": len(by_agent),
             "by_agent": by_agent,
@@ -938,19 +1105,42 @@ class Telemetry:
             "facts_total": facts,
             "facts_with_span": with_span,
             "verifiable_ratio": round(with_span / facts, 4) if facts else 0.0,
+            # --- fact-count-vs-span-ratio (24.12.2026): раздельные поля ---
+            # retrieval_facts — факты retrieval-операций (то, что нашёл и
+            # вернул код); diagnostic_items — пункты ОТЧЁТОВ о самом RAGRAF
+            # (index_status/task_stats/usage/…): 29 пунктов index_status не
+            # «найденные факты» и не должны надувать hit_rate (замер A/B:
+            # 183 «факта»/43 span, hit_rate 74,2 % по fact_count>0).
+            "retrieval_calls": retrieval_calls,
+            "diagnostic_calls": diagnostic_calls,
+            "retrieval_facts": retrieval_facts,
+            "retrieval_facts_with_span": retrieval_facts_with_span,
+            "diagnostic_items": diagnostic_items,
+            "span_ratio": (round(retrieval_facts_with_span / retrieval_facts, 4)
+                           if retrieval_facts else 0.0),
+            "span_ratio_means": (
+                "retrieval_facts_with_span / retrieval_facts — доля найденных "
+                "фактов со ссылкой path:line; diagnostic_items не входят"),
             # --- метрики эффекта (P2-4 ТЗ) ---
             # Без них нельзя доказать, что индекс окупается: «вызовов много» и
             # «вызовы приносили факты» — разные утверждения.
-            "hit_rate": round(calls_with_facts / total, 4) if total else 0.0,
+            # hit_rate — по RETRIEVAL-вызовам и только по фактам СО ССЫЛКОЙ:
+            # диагностика (index_status, task_stats, usage, freshness…) в
+            # знаменатель и числитель не входит.
+            "hit_rate": (round(calls_with_facts / retrieval_calls, 4)
+                         if retrieval_calls else 0.0),
             "calls_with_facts": calls_with_facts,
+            "calls_with_any_fact": calls_with_any_fact,
             # W8: название и смысл расходились. Замер 30.11.2026: сводка
             # показывала 0,83 там, где из пяти содержательных вопросов принят
             # ОДИН факт (20 %). Причина не в арифметике, а в предмете: доли
             # считаются по «ответ не пуст», а не по «факт принят». Два разных
             # числа теперь названы каждое своим именем и со своим источником.
-            "hit_rate_means": ("доля вызовов, вернувших ХОТЯ БЫ один факт "
-                                "(журнал: usage_call.found); это не доля "
-                                "принятых фактов"),
+            "hit_rate_means": (
+                "доля retrieval-вызовов (диагностика — index_status, task_stats, "
+                "usage, freshness и т.п. — НЕ входит), вернувших хотя бы один "
+                "факт со ссылкой path:line (usage_call.facts_with_span > 0); "
+                "это не доля принятых фактов"),
             "facts_per_call": round(facts / total, 3) if total else 0.0,
             "journal_preexisting": getattr(self, "journal_preexisting", None),
             "journal_note": (
@@ -959,12 +1149,26 @@ class Telemetry:
                 if getattr(self, "journal_preexisting", True) is False
                 else "числа взяты из журнала вызовов (usage_call)"),
             "avg_ms": avg_ms,
+            # Перцентили длительности: nearest-rank (реальное наблюдение),
+            # а не интерполяция: отчёт A/B показывал p95=1180.777 против
+            # nearest-rank 7033.479 (среднее соседних значений).
+            "p95_ms": p95_ms,
+            "median_ms": median_ms,
+            "max_ms": max_ms,
+            "p95_ms_method": (
+                "nearest-rank: sorted_duration_ms[ceil(0.95*n)-1] — реальное "
+                "наблюдение; интерполяция не применяется"),
             "misses": misses,
             "stale_served": stale_served,
             "saved_calls": saved_calls,
             # served-context-journal: число вызовов с записанным составом
             # контекста, дошедшего до промпта (usage_call.served_context).
             "served_context_calls": served_context_calls,
+            # ab-v2-journal-complete: полнота журнала A/B v2. None на пустой
+            # выборке — «измерить нечем», а не 1.0.
+            "journal_completeness": (
+                round(calls_with_ab / total, 4) if total else None),
+            "calls_with_ab_fields": calls_with_ab,
             "saves_reading": bool(READ_REPLACING_OPS),
             "saved_calls_note": (
                 "saved_calls — вызовы, заменившие чтение файлов или поиск по ним: "
@@ -977,17 +1181,52 @@ class Telemetry:
                 "означает, что факт мог относиться к прошлому состоянию кода"
             ),
             "result_chars_total": chars,
+            # replaces-chars-vs-replacing (24.12.2026): два РАЗНЫХ числа с
+            # разными именами и формулами. Раньше `replaces_chars` (сумма
+            # кандидатов) рядом с replacing-оценкой читалась как измеренная
+            # экономия: 1 324 497 против 23 271 (различие в 57 раз).
+            "replacing_output_chars": replacing,
+            "replacing_output_chars_formula": (
+                "SUM(result_chars) WHERE replaces = 1 — вызовы, заменившие "
+                "чтение файлов; это объём вывода, а не измеренные байты "
+                "прочитанных файлов"),
+            "replaces_candidates_chars": replaces_candidates,
+            "replaces_candidates_chars_formula": (
+                "SUM(replaces_chars) — суммарный объём КАНДИДАТОВ, которые "
+                "могли бы заменить чтение (поле вызова); НЕ факт экономии"),
+            # Устаревшее имя — тот же replacing_output_chars (совместимость).
             "result_chars_replacing_reading": replacing,
+            "field_aliases": {
+                "result_chars_replacing_reading": "replacing_output_chars",
+                "replacing_chars": "replacing_output_chars",
+            },
             "est_tokens_total": int(chars / CHARS_PER_UNIT),
             "est_tokens_replacing_reading": int(replacing / CHARS_PER_UNIT),
             "est_lines_not_read": int(replacing / CHARS_PER_LINE),
+            "est_lines_not_read_means": (
+                "ОЦЕНКА (не измерение): replacing_output_chars / 45 — средняя "
+                "строка кода 45 символов; фактическое чтение файлов журнал не "
+                "считает, поэтому «строк не прочитано» — производная, а не факт"),
+            "est_lines_not_read_label": "оценка",
+            "baselines": {
+                "chars_per_token": CHARS_PER_UNIT,
+                "chars_per_line": CHARS_PER_LINE,
+                "source": "tools/bench_corpus.py: средняя строка кода 45 символов, средний файл 14 000 символов",
+            },
+            "assumptions": [
+                "est_tokens_total = result_chars_total / 4 (CHARS_PER_UNIT)",
+                "est_lines_not_read = replacing_output_chars / 45 (CHARS_PER_LINE) — ОЦЕНКА",
+                "replacing_output_chars = SUM(result_chars) WHERE replaces = 1 (измерение по журналу)",
+                "replaces_candidates_chars = SUM(replaces_chars) (кандидаты, не экономия)",
+            ],
             "by_op": by_op,
             "last30": last30,
             "by_arg": by_arg,
             "estimate_note": (
                 "Токены и строки — ОЦЕНКА: символы делятся на 4 (токен) и на 45 "
                 "(строка). Замерено: средняя строка кода 45 символов, средний файл "
-                "14 000 символов (tools/bench_corpus.py)."
+                "14 000 символов (tools/bench_corpus.py). replacing_output_chars "
+                "и replaces_candidates_chars — разные числа, см. формулы в полях."
             ),
         }
 

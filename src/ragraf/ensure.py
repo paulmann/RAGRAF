@@ -434,6 +434,58 @@ def _forget_gate_freshness(outcome: EnsureOutcome) -> None:
         return
 
 
+def _entry_config_path(entry, root: Path) -> tuple[Path | None, list[str]]:
+    """YAML корпуса для записи реестра: сам entry.config, иначе поиск по имени.
+
+    Битая запись реестра (config = каталог, пусто или путь, которого нет) не
+    должна ронять `ensure <каталог>`: ConfigError «каталог, а не файл
+    конфигурации» из `load_config(entry.config)` измерен в прогоне B
+    MD.Viewer.Windows (23.12.2026). Ищем YAML в каталоге конфигураций по
+    имени корня, имени разработки и проекта и принимаем кандидата, только
+    если его `root` совпадает с корнем записи. Возвращает (путь или None,
+    список проверенных кандидатов — он идёт в причину отказа).
+    """
+    from . import paths
+    from .config import load as load_config
+    from .init_corpus import _slug
+
+    tried: list[str] = []
+    raw = str(getattr(entry, "config", "") or "").strip()
+    if raw:
+        candidate = Path(raw)
+        if candidate.is_file():
+            return candidate, tried
+        tried.append(raw)
+    cfg_dir = paths.config_dir()
+    names: list[str] = []
+    for name in (root.name, str(getattr(entry, "category", "") or ""),
+                 str(getattr(entry, "project", "") or "")):
+        name = name.strip()
+        if not name:
+            continue
+        for candidate_name in (f"{name}.yaml", f"{_slug(name)}.yaml"):
+            if candidate_name not in names:
+                names.append(candidate_name)
+    target = root
+    try:
+        target = root.resolve()
+    except OSError:
+        pass
+    for candidate_name in names:
+        candidate = cfg_dir / candidate_name
+        tried.append(str(candidate))
+        if not candidate.is_file():
+            continue
+        try:
+            probe = load_config(candidate)
+            same = Path(probe.root).resolve() == target
+        except Exception:  # noqa: BLE001 — непрочитанный кандидат не подходит
+            continue
+        if same:
+            return candidate, tried
+    return None, tried
+
+
 def _ensure_existing(catalog: Catalog, category: str, root: Path, start: float, *,
                      index: bool, force_reindex: bool,
                      budget_seconds: float | None = None,
@@ -452,20 +504,58 @@ def _ensure_existing(catalog: Catalog, category: str, root: Path, start: float, 
 
     from .config import load as load_config
 
+    config_path, tried = _entry_config_path(entry, root)
+    if config_path is None:
+        # Каталог (или пусто/нет файла) в config — битая запись реестра.
+        # ensure не падает ConfigError: ошибка названа и подсказан выход.
+        raw_config = str(entry.config or "").strip()
+        if not raw_config:
+            kind = "пусто"
+        elif Path(raw_config).is_dir():
+            kind = "каталог, а не файл конфигурации"
+        else:
+            kind = "файла нет"
+        outcome.status = "error"
+        outcome.reason = (
+            f"запись реестра битая: config = {raw_config!r} ({kind}); "
+            f"корпус {entry.category}; подходящий YAML не найден (проверено: "
+            f"{', '.join(tried) or 'нет кандидатов'}). Укажите конфиг явно: "
+            f"python tools/ragraf.py -p config/<имя>.yaml register"
+        )
+        outcome.seconds = time.time() - start
+        return outcome
     try:
-        cfg = load_config(entry.config)
+        cfg = load_config(config_path)
     except Exception as exc:  # noqa: BLE001
         outcome.status = "error"
         outcome.reason = f"конфиг корпуса не читается: {type(exc).__name__}: {exc}"
         outcome.seconds = time.time() - start
         return outcome
+    raw_config = str(entry.config or "").strip()
+    if not raw_config or Path(raw_config).resolve() != config_path.resolve():
+        # Запись реестра починена: config указывал на каталог/пусто/чужой путь.
+        outcome.config = str(config_path)
+        try:
+            catalog.register(category, cfg, config_path)
+            outcome.notes.append(
+                f"запись реестра починена: config = {config_path} "
+                f"(было: {raw_config or 'пусто'})")
+        except Exception as exc:  # noqa: BLE001 — починка не отменяет работу
+            outcome.notes.append(f"реестр не починен: {type(exc).__name__}: {exc}")
 
+    from . import watch as watch_mod
+
+    gap = watch_mod.storage_gap(cfg, str(entry.rev_id or ""))
     if not index:
+        if gap:
+            outcome.status = "error"
+            outcome.reason = (f"индекс отсутствует: {gap}; выполните ensure без "
+                              "--no-index или команду index")
+            outcome.seconds = time.time() - start
+            return outcome
         outcome.notes.append("индексация отключена: проверена только запись реестра")
         outcome.seconds = time.time() - start
         return outcome
-
-    from . import watch as watch_mod
 
     # Предел объёма: слишком крупный корпус не индексируется молча — отказ с числами.
     limit = max_files if max_files is not None else cfg.index.max_files
@@ -492,6 +582,8 @@ def _ensure_existing(catalog: Catalog, category: str, root: Path, start: float, 
         # Нужно для ответа «что изменилось» без чтения журнала расхождений.
         outcome.notes.append(
             "изменились входы корпуса: " + ", ".join(fresh.inlets_changed))
+    if gap:
+        outcome.notes.append(f"индекса не было: {gap}")
 
     if fresh.reindexed:
         outcome.status = "reindexed"
@@ -588,14 +680,18 @@ def _note_repeated_names(cfg, outcome) -> None:
         return
     top = ", ".join(f"{item['name']}×{item['copies']}" for item in share.get("top") or [])
     percent = share["share"] * 100
+    by_dir = ", ".join(f"{d['dir']}×{d['files']}"
+                       for d in share.get("by_dir") or [] if d.get("files"))
     line = (f"путей с повторяющимся именем файла: {share['repeated']} из "
-            f"{share['files']} ({percent:.1f} %)" + (f", чаще всего: {top}" if top else ""))
+            f"{share['files']} ({percent:.1f} %)" + (f", чаще всего: {top}" if top else "")
+            + (f"; источники: {by_dir}" if by_dir else ""))
     outcome.notes.append(line)
     if percent > 10.0:
         outcome.notes.append(
             "ВНИМАНИЕ: больше 10 % путей — копии: выдача поиска будет тонуть в них. "
             "Исключите служебные каталоги (exclude) или задайте `canon:` в конфиге "
-            "корпуса, чтобы канон шёл выше копии")
+            "корпуса, чтобы канон шёл выше копии; `artifacts/` (выход сборки) "
+            "исключается базовым списком с 24.12.2026")
 
 
 def _ensure_new(catalog: Catalog, root: Path, start: float, *, create: bool,

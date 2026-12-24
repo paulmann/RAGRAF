@@ -11,8 +11,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -67,7 +69,8 @@ def main() -> int:
         # (рабочий день).
         state_obj = gate_mod.GateState(tmp / "gate_state.json")
         data = state_obj._load()  # noqa: SLF001 — свой класс
-        data["current_task"]["ts"] = time.time() - 120
+        key = gate_mod._path_key(root)
+        data["tasks"][key]["ts"] = time.time() - 120
         state_obj._save()
         check(gate_mod.state().current_task(root, ttl=60) == "",
               "метка старше явного срока не читается")
@@ -75,7 +78,7 @@ def main() -> int:
               "та же метка в пределах срока по умолчанию читается")
 
         data = state_obj._load()  # noqa: SLF001
-        data["current_task"]["ts"] = time.time() - 9 * 3600
+        data["tasks"][key]["ts"] = time.time() - 9 * 3600
         state_obj._save()
         check(gate_mod.state().current_task(root) == "",
               "метка старше рабочего дня не применяется")
@@ -154,6 +157,107 @@ def main() -> int:
                                       watch=False)
         check(server.task == "метка-из-окружения",
               "сервер MCP взял метку из окружения", repr(server.task))
+
+        print("\n" + "=" * 78)
+        print("5. МЕТКА ЖИВЁТ ПО КОРНЮ: ЧУЖОЙ КОРЕНЬ НЕ ЗАТИРАЕТ, 27 ПРОЦЕССОВ")
+        print("=" * 78)
+        os.environ.pop("RAGRAF_TASK", None)
+        other = str(tmp / "чужой-проект")
+        st2 = gate_mod.state()
+        st2.set_current_task("задача-для-А", root=root)
+        st2.set_current_task("", root=other)
+        check(st2.current_task(root) == "задача-для-А",
+              "снятие метки чужого корня не затирает метку этого",
+              repr(st2.current_task(root)))
+        st2.set_current_task("задача-для-Б", root=other)
+        check(st2.current_task(root) == "задача-для-А",
+              "метка другого корня не затирает метку этого",
+              repr(st2.current_task(root)))
+        check(st2.current_task(other) == "задача-для-Б",
+              "у каждого корня своя метка", repr(st2.current_task(other)))
+
+        legacy_file = tmp / "legacy_gate_state.json"
+        legacy_file.write_text(json.dumps({
+            "current_task": {"name": "старая-метка", "root": root,
+                             "session_id": "", "ts": time.time()},
+        }, ensure_ascii=False), encoding="utf-8", newline="\n")
+        legacy = gate_mod.GateState(legacy_file)
+        check(legacy.current_task(root) == "старая-метка",
+              "прежний формат current_task читается как метка своего корня")
+
+        saved_state_env = os.environ.get("RAGRAF_GATE_STATE")
+        os.environ["RAGRAF_GATE_STATE"] = str(tmp / "env_state.json")
+        try:
+            check(saved_path_fn() == tmp / "env_state.json",
+                  "RAGRAF_GATE_STATE уводит состояние в свой файл",
+                  str(saved_path_fn()))
+        finally:
+            if saved_state_env is None:
+                os.environ.pop("RAGRAF_GATE_STATE", None)
+            else:
+                os.environ["RAGRAF_GATE_STATE"] = saved_state_env
+
+        # 27 независимых фасадов = 27 CLI-процессов одного корня: каждый читает
+        # состояние заново; у всех одна метка и все 27 строк журнала — с ней.
+        from ragraf.indexer import Indexer  # noqa: PLC0415
+        from ragraf.init_corpus import create_config  # noqa: PLC0415
+
+        corpus_dir = tmp / "проект-27"
+        (corpus_dir / "src").mkdir(parents=True)
+        for i in range(4):
+            (corpus_dir / "src" / f"m{i}.php").write_text(
+                "<?php\nfunction step_%d($x) { return $x * %d; }\n" % (i, i),
+                encoding="utf-8", newline="\n")
+        cfg_path, _ = create_config(corpus_dir, project="tasklabel27",
+                                    config_path=corpus_dir / "tasklabel.yaml")
+        cfg_text = cfg_path.read_text(encoding="utf-8").replace(
+            "joern_enabled: true", "joern_enabled: false")
+        cfg_path.write_text(cfg_text, encoding="utf-8", newline="\n")
+        cfg27 = load_config(cfg_path)
+        idx = Indexer(cfg27)
+        try:
+            report = idx.run(with_vectors=False, budget_seconds=120)
+        finally:
+            idx.close()
+        check(report.ok, "временный корпус для 27 процессов собран", str(report.notes))
+        st3 = gate_mod.state()
+        st3.set_current_task("задача-27", root=str(cfg27.root))
+        st3.set_current_task("", root="c:/чужая-разработка")
+        seen: list[str] = []
+        for _ in range(27):
+            proc_fc = Facade(cfg27, tool="cli", agent="Probe", agent_kind="external",
+                             watch=False)
+            try:
+                proc_fc.op_symbol(name="step_1")
+                seen.append(str(proc_fc.task or ""))
+            finally:
+                proc_fc.close()
+        check(len(seen) == 27 and all(t == "задача-27" for t in seen),
+              "27 независимых вызовов одного корня видят одну метку",
+              f"метки: {sorted(set(seen))}")
+        conn27 = sqlite3.connect(str(cfg27.control_db))
+        conn27.row_factory = sqlite3.Row
+        rows = [r["task"] for r in conn27.execute(
+            "SELECT task FROM usage_call WHERE op = 'symbol'")]
+        conn27.close()
+        check(len(rows) == 27 and all(t == "задача-27" for t in rows),
+              "все 27 строк usage_call записаны с меткой",
+              f"строк {len(rows)}, метки {sorted(set(rows))}")
+
+        # Пустая метка не подмешивает чужие решения: после снятия метки отчёт
+        # по задаче без метки получает decisions_for_task=0, а не весь журнал.
+        st3.set_current_task("", root=str(cfg27.root))
+        stats_fc = Facade(cfg27, tool="selftest", watch=False, telemetry=False)
+        try:
+            stats = stats_fc.op_task_stats()
+        finally:
+            stats_fc.close()
+        figures = stats.get("result", {}).get("figures", {})
+        check(stats.get("result", {}).get("task") == "",
+              "без метки отчёт называет задачу пустой", str(stats.get("result", {}).get("task")))
+        check((figures.get("gate") or {}).get("decisions_for_task") == 0,
+              "без метки чужие решения гейта не подмешиваются",
+              str(figures.get("gate")))
     finally:
         gate_mod.state_path = saved_path_fn  # type: ignore[assignment]
         if saved_env is None:

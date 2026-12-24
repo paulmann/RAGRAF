@@ -658,7 +658,16 @@ class Catalog:
         """
         entry = self.get(category) or Entry(category=category, root="", config="")
         entry.root = util.to_posix(cfg.root)
-        entry.config = util.to_posix(Path(config_path).resolve())
+        # В config попадает только существующий ФАЙЛ. Каталог (или пустая
+        # строка, от которой Path("").resolve() — текущий каталог) в записи
+        # реестра делал `ensure <каталог>` падающим с ConfigError «каталог, а не
+        # файл конфигурации» (замер 23.12.2026, прогон B MD.Viewer.Windows).
+        raw = str(config_path or "").strip()
+        candidate = Path(raw).resolve() if raw else None
+        if candidate is not None and candidate.is_file():
+            entry.config = util.to_posix(candidate)
+        elif not str(entry.config or "").strip() or not Path(entry.config).is_file():
+            entry.config = ""
         entry.project = cfg.project
         entry.embedding_model = cfg.embedding.model
         self.put(entry)

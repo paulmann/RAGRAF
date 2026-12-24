@@ -338,6 +338,25 @@ def _print_human(data: dict) -> None:
         interesting = ["files_ok", "files_partial", "files_failed", "edges_stated", "edges_derived",
                        "symbols", "chunks", "secrets_skipped"]
         print("  покрытие: " + " ".join(f"{k}={int(cov[k])}" for k in interesting if k in cov))
+        # capability-degraded-reason: почему CPG не собиралась / покрытие понизилось
+        # — строка рядом со статусом, а не только в сыром JSON.
+        cpg_state = res.get("cpg") or {}
+        if cpg_state.get("disabled_reason"):
+            print(f"  CPG: режим {cpg_state.get('mode') or '—'} "
+                  f"(инициатор {cpg_state.get('initiator') or '—'}): "
+                  f"{cpg_state.get('disabled_reason')}")
+        if cpg_state.get("downgrade_reason"):
+            print(f"  CPG: {cpg_state.get('downgrade_reason')}")
+        # revision-counters-single-source: сверка счётчиков ревизии названа
+        # рядом со статусом: один источник — таблицы graph.sqlite.
+        _cc = res.get("counter_check") or {}
+        if _cc:
+            if _cc.get("ok"):
+                print("  счётчики: сходятся (coverage, edge_kinds, rev_history, "
+                      "таблицы) — источник: таблицы graph.sqlite")
+            else:
+                print("  ВНИМАНИЕ: счётчики ревизии расходятся: "
+                      + "; ".join(str(pp) for pp in (_cc.get("problems") or [])[:3]))
         # Доказательность графа (этап 8): виды рёбер и доля эвристики. Ранее
         # печаталось только `edges_stated`/`edges_derived`, и агент не мог отличить
         # 57 406 эвристических вызовов от 11 372 подтверждённых.
@@ -580,6 +599,12 @@ def _print_human(data: dict) -> None:
     elif op == "live_read":
         print(f"  {res.get('path')} строк={res.get('total_lines')} "
               f"изменён={res.get('changed_since_index')}")
+    elif op == "task_set":
+        # Применённая метка и её корень — то, что агент обязан увидеть: без
+        # этого непонятно, к чему привязались следующие вызовы и не затёрта ли
+        # метка другой разработкой.
+        print(f"  применённая метка: {res.get('applied') or '(снята)'}  "
+              f"корень: {res.get('root') or '—'}")
     else:
         dumped = util.dumps(res, indent=2)
         # Обрезка помечается явно. Прежде вывод обрывался на 4000 символах
@@ -962,6 +987,23 @@ def cmd_query(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         print("ОТКАЗ: язык запросов к графу не поддерживается. Используйте фиксированные операции.",
               file=sys.stderr)
         return EXIT_USAGE
+    # Исключения настраиваются и ДО первого индекса: Facade требует собранный
+    # индекс, а .ghagent/_ab/_work/BASE нужно исключить до первой сборки —
+    # иначе они попадают в rev-0001 и оттуда их убирают уже после (замер A/B
+    # MD.Viewer.Windows: .ghagent дал 11 markdown в первом индексе).
+    if args.op == "excludes" and not (
+            os.path.exists(cfg.graph_db) and os.path.exists(cfg.lexvec_db)):
+        from .facade import excludes_preindex
+
+        data = excludes_preindex(
+            cfg,
+            action=getattr(args, "action", "show") or "show",
+            dirs=getattr(args, "target", "") or "",
+            force=bool(getattr(args, "force", False)
+                       or getattr(args, "force_check", False)),
+        )
+        _print(data, args.json)
+        return _exit_code(args.op, data)
 
     fc = Facade(cfg, tool="cli", agent=_agent_from_env()[0],
                 agent_kind=_agent_from_env()[1], task=_task_from_env(),
@@ -1352,8 +1394,12 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.usage_summary(since_session=False)
     if op == "freshness":
         # Свежесть индекса: совпадает ли контрольная сумма корпуса с кодом.
-        # При --force проверка идёт минуя кэш — сразу после правки кода.
-        return fc.op_freshness(force=bool(getattr(args, "force_check", False)))
+        # По умолчанию ТОЛЬКО ЧТЕНИЕ; --force минует кэш, --reindex явно
+        # разрешает переиндексацию (freshness-read-only).
+        return fc.op_freshness(
+            force=bool(getattr(args, "force_check", False)),
+            reindex=bool(getattr(args, "reindex", False)),
+        )
     if op == "route":
         return fc.op_route(args.text or args.name or "", limit=args.limit,
                            verify=bool(getattr(args, "verify", True)))
@@ -1931,11 +1977,36 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
             print(f"журнал обращений очищен: удалено записей {n}")
             return 0
 
+        # usage-agent-filter-flag: имя агента проверяется явно. Раньше
+        # неизвестное имя молча давало нули, и агент записывал «usage не
+        # принимает --agent-name» (замер A/B 23.12.2026); рядом с --agent
+        # соседствуют --agent-id/--agent-name/--agent-body из skill_export,
+        # поэтому справка называет пример и есть алиас --agent-name.
+        _agent_filter = getattr(args, "agent", None)
+        if _agent_filter and not args.reset:
+            _known_all = facade.usage_summary(agent=None, agent_kind=None,
+                                               task=None).get("by_agent") or []
+            _known = {str(r.get("agent") or "") for r in _known_all}
+            _by_low = {a.lower(): a for a in _known if a}
+            if _agent_filter not in _known and _agent_filter.lower() in _by_low:
+                _agent_filter = _by_low[_agent_filter.lower()]
+            elif _agent_filter not in _known and _agent_filter != "unknown":
+                _list = ", ".join(sorted(a for a in _known if a)) or "(журнал пуст)"
+                print(f"ОШИБКА: агент {_agent_filter!r} не найден в журнале; "
+                      f"известные агенты: {_list}", file=sys.stderr)
+                print("подсказка: фильтр по имени — `usage --agent <имя>` "
+                      "(алиас --agent-name), по семейству — `--agent-kind "
+                      "autoclaw|external|internal`; без фильтра — `usage`",
+                      file=sys.stderr)
+                return EXIT_USAGE
         summary = facade.usage_summary(
-            agent=getattr(args, "agent", None),
+            agent=_agent_filter,
             agent_kind=getattr(args, "agent_kind", None),
             task=getattr(args, "task", None),
         )
+        if getattr(args, "json", False):
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return EXIT_OK
         rev = facade.current_rev()
         print(f"проект: {cfg.project} | ревизия индекса: {rev}")
         # Фильтр печатается явно: без этого читатель не отличит общую
@@ -1960,16 +2031,30 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         print(f"  ошибок: {summary['errors']}")
         print(f"фактов получено: {summary['facts_total']}, из них со ссылкой path:line: "
               f"{summary['facts_with_span']} ({summary['verifiable_ratio']:.1%})")
+        print(f"  retrieval_facts: {summary.get('retrieval_facts', 0)}, со ссылкой "
+              f"{summary.get('retrieval_facts_with_span', 0)} "
+              f"(span_ratio {float(summary.get('span_ratio') or 0):.1%}); "
+              f"diagnostic_items (отчёты index_status/task_stats/…): "
+              f"{summary.get('diagnostic_items', 0)} — НЕ найденные факты")
         print(f"объём ответов: {summary['result_chars_total']} символов "
               f"(~{summary['est_tokens_total']} токенов, ОЦЕНКА)")
-        print(f"  из них заменяют чтение файлов: {summary['result_chars_replacing_reading']} символов "
-              f"(~{summary['est_tokens_replacing_reading']} токенов, ~{summary['est_lines_not_read']} строк кода)")
+        print(f"  replacing_output_chars (факт вывода заменяющих вызовов, "
+              f"SUM(result_chars) WHERE replaces=1): "
+              f"{summary.get('replacing_output_chars', summary.get('result_chars_replacing_reading', 0))} символов "
+              f"(~{summary['est_tokens_replacing_reading']} токенов, "
+              f"~{summary['est_lines_not_read']} строк — ОЦЕНКА, replacing_output_chars / 45)")
+        print(f"  replaces_candidates_chars (кандидаты, SUM(replaces_chars)): "
+              f"{summary.get('replaces_candidates_chars', 0)} символов — НЕ факт экономии")
         # Метрики эффекта (P2-4). Печатаются отдельной строкой, потому что по
         # ним принимают решение «индекс окупается»: доля вызовов с фактами,
         # честные «не найдено» и ответы с пометкой устаревания.
         print(f"эффект: попаданий {summary.get('hit_rate', 0):.1%} "
-              f"({summary.get('calls_with_facts', 0)} из {summary['calls_total']} вызовов), "
+              f"({summary.get('calls_with_facts', 0)} из "
+              f"{summary.get('retrieval_calls', summary['calls_total'])} retrieval-вызовов; "
+              f"диагностика не входит, факт — со ссылкой path:line), "
               f"среднее время {summary.get('avg_ms', 0)} мс, "
+              f"p95 {summary.get('p95_ms') if summary.get('p95_ms') is not None else '—'} мс "
+              f"(nearest-rank), "
               f"«не найдено» {summary.get('misses', 0)}, "
               f"устаревших ответов {summary.get('stale_served', 0)}")
         last30 = summary.get("last30") or {}
@@ -2021,7 +2106,7 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
             for row in by_kind:
                 print(f"  {row['agent_kind']:<11} агентов {row['agents']}, "
                       f"сессий {row['sessions']}, вызовов {row['calls']}, "
-                      f"~{row['est_lines_not_read']} строк не читалось")
+                      f"~{row['est_lines_not_read']} строк не читалось (оценка)")
 
         # --- разбивка по задачам ---
         # Это ответ на вопрос «сколько RAGRAF сделал для этой задачи»:
@@ -2032,7 +2117,7 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
             print()
             print("по задачам:")
             print(f"  {'задача':<28} {'вызовов':>8} {'процессов':>10} "
-                  f"{'фактов':>7} {'символов':>9} {'строк':>7}")
+                  f"{'фактов':>7} {'символов':>9} {'строк(оц.)':>11}")
             for row in by_task:
                 name = str(row["task"])[:28]
                 print(f"  {name:<28} {row['calls']:>8} "
@@ -2121,7 +2206,11 @@ def cmd_register(args: argparse.Namespace, cfg: ProjectConfig) -> int:
     from . import watch as watch_mod
 
     category = args.category or cfg.project
-    entry = watch_mod.register_project(cfg, args.project, category=category)
+    # В реестр идёт фактически загруженный YAML, а не сырой `-p`: при
+    # `-p <каталог>` main подменяет конфиг только для load_config, а
+    # args.project остаётся каталогом — он и попадал в entry.config.
+    entry = watch_mod.register_project(cfg, cfg.config_path or args.project,
+                                       category=category)
     catalog = catalog_mod.Catalog()
     summary = catalog.summary()
     print(f"разработка зарегистрирована: {entry.category}")
@@ -2182,6 +2271,30 @@ def cmd_check(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         print("  реиндексация не требуется")
     if fresh.stale:
         print(f"  ВНИМАНИЕ: индекс устарел — {fresh.note or 'факты могут не соответствовать коду'}")
+    # revision-counters-single-source: сверка счётчиков ревизии — в check.
+    if fresh.rev_id:
+        try:
+            from . import store
+            from .indexer import revision_counter_check
+
+            g = store.connect(cfg.graph_db, readonly=True)
+            c = store.connect(cfg.control_db, readonly=True)
+            try:
+                cc = revision_counter_check(g, c, fresh.rev_id)
+            finally:
+                g.close()
+                c.close()
+            figs = cc.get("figures") or {}
+            if cc.get("ok"):
+                print(f"  счётчики ревизии: файлов {figs.get('files')}, "
+                      f"узлов {figs.get('nodes')}, рёбер {figs.get('edges')} "
+                      f"(stated {figs.get('edges_stated')}, derived {figs.get('edges_derived')}) "
+                      "— совпадают с coverage, edge_kinds и rev_history")
+            else:
+                print("  ВНИМАНИЕ: счётчики ревизии расходятся: "
+                      + "; ".join(str(p) for p in (cc.get("problems") or [])[:3]))
+        except Exception as exc:  # noqa: BLE001 — сверка не ломает check
+            print(f"  счётчики ревизии не сверены: {type(exc).__name__}: {exc}")
     return 0
 
 
@@ -3304,6 +3417,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     pi = sub.add_parser("index", help="полная индексация корпуса")
     pi.add_argument("--no-vectors", action="store_true", help="без векторного слоя (быстрее)")
+    pi.add_argument("--light", dest="no_vectors", action="store_true",
+                    help="лёгкий профиль: без векторного слоя (то же, что index.light_profile=true)")
     pi.add_argument("--limit-files", type=int, default=None, help="ограничить число файлов (пилотная ревизия)")
     # Документный граф: проход по документам через LLM. Флаг выключен по
     # умолчанию, потому что это ПЛАТНЫЕ обращения и первая стадия, которая
@@ -3314,6 +3429,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     pr = sub.add_parser("reindex", help="переиндексация + архивация журнала расхождений")
     pr.add_argument("--no-vectors", action="store_true")
+    pr.add_argument("--light", dest="no_vectors", action="store_true",
+                    help="лёгкий профиль: без векторного слоя")
     pr.add_argument("--limit-files", type=int, default=None)
     pr.add_argument("--doc-graph", dest="doc_graph", action="store_true",
                     help="собрать документный граф (извлечение фактов через LLM)")
@@ -3713,8 +3830,10 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--include-retired", dest="include_retired", action="store_true",
                     help="invariant_list: показать снятые и отозванные")
     pq.add_argument("--reindex", dest="reindex", action="store_true",
-                    help="invariant_verify/invariant_mutation: пересобрать индекс "
-                         "перед проверкой (с записью прогона в реестр)")
+                    help="freshness: явно разрешить переиндексацию при "
+                         "расхождении (пишет reindex_seconds и rev_change); "
+                         "invariant_verify/invariant_mutation: пересобрать "
+                         "индекс перед проверкой (с записью прогона в реестр)")
     pq.add_argument("--start", type=int, default=None)
     pq.add_argument("--end", type=int, default=None)
     pq.add_argument("--kind", default=None,
@@ -3816,9 +3935,14 @@ def build_parser() -> argparse.ArgumentParser:
     # Фильтры по агенту: владелец хочет видеть как каждого агента отдельно,
     # так и все агенты AutoClaw вместе, и при этом общую картину.
     pu.add_argument("--agent", default=None,
-                    help="только этот агент (например AutoClaw)")
+                    help="только этот агент: имя, например `usage --agent AutoClaw` "
+                         "(алиас --agent-name; известные имена — из вывода `usage`)")
+    pu.add_argument("--agent-name", dest="agent", default=None,
+                    help="алиас --agent: имя агента (usage --agent-name AutoClaw)")
     pu.add_argument("--agent-kind", default=None,
                     help="только это семейство: autoclaw, external, internal")
+    pu.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                    help="машиночитаемая сводка (только отфильтрованные строки)")
     # Метка задачи: собирает статистику по ОДНОЙ задаче, хотя каждый вызов
     # инструмента запускает отдельный процесс. Значение по умолчанию пустое —
     # тогда показываются все задачи.
@@ -3901,6 +4025,8 @@ def build_parser() -> argparse.ArgumentParser:
     pens.add_argument("--json", action="store_true", help="машиночитаемый вывод")
     pens.add_argument("--no-vectors", action="store_true",
                       help="индексировать без векторного слоя (нет загрузки модели)")
+    pens.add_argument("--light", dest="no_vectors", action="store_true",
+                      help="лёгкий профиль: без векторного слоя")
     pens.set_defaults(func=cmd_ensure, needs_config=False)
 
     pcat = sub.add_parser("catalog", help="реестр разработок: что индексировано и с какими суммами")
@@ -4227,8 +4353,8 @@ def main(argv: list[str] | None = None) -> int:
         # Маркер интерпретатора пишется только после успешного выполнения:
         # иначе один неудачный запуск чужим Python ломал бы все следующие.
         if func is cmd_init:
-            return _run_without_config(args, func, _remember_interpreter)
-        return _run_without_config(args, func)
+            return _recorded_without_config(args, func, _remember_interpreter)
+        return _recorded_without_config(args, func)
 
     try:
         cfg = load_config(_resolve_project_arg(args.project))
@@ -4260,7 +4386,7 @@ def main(argv: list[str] | None = None) -> int:
             raise
         return EXIT_USAGE
     try:
-        code = int(args.func(args, cfg))
+        code = _recorded_run(args, args.func, cfg)
     except KeyboardInterrupt:
         print("прервано", file=sys.stderr)
         return EXIT_ERROR
@@ -4613,6 +4739,57 @@ def cmd_backup(args: argparse.Namespace) -> int:
     for item in data["recent"][:8]:
         print(f"  · {item['kind']}: {item['path']} — {item['bytes']} Б, {item['at']}")
     return EXIT_OK
+
+
+def _record_cli_measure(args: argparse.Namespace, code: int, ms: float) -> None:
+    """Строка замера W7 на CLI-команду (ab-v2-journal-complete).
+
+    Раньше замер писали только query-операции (фасад), а non-query CLI
+    (`ensure`, `index`, `catalog`, `usage`, …) не оставляли следа вовсе —
+    полноту журнала A/B было нечем посчитать. `query` сюда не входит: там
+    строки пишет фасад по операциям, и вторая строка была бы дублем.
+    Ошибка записи называет себя в stderr и НЕ меняет код возврата команды.
+    """
+    try:
+        cmd = str(getattr(args, "cmd", "") or "")
+        if not cmd or cmd == "query":
+            return
+        from . import measure as measure_mod
+
+        if not measure_mod.enabled():
+            return
+        measure_mod.record(
+            op=cmd, payload="", ms=ms, found=(code == EXIT_OK), stale=False,
+            rev="", exit_code=int(code), args_text=cmd, hits=None,
+            accepted=1 if code == EXIT_OK else 0,
+        )
+    except Exception as exc:  # noqa: BLE001 — журнал не ломает команду
+        print(f"[ragraf-measure] запись команды не выполнена: "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
+
+
+def _recorded_without_config(args: argparse.Namespace, func, on_success=None) -> int:
+    """`_run_without_config` + строка замера (ab-v2-journal-complete)."""
+    t0 = time.perf_counter()
+    code = _run_without_config(args, func, on_success)
+    _record_cli_measure(args, code, (time.perf_counter() - t0) * 1000.0)
+    return code
+
+
+def _recorded_run(args: argparse.Namespace, func, cfg: ProjectConfig) -> int:
+    """Выполнить команду CLI с конфигом и записать строку замера.
+
+    Исключение не глотается: оно уходит в прежние обработчики `main`, а в
+    журнале остаётся строка с кодом ошибки (INTERNAL). Код возврата прежний.
+    """
+    t0 = time.perf_counter()
+    exit_code = EXIT_ERROR
+    try:
+        code = int(func(args, cfg))
+        exit_code = code
+        return code
+    finally:
+        _record_cli_measure(args, exit_code, (time.perf_counter() - t0) * 1000.0)
 
 
 if __name__ == "__main__":

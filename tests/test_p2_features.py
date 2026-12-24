@@ -261,8 +261,15 @@ try:
     check(summary["stale_served"] == 0, "stale_served = 0", str(summary["stale_served"]))
     check(summary["misses"] == 1, "misses считает честное «не найдено»",
           str(summary["misses"]))
-    check(summary["hit_rate"] == round(2 / 3, 4),
-          "hit_rate — доля вызовов с фактами", str(summary["hit_rate"]))
+    # fact-count-vs-span-ratio: hit_rate считается по retrieval-вызовам с фактом
+    # со ссылкой; диагностический вызов `usage` в числитель и знаменатель не входит.
+    check(summary["hit_rate"] == 0.5,
+          "hit_rate — доля retrieval-вызовов с фактом со ссылкой (usage не входит)",
+          str(summary["hit_rate"]))
+    check(summary["diagnostic_items"] == 1
+          and summary["retrieval_facts"] == 3,
+          "diagnostic_items отделён от retrieval_facts",
+          f"{summary.get('diagnostic_items')} / {summary.get('retrieval_facts')}")
     check("измерение по журналу" in summary["saved_calls_note"],
           "оговорка о способе счёта есть", summary["saved_calls_note"][:60])
     ctrl2.conn.close()

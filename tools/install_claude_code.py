@@ -51,6 +51,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -578,14 +579,15 @@ def install_skills(home: Path, *, dry_run: bool, remove: bool = False) -> dict[s
 # ---------------------------------------------------------------------------
 
 
-def run_hook(stage: str, payload: dict[str, Any], timeout: int = 90) -> dict[str, Any]:
+def run_hook(stage: str, payload: dict[str, Any], timeout: int = 90,
+             env: dict[str, str] | None = None) -> dict[str, Any]:
     """Прогнать хук так, как его запускает клиент: команда целиком, JSON в stdin."""
     command = hook_command(stage)
     started = time.perf_counter()
     try:
         res = subprocess.run(command, input=json.dumps(payload), capture_output=True,
                              text=True, timeout=timeout, shell=True,
-                             encoding="utf-8", errors="replace")
+                             encoding="utf-8", errors="replace", env=env)
     except Exception as exc:  # noqa: BLE001 — проверка не имеет права падать
         return {"stage": stage, "ok": False, "why": f"{type(exc).__name__}: {exc}"}
     seconds = round(time.perf_counter() - started, 2)
@@ -604,11 +606,21 @@ def run_hook(stage: str, payload: dict[str, Any], timeout: int = 90) -> dict[str
 
 
 def check_hooks(cwd: str) -> list[dict[str, Any]]:
-    """Проверки хуков на пробных payload: форма ответа, а не только код возврата."""
+    """Проверки хуков на пробных payload: форма ответа, а не только код возврата.
+
+    Идут во временном состоянии гейта и с меткой тестовой сессии
+    (`RAGRAF_GATE_TEST`): решения preflight не должны попадать в счётчики
+    рабочей задачи (замер A/B 23.12.2026: сессия `ragraf-preflight` дала 66
+    решений в общем состоянии).
+    """
+    probe_state = (Path(tempfile.mkdtemp(prefix="ragraf-preflight-state-"))
+                   / "gate_state.json")
+    env = {**os.environ, "RAGRAF_GATE_TEST": "1",
+           "RAGRAF_GATE_STATE": str(probe_state)}
     checks: list[dict[str, Any]] = []
     session = run_hook("session-start", {
         "session_id": "ragraf-preflight", "transcript_path": "", "cwd": cwd,
-        "hook_event_name": "SessionStart", "source": "startup"})
+        "hook_event_name": "SessionStart", "source": "startup"}, env=env)
     out = (session.get("json") or {}).get("hookSpecificOutput") or {}
     checks.append({
         "name": "хук SessionStart отвечает hookEventName=SessionStart",
@@ -618,7 +630,7 @@ def check_hooks(cwd: str) -> list[dict[str, Any]]:
     })
     pre = run_hook("pre-tool", {
         "session_id": "ragraf-preflight", "cwd": cwd, "hook_event_name": "PreToolUse",
-        "tool_name": "Grep", "tool_input": {"pattern": "facade"}})
+        "tool_name": "Grep", "tool_input": {"pattern": "facade"}}, env=env)
     pre_out = (pre.get("json") or {}).get("hookSpecificOutput") or {}
     checks.append({
         "name": "хук PreToolUse отдаёт решение по протоколу",

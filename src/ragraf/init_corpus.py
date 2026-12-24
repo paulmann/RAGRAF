@@ -49,6 +49,14 @@ EXCLUDE_DIRS: dict[str, str] = {
     ".git": "история версий",
     ".zwork": "служебный каталог агента",
     ".work": "рабочий каталог проб и резервных копий",
+    # Типовые служебные каталоги агента (24.12.2026, exclude-agent-dirs-preindex):
+    # должны быть в обоих списках — init и DEFAULT_EXCLUDES — иначе первый индекс
+    # включает .ghagent/остальные (замер A/B MD.Viewer.Windows: .ghagent дал 11
+    # markdown в rev-0001).
+    ".ghagent": "служебный каталог агента (.ghagent)",
+    "_work": "рабочие каталоги опытов",
+    "BASE": "снимок «до» в опытах",
+    ".tmp": "временные файлы агента",
     # `.blocked` — состояние координации агентов (заявки и heartbeat). Он есть
     # в DEFAULT_EXCLUDES, иначе heartbeat двигает corpus_hash и зацикливает
     # сторожа; список init обязан совпадать с базовым (test_excludes_summary).
@@ -66,6 +74,7 @@ EXCLUDE_DIRS: dict[str, str] = {
     "dist": "собранные файлы",
     "build": "собранные файлы",
     "target": "собранные файлы Java и Rust",
+    "artifacts": "выход сборки (.NET-пакет, отчёты): не исходники",
     ".venv": "виртуальное окружение Python",
     "venv": "виртуальное окружение Python",
     "__pycache__": "кеш байткода Python",

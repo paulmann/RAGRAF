@@ -398,6 +398,26 @@ def _path_key(path: str | Path) -> str:
 #: ложная атрибуция, из-за которой метрика §3.4 считает чужое.
 TASK_TTL_SEC = 8 * 3600
 
+#: Пространство имён ТЕСТОВЫХ сессий гейта. Замер A/B 23.12.2026: в
+#: `task_stats` подмешались 63 решения тестовых сессий (`test-cli-plugin`,
+#: `ragraf-preflight`, `t-1`, `t-3`), хотя вызовов гейта у задачи не было.
+#: Их счётчики теперь отдельные (`counters_test`) и в отчёт по задаче не
+#: попадают. Признак — переменная окружения `RAGRAF_GATE_TEST` (её ставят
+#: проверки и preflight установщика) либо известное имя сессии.
+TEST_SESSION_IDS = frozenset({"ragraf-preflight"})
+_TEST_SESSION_RE = re.compile(r"^(?:test-|t-\d+$)")
+
+
+def is_test_session(session_id: str = "", env_test: bool | None = None) -> bool:
+    """Тестовая ли сессия гейта: её решения не относятся к рабочей задаче."""
+    if env_test is None:
+        env_test = (os.environ.get("RAGRAF_GATE_TEST") or "").strip().lower() in (
+            "1", "true", "yes", "on")
+    if env_test:
+        return True
+    sid = str(session_id or "")
+    return sid in TEST_SESSION_IDS or bool(_TEST_SESSION_RE.match(sid))
+
 
 class GateState:
     """Состояние гейта между процессами: маркеры сеансов и последние решения.
@@ -429,6 +449,31 @@ class GateState:
             self._data.setdefault("sessions", {})
             self._data.setdefault("decisions", [])
             self._data.setdefault("counters", {})
+            self._data.setdefault("tasks", {})
+            # Миграция счётчиков тестовых сессий: раньше они писались в общий
+            # `counters`, и task_stats показывал их как активность задачи.
+            # При первом открытии отделяем по сохранившимся решениям.
+            if "counters_test" not in self._data:
+                ct: dict = {}
+                for row in self._data.get("decisions") or []:
+                    if row.get("test") or is_test_session(str(row.get("session_id") or "")):
+                        verdict = str(row.get("verdict") or "")
+                        if verdict:
+                            ct[verdict] = int(ct.get(verdict, 0)) + 1
+                            ct["total"] = int(ct.get("total", 0)) + 1
+                self._data["counters_test"] = ct
+                counters = self._data.get("counters") or {}
+                for key, value in ct.items():
+                    if key in counters:
+                        counters[key] = max(0, int(counters.get(key, 0)) - int(value))
+            # Миграция прежнего формата: метка лежала ОДНОЙ записью
+            # `current_task` и затиралась любым другим корнем. Теперь метки
+            # живут словарём по корню; одиночная запись читается как метка
+            # своего корня.
+            legacy = self._data.get("current_task")
+            if isinstance(legacy, dict) and legacy.get("name") and not self._data["tasks"]:
+                key = _path_key(str(legacy.get("root") or ""))
+                self._data["tasks"][key] = {**legacy, "root": key}
         return self._data
 
     def _save(self) -> None:
@@ -452,6 +497,7 @@ class GateState:
             "cwd": cwd or "",
             "task": task or sid,
             "index_calls": 0,
+            "test": bool(is_test_session(sid)),
         }
         data["sessions"][sid] = record
         # Чистка старых сеансов: файл не должен расти бесконечно.
@@ -489,7 +535,14 @@ class GateState:
                       session_id: str = "", task: str = "") -> None:
         """Записать решение в состояние: счётчики и короткий журнал."""
         data = self._load()
-        counters = data["counters"]
+        sid = str(session_id or "")
+        session_rec = (data.get("sessions") or {}).get(sid) or {}
+        is_test = bool(session_rec.get("test") or call.get("_test")
+                       or is_test_session(sid))
+        # Тестовые сессии — отдельное пространство имён: их решения не
+        # поднимают счётчики рабочей задачи (замер A/B 23.12.2026: 63 решения
+        # test-cli-plugin/ragraf-preflight/t-1/t-3 выглядели активностью задачи).
+        counters = data.setdefault("counters_test" if is_test else "counters", {})
         key = decision.verdict
         counters[key] = int(counters.get(key, 0)) + 1
         counters["total"] = int(counters.get("total", 0)) + 1
@@ -506,9 +559,13 @@ class GateState:
             "rule": decision.rule,
             "reason": decision.reason[:300],
             "arg_digest": digest,
+            # Корень корпуса (или каталог вызова): по нему task_stats отличает
+            # решения своего корпуса от чужих и тестовых (замер A/B 23.12.2026:
+            # 63 решения тестовых сессий подмешивались в отчёт задачи).
+            "root": _path_key(str(call.get("root") or "")) if call.get("root") else "",
+            "test": bool(is_test),
         })
         data["decisions"] = data["decisions"][:500]
-        sid = str(session_id or "")
         if sid:
             # Маркер сеанса создаётся и здесь: без этого эскалация «вопрос →
             # отказ» не работала бы у клиента без `SessionStart`-хука (измерено:
@@ -516,7 +573,7 @@ class GateState:
             sessions = data.setdefault("sessions", {})
             record = sessions.setdefault(sid, {
                 "session_id": sid, "started_at": time.time(), "cwd": "",
-                "task": task or sid, "index_calls": 0,
+                "task": task or sid, "index_calls": 0, "test": bool(is_test),
             })
             record["last_seen"] = time.time()
             record["verdict"] = decision.verdict
@@ -599,9 +656,18 @@ class GateState:
 
     def summary(self, *, limit: int = 10) -> dict:
         data = self._load()
+        sessions = data.get("sessions") or {}
+        test_sessions = sum(
+            1 for sid, rec in sessions.items()
+            if isinstance(rec, dict) and (rec.get("test") or is_test_session(str(sid)))
+        )
         return {
+            # `counters` — рабочие сессии; тестовые лежат отдельно и в отчёт
+            # по задаче не подмешиваются.
             "counters": dict(data.get("counters") or {}),
-            "sessions": len(data.get("sessions") or {}),
+            "counters_test": dict(data.get("counters_test") or {}),
+            "sessions": len(sessions),
+            "sessions_test": test_sessions,
             "recent": list(data.get("decisions") or [])[:limit],
             "write_failures": self.write_failures,
         }
@@ -616,17 +682,42 @@ class GateState:
         окружения задаётся при старте, а задача меняется в ходе сеанса. Поэтому
         метку можно НАЗВАТЬ вызовом (`ragraf_task` / `task_set`), а состояние
         общее для процессов: его читают и MCP-сервер, и CLI.
+
+        Метки хранятся СЛОВАРЁМ по ключу корня (`tasks[_path_key(root)]`), а не
+        одной записью на весь реестр: раньше `task_set("", root=z)` или метка
+        другого проекта затирали метку рабочего корня (замер A/B 23.12.2026:
+        из 31 вызова метка была у 8). Пустое имя снимает метку ТОЛЬКО своего
+        корня; чужие записи не трогаются. Поле `current_task` остаётся зеркалом
+        последней записи — для прежних читателей состояния.
         """
         data = self._load()
+        key = _path_key(root) if str(root or "").strip() else ""
         record = {
             "name": str(name or "").strip()[:120],
-            "root": _path_key(root) if root else "",
+            "root": key,
             "session_id": str(session_id or ""),
             "ts": time.time(),
         }
+        tasks = data.setdefault("tasks", {})
+        if record["name"]:
+            tasks[key] = record
+        else:
+            tasks.pop(key, None)
         data["current_task"] = record
         self._save()
         return record
+
+    def task_record(self, root: str = "") -> dict:
+        """Запись метки задачи: по корню, а без корня — самая свежая непустая."""
+        data = self._load()
+        tasks = data.get("tasks") or {}
+        if str(root or "").strip():
+            return dict(tasks.get(_path_key(root)) or {})
+        candidates = [r for r in tasks.values() if str(r.get("name") or "")]
+        if not candidates:
+            return {}
+        newest = max(candidates, key=lambda r: float(r.get("ts") or 0))
+        return dict(newest)
 
     def current_task(self, root: str = "", ttl: int | None = None) -> str:
         """Метка текущей задачи для этого корпуса (пусто — если нет или стара).
@@ -636,14 +727,14 @@ class GateState:
         проверка «срок истёк» не могла быть выражена: измерено в
         `tests/test_task_label.py`, где `ttl=1` продолжал возвращать метку.
         """
-        record = self._load().get("current_task") or {}
+        record = self.task_record(root)
         if not record:
             return ""
         limit = TASK_TTL_SEC if ttl is None else max(0, int(ttl))
         if (time.time() - float(record.get("ts") or 0)) > limit:
             return ""
         saved_root = str(record.get("root") or "")
-        if saved_root and root and _path_key(root) != saved_root:
+        if str(root or "").strip() and saved_root and _path_key(root) != saved_root:
             # Метка названа для ДРУГОЙ разработки: приклеивать её к этому корпусу
             # значило бы записать чужие обращения в эту задачу.
             return ""
@@ -656,7 +747,14 @@ def state_path() -> Path:
     Рядом с реестром, потому что это состояние RAGRAF о СЕБЕ (маркеры сеансов и
     решения гейта), а не о конкретном проекте. Файл служебный и в индекс не
     попадает: каталог `catalog/` — часть самого RAGRAF.
+
+    `RAGRAF_GATE_STATE` уводит состояние в отдельный файл: так проверки и
+    изолированные прогоны (A/B, тестовые хуки) не пишут в боевое состояние,
+    где живут метки задач и счётчики рабочих сеансов.
     """
+    override = (os.environ.get("RAGRAF_GATE_STATE") or "").strip()
+    if override:
+        return Path(override)
     return Path(__file__).resolve().parents[2] / "catalog" / "gate_state.json"
 
 
@@ -808,6 +906,19 @@ def corpus_freshness(corpus: dict | None, st: GateState | None = None) -> tuple[
         return None, {"why": f"{type(exc).__name__}: {exc}"}
 
 
+def _decision_task(st: GateState, root: str, session: dict, session_id: str) -> str:
+    """Метка задачи для записи решения: названная для корня, иначе сеанс/его ид.
+
+    Без этого решения гейта несли в `task` только `session_id` и в отчёт по
+    заданной метке не попадали вовсе (отчёт показывал их лишь при пустой метке
+    — то есть подмешивал чужие).
+    """
+    named = st.current_task(root) if root else ""
+    if named:
+        return named
+    return str(session.get("task") or session_id or "")
+
+
 def handle_payload(payload: dict, *, mode: str | None = None,
                    gate_state: GateState | None = None) -> GateDecision:
     """Полный проход: разобрать payload → собрать факты → решить → записать.
@@ -861,9 +972,10 @@ def handle_payload(payload: dict, *, mode: str | None = None,
         }
         decision = decide(facts, mode=use_mode)
         session = st.session(session_id) or {}
+        call["root"] = (corpus or {}).get("root") or cwd or str(Path.cwd())
         st.note_decision(
             decision, call, session_id=session_id,
-            task=str(session.get("task") or session_id or ""),
+            task=_decision_task(st, str(call["root"]), session, session_id),
         )
         return decision
 
@@ -872,14 +984,24 @@ def handle_payload(payload: dict, *, mode: str | None = None,
         if call["kind"] == "index":
             st.note_index_use(session_id)
         decision = decide({"kind": call["kind"]}, mode=use_mode)
-        st.note_decision(decision, call, session_id=session_id, task=session_id)
+        session = st.session(session_id) or {}
+        if call["kind"] == "index":
+            corpus_here = find_corpus(cwd)
+            call["root"] = (corpus_here or {}).get("root") or cwd or str(Path.cwd())
+        else:
+            call["root"] = cwd or str(Path.cwd())
+        st.note_decision(
+            decision, call, session_id=session_id,
+            task=_decision_task(st, str(call["root"]), session, session_id),
+        )
         return decision
 
     corpus = find_corpus(cwd)
     fresh, fresh_detail = (None, {}) if not corpus else corpus_freshness(corpus, st)
     index_used = st.index_used_within(session_id=session_id)
     session = st.session(session_id) or {}
-    task = str(session.get("task") or session_id or "")
+    call["root"] = (corpus or {}).get("root") or cwd or str(Path.cwd())
+    task = _decision_task(st, str(call["root"]), session, session_id)
     first = str(session.get("verdict") or "") not in ("ask", "deny")
     facts = {
         "kind": call["kind"],

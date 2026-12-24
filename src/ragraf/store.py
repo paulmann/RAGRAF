@@ -624,6 +624,9 @@ CREATE TABLE IF NOT EXISTS rev_history (
   config_hash TEXT NOT NULL,
   files INTEGER, nodes INTEGER, edges INTEGER,
   joern_used INTEGER NOT NULL DEFAULT 0,
+  cpg_disabled_reason TEXT NOT NULL DEFAULT '',  -- почему CPG не собиралась в этом прогоне
+  cpg_initiator TEXT NOT NULL DEFAULT '',        -- кто выключил: watch|indexer|config|joern
+  cpg_downgrade_reason TEXT NOT NULL DEFAULT '', -- почему покрытие CPG понизилось относительно предыдущей ревизии
   schema_version INTEGER NOT NULL DEFAULT {SCHEMA_VERSION}
 );
 
@@ -849,6 +852,17 @@ def init_control(conn: sqlite3.Connection) -> None:
     rev_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(rev_history)")}
     if rev_cols and "heartbeat_at" not in rev_cols:
         conn.execute("ALTER TABLE rev_history ADD COLUMN heartbeat_at TEXT")
+    # capability-degraded-reason: причина и инициатор отключения CPG. Прежние
+    # журналы читаются как «причина не записывалась» (пустая строка), а не
+    # «CPG собиралась» — это различают cpg_disabled_reason/cpg_downgrade_reason.
+    for _cpg_col in ("cpg_disabled_reason", "cpg_initiator", "cpg_downgrade_reason"):
+        if rev_cols and _cpg_col not in rev_cols:
+            try:
+                conn.execute(
+                    f"ALTER TABLE rev_history ADD COLUMN {_cpg_col} TEXT NOT NULL DEFAULT ''"
+                )
+            except sqlite3.Error:
+                pass
     # Версия схемы пишется только при РАСХОЖДЕНИИ. Раньше здесь стоял
     # безусловный `INSERT OR REPLACE`, то есть КАЖДОЕ открытие журнала было
     # записью и требовало блокировки записи. Замерено 13.10.2026: пока другой

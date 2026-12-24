@@ -226,34 +226,34 @@ check(excludes.remove_name(["cache", ".tmp"], ".tmp") == (["cache"], []),
 check(excludes.remove_name(["cache"], "nope") == (["cache"], ["nope"]),
       "отсутствующее имя названо в missing")
 
-# Приманка: в .tmp лежит файл КОДА — добавление без force обязано отказать, а
-# с force — выбросить именно файлы .tmp и ничего больше.
-(root / ".tmp").mkdir()
-(root / ".tmp" / "scratch.py").write_text("print('draft')\n", encoding="utf-8")
-(root / ".tmp" / "draft.txt").write_text("черновик\n", encoding="utf-8")
+# Приманка: в .scratch лежит файл КОДА — добавление без force обязано отказать, а
+# с force — выбросить именно файлы .scratch и ничего больше.
+(root / ".scratch").mkdir()
+(root / ".scratch" / "scratch.py").write_text("print('draft')\n", encoding="utf-8")
+(root / ".scratch" / "draft.txt").write_text("черновик\n", encoding="utf-8")
 cfg4 = load_config(config_path)
 facade4 = Facade(cfg4, tool="dev", telemetry=False, watch=False)
 before4 = config_path.read_text(encoding="utf-8")
-out = facade4.op_excludes(action="add", dirs=".tmp")
-check(out.get("found") is False, "add .tmp: отказ при коде в каталоге")
+out = facade4.op_excludes(action="add", dirs=".scratch")
+check(out.get("found") is False, "add .scratch: отказ при коде в каталоге")
 check(config_path.read_text(encoding="utf-8") == before4, "при отказе конфиг не тронут")
-examples = (((out.get("result") or {}).get("by_name") or {}).get(".tmp") or {}).get("examples") or []
-check(any(".tmp/scratch.py" in str(e) for e in examples), "назван файл кода в .tmp", repr(examples))
+examples = (((out.get("result") or {}).get("by_name") or {}).get(".scratch") or {}).get("examples") or []
+check(any(".scratch/scratch.py" in str(e) for e in examples), "назван файл кода в .scratch", repr(examples))
 
-out = facade4.op_excludes(action="add", dirs=".tmp", force=True)
-check(out.get("found") is True, "add .tmp force: записано", str(out.get("error") or ""))
-check(".tmp" in ((out.get("result") or {}).get("dirs") or []),
-      "профиль называет .tmp", repr((out.get("result") or {}).get("dirs")))
+out = facade4.op_excludes(action="add", dirs=".scratch", force=True)
+check(out.get("found") is True, "add .scratch force: записано", str(out.get("error") or ""))
+check(".scratch" in ((out.get("result") or {}).get("dirs") or []),
+      "профиль называет .scratch", repr((out.get("result") or {}).get("dirs")))
 cfg5 = load_config(config_path)
 after5 = scanned(cfg5)
-check(".tmp/scratch.py" not in after5 and ".tmp/draft.txt" not in after5,
-      "файлы .tmp выпали из скана", repr(sorted(after5)))
+check(".scratch/scratch.py" not in after5 and ".scratch/draft.txt" not in after5,
+      "файлы .scratch выпали из скана", repr(sorted(after5)))
 check("src/main.py" in after5, "рабочий код рядом остался")
 
-out = facade4.op_excludes(action="remove", dirs=".tmp")
-check(out.get("found") is True, "remove .tmp выполнен")
-check(".tmp/scratch.py" in scanned(load_config(config_path)),
-      ".tmp вернулся в скан после remove")
+out = facade4.op_excludes(action="remove", dirs=".scratch")
+check(out.get("found") is True, "remove .scratch выполнен")
+check(".scratch/scratch.py" in scanned(load_config(config_path)),
+      ".scratch вернулся в скан после remove")
 out = facade4.op_excludes(action="remove", dirs="nope")
 check("nope" in ((out.get("result") or {}).get("missing") or []),
       "несуществующее имя — факт ответа, а не ошибка",

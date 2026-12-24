@@ -153,3 +153,41 @@ entity_card --name DischargePolicy.DischargeCurrent
 Коротко: флаг `semantic_types=True` в профиле, модуль с `analyze(...)`,
 резолвер по полному имени рядом с `_resolve_csharp_members`, тест по образцу
 `tests/test_csharp_semantics.py`.
+
+
+## 8. C# 15 (`closed`/`union`) и точность графа (24.12.2026)
+
+Идея `csharp-partial-ambiguous-edges` (8/10). Замер A/B MD.Viewer.Windows:
+три файла partial (`MermaidDiagram.cs`, `Ast.cs`, `FrontMatter.cs` — в них
+`public closed class X;` и `public union Y(типы);`), 1034 неоднозначных
+method-ребра, 47 внешних наследований, `repo_map` 11 span из 65.
+
+* **Маска C# 15 для разбора** (`extract/generic.py: csharp_parse_shim`).
+  `closed` перед `class|record|struct|interface` заменяется пробелами;
+  `union Имя(типы);` → `class Имя;` + пробелы. Длина байтов и переводы строк
+  сохраняются, позиция имени — та же, поэтому смещения узлов дерева верны
+  для ИСХОДНОГО текста; извлечение читает исходные байты. На пробном C#-корпусе
+  (MD.Viewer.Windows 1.7.0, 244 файла): `files_partial = 0` (было 3), типы
+  `Widget`/`Value`/`MermaidDiagram`/`Block` появились узлами класса, и
+  наследование к ним привязалось (внешними остались 22 — только настоящие
+  `Form`/`Control`/`IDisposable`/`Exception`).
+* **Меньше `@ext:method:` и неоднозначности.** `_receiver_type` возвращает
+  встроенные типы (`string`, `char…`) вместо пустой строки; знает тип поля
+  через цепочку членов (`ctx.G` → `PaintContext.G` по объявлению в файле),
+  тип результата вызова своего метода, `object_creation_expression`,
+  `cast_expression`; переменные `foreach (string w in …)` попадают в `scope`.
+  Вызовы на встроенных типах (`string.Trim`, `char.IsLetter`, `string.Join`)
+  и `int.TryParse` адресуются `@ext:cs:ext:builtin.<тип>.<член>`, цепочки по
+  члену, объявленному в другом файле, — `@ext:cs:ext:member.<член>`: они не
+  попадают в поиск по одному имени метода (`_resolve_external_names`) и не
+  приклеиваются к чужому одноимённому методу. На том же корпусе:
+  неоднозначных method-рёбер **744** против **2031** до правки (в репозитории
+  A/B-замера было 1034 на меньшем коде) — снижение на 63 %.
+* **`repo_map` — каждый факт со ссылкой.** Символы в `top[]` получили `path`
+  (был `start_line` без файла), записи `top_centrality[]` — `line: 1` (ссылка
+  на файл). Замер: доля span **100 %** (90 из 90; было 16.9 %, 11 из 65).
+* **partial — предупреждение, а не тишина.** `indexer.parse_health` отдаёт
+  `files_partial` и `partial_warning`; `index_status` добавляет его в
+  `limits` (строка «неполный разбор: N из M файлов…»).
+
+Проверка — `tests/test_csharp_partial.py` (21 свойство).

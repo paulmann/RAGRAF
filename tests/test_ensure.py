@@ -251,6 +251,38 @@ def main() -> int:
             only_check = ensure_mod.ensure(inside_home, create=False, index=False)
             check(only_check.status in ("actual", "not_a_project"),
                   "режим без индексации не падает", only_check.status)
+
+            print("\n=== 6a. Битая запись реестра (config = каталог): ensure чинит ===")
+            # Замер 23.12.2026 (прогон B MD.Viewer.Windows): ensure <каталог>
+            # падал ConfigError «каталог, а не файл конфигурации», потому что
+            # в записи реестра лежал каталог вместо YAML (идея
+            # ensure-dir-config-error).
+            from ragraf.config import load as _load_cfg
+
+            cat_bad = Catalog()
+            ent_bad = cat_bad.get(created_category)
+            yaml_path = str(getattr(ent_bad, "config", "") or "")
+            ent_bad.config = str(inside_home)  # каталог вместо YAML
+            cat_bad.put(ent_bad)
+            healed = ensure_mod.ensure(inside_home, create=False, index=False)
+            check(healed.status != "error",
+                  "битая запись не даёт ConfigError/error",
+                  f"{healed.status}: {healed.reason}")
+            check(healed.status == "actual",
+                  "после починки записи корпус актуален", healed.status)
+            check(any("запись реестра починена" in n for n in healed.notes),
+                  "примечание называет починку", "; ".join(healed.notes)[:200])
+            refixed = Catalog().get(created_category)
+            check(refixed is not None and Path(refixed.config).is_file(),
+                  "в реестре снова YAML",
+                  str(refixed.config if refixed else "нет записи"))
+            check(Path(healed.config).resolve() == Path(yaml_path).resolve(),
+                  "outcome.config = фактический YAML", healed.config)
+            ent_guard = Catalog().register(
+                f"ensure_probe_guard_{os.getpid()}",
+                _load_cfg(yaml_path), inside_home)
+            check(ent_guard.config == "",
+                  "register(каталог) не кладёт каталог в config", ent_guard.config)
         else:
             check(False, "создание корпуса в профиле пользователя", outcome.reason)
 

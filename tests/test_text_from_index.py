@@ -64,7 +64,7 @@ facade = Facade(cfg)
 # до последней правки, и сверка с диском показала бы расхождение, которого
 # в рабочем режиме нет. Ровно это правило записано в доктрине проекта:
 # факты берутся из актуального индекса, а не из «индекс отстал, но ладно».
-_fresh = facade.op_freshness(force=True)
+_fresh = facade.op_freshness(force=True, reindex=True)
 _f = _fresh.get("freshness") or {}
 print(f"индекс: {_f.get('rev_id')}  изменён после индексации: {_f.get('changed_since_index')}")
 if _f.get("changed_since_index"):

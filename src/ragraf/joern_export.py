@@ -140,6 +140,28 @@ def _read_header(path: Path) -> list[str]:
     return []
 
 
+_CSV_LIMIT_SET = False
+
+
+def _ensure_csv_limit() -> None:
+    """Поднять предел длины поля csv-ридера.
+
+    Выгрузка CPG для C# (csharpsrc2cpg) кладёт в поля METHOD/FILE целые тела
+    методов и файлов — больше 131 072 символов у обычного файла. Стандартный
+    предел `csv` давал `_csv.Error: field larger than field limit (131072)` и
+    ронял индексацию (замер 24.12.2026 на MD.Viewer.Windows). Предел — 16 МиБ:
+    с запасом на любой исходник корпуса и не снимает защиту совсем.
+    """
+    global _CSV_LIMIT_SET
+    if _CSV_LIMIT_SET:
+        return
+    try:
+        csv.field_size_limit(max(csv.field_size_limit(), 16 * 1024 * 1024))
+    except (OverflowError, ValueError):  # pragma: no cover — платформа со узким int
+        csv.field_size_limit(2**31 - 1)
+    _CSV_LIMIT_SET = True
+
+
 def _iter_pairs(header: list[str], data_file: Path) -> Iterator[tuple[str, str]]:
     """Отдавать (колонка, значение) для каждой строки данных.
 
@@ -147,6 +169,7 @@ def _iter_pairs(header: list[str], data_file: Path) -> Iterator[tuple[str, str]]
     Разделитель — запятая (формат Neo4j CSV); экранирование кавычками учитывается
     стандартным csv-ридером.
     """
+    _ensure_csv_limit()
     normalized = [_strip(h) for h in header]
     with open(data_file, "r", encoding="utf-8", errors="replace", newline="") as fh:
         reader = csv.reader(fh)
@@ -374,6 +397,13 @@ def normalize_joern_name(name: str | None) -> str:
         while "//" in path:
             path = path.replace("//", "/")
         return f"{path}:{symbol}" if sep else path
+    # --- C#: имя вида «Пространство.Тип.Метод:Возврат(Типы)» ---
+    # csharpsrc2cpg добавляет сигнатуру после ОДИНОЧНОГО двоеточия; наш fqn —
+    # `путь:имя`, поэтому хвост сигнатуры срезается, точки сохраняются
+    # (резолвер сам берёт последний сегмент). Двойное `::` (PHP-форма и
+    # global-квалификатор) не трогается.
+    if ":" in text and "::" not in text and ".php:" not in text:
+        text = text.split(":", 1)[0]
     # --- PHP: имена методов через стрелку ---
     if "-><lambda>" in text:
         text = text.split("-><lambda>", 1)[0]

@@ -11,7 +11,12 @@
 ЧТО ПИШЕТСЯ. Одна строка JSON на вызов:
 
     {ts, op, args_digest, chars, tokens, tokens_method, ms, found, stale, rev,
-     exit_code, phase, query_id}
+     exit_code, phase, query_id, hits, accepted}
+
+`hits` — число элементов выдачи (None — не применимо); `accepted` — эвристика
+слоя: 1, если найдено и без ошибки, иначе 0 (None у не-query команд). Пустые
+`phase`/`query_id` берутся из окружения `RAGRAF_PHASE`/`RAGRAF_QUERY_ID`, а в
+A/B-режиме (они заданы) журнал включается по умолчанию в `<cwd>/.work/measure.jsonl`.
 
 `chars` и `tokens` считаются по ФАКТИЧЕСКОМУ выводу (ответ фасада), а не по
 оценке. `tokens_method` называет способ: `tiktoken:o200k_base` или
@@ -38,6 +43,13 @@ from pathlib import Path
 
 #: Переменная окружения с путём журнала.
 ENV_VAR = "RAGRAF_MEASURE"
+#: Контекст замера A/B v2: фаза опыта и номер вопроса (окружение; CLI
+#: `--phase`/`--query-id` перекрывают его для query-операций).
+PHASE_ENV = "RAGRAF_PHASE"
+QUERY_ENV = "RAGRAF_QUERY_ID"
+#: Авто-журнал A/B-режима относительно текущего каталога (.work исключён из
+#: корпуса, поэтому запись в него не двигает контрольную сумму).
+AUTO_RELATIVE = Path(".work") / "measure.jsonl"
 
 _ENC = None
 _ENC_TRIED = False
@@ -47,13 +59,34 @@ class MeasureError(RuntimeError):
     """Запись замера включена, но не выполнена."""
 
 
+def context_phase() -> str:
+    """Фаза замера из окружения. Пусто — вне замера."""
+    return str(os.environ.get(PHASE_ENV) or "").strip()
+
+
+def context_query() -> str:
+    """Номер вопроса замера из окружения. Пусто — вне замера."""
+    return str(os.environ.get(QUERY_ENV) or "").strip()
+
+
+def ab_mode() -> bool:
+    """A/B-режим объявлен окружением: названа фаза или номер вопроса."""
+    return bool(context_phase() or context_query())
+
+
 def enabled() -> bool:
-    return bool(str(os.environ.get(ENV_VAR) or "").strip())
+    return target() is not None
 
 
 def target() -> Path | None:
     raw = str(os.environ.get(ENV_VAR) or "").strip()
-    return Path(raw) if raw else None
+    if raw:
+        return Path(raw)
+    # A/B-режим включает журнал ПО УМОЛЧАНИЮ: иначе замер без RAGRAF_MEASURE
+    # молчит, и полноту посчитать нечем (идея ab-v2-journal-complete).
+    if ab_mode():
+        return Path.cwd() / AUTO_RELATIVE
+    return None
 
 
 def _encoder():
@@ -90,8 +123,16 @@ def args_digest(text: str) -> str:
 
 def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
            rev: str, exit_code: int, phase: str = "", query_id: str = "",
-           args_text: str = "", extra: dict | None = None) -> dict:
-    """Дописать одну запись журнала. Возвращает запись (её же пишет в файл)."""
+           args_text: str = "", extra: dict | None = None,
+           hits: int | None = None, accepted: int | None = None) -> dict:
+    """Дописать одну запись журнала. Возвращает запись (её же пишет в файл).
+
+    `hits` — число элементов выдачи (None — не применимо, например у `ensure`);
+    `accepted` — 1/0 (эвристика слоя: найдено и без ошибки) или None.
+    Пустые `phase`/`query_id` берутся из окружения (RAGRAF_PHASE/
+    RAGRAF_QUERY_ID) — контекст A/B v2 ставится окружением, а не повтором в
+    каждом вызове.
+    """
     path = target()
     if path is None:
         return {}
@@ -110,8 +151,10 @@ def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
         "stale": bool(stale),
         "rev": str(rev or ""),
         "exit_code": int(exit_code),
-        "phase": str(phase or ""),
-        "query_id": str(query_id or ""),
+        "phase": str(phase or "").strip() or context_phase(),
+        "query_id": str(query_id or "").strip() or context_query(),
+        "hits": None if hits is None else int(hits),
+        "accepted": None if accepted is None else (1 if accepted else 0),
     }
     if extra:
         entry.update(extra)
@@ -127,6 +170,22 @@ def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
             f"журнал замера не записан ({ENV_VAR}={path}): {type(exc).__name__}: {exc}"
         ) from exc
     return entry
+
+
+def journal_completeness(rows: list[dict]) -> float | None:
+    """Доля строк журнала с заполненными `phase`, `query_id` и `exit_code`.
+
+    Полнота — свойство журнала A/B v2: строка без любого из трёх полей делает
+    вызов неотличимым от чужого (какая фаза, какой вопрос, чем кончился).
+    Пустой журнал — None («измерить нечем»), а не 1.0.
+    """
+    if not rows:
+        return None
+    full = sum(1 for row in rows
+               if str(row.get("phase") or "").strip()
+               and str(row.get("query_id") or "").strip()
+               and row.get("exit_code") is not None)
+    return round(full / len(rows), 4)
 
 
 def read(path: str | Path) -> list[dict]:

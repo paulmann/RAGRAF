@@ -5,6 +5,250 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-24
+
+### Added
+
+- **Skill, CLI help and telemetry semantics aligned with the actual CLI
+  (`skill-help-telemetry-sync`, `usage-agent-filter-flag`).** The `ragraf-core`
+  skill promised `ensure <project dir>` that failed with `ConfigError`; it now
+  passes (config is looked up in the registry/config dir, a broken registry
+  entry is repaired). The skill and `reference/operations.md` say that
+  `freshness` only reads (`read_only=true`, `stale_reason`, `recommendation`)
+  and reindexes only with an explicit `freshness --reindex` (or
+  `ensure`/`reindex`), name `repo_map.detail` `compact`, distinguish
+  `replacing_output_chars` (actual replacing output) from
+  `replaces_candidates_chars` (candidates, NOT savings) and mark
+  `est_lines_not_read` as an estimate, mention `RAGRAF_MEASURE` in A/B and the
+  `usage --agent AutoClaw` filter. `usage` gains `--agent-name` alias and
+  `--json`; an unknown agent name now exits with code 2 and a hint listing
+  known agents instead of silently returning zeros. New grep invariant
+  `tests/test_skill_help_sync.py` (26 properties) fails when the skill/help
+  drift from the code; `tests/test_usage_agent_filter.py` (14 properties)
+  covers the filter; skill copies are re-synced (36 checked, 0 findings).
+  Details — `docs/03_implementation/SKILL-HELP-SYNC.md`.
+
+- **Light corpus profile (`index.light_profile`) and a size estimate before
+  indexing.** The A/B run's `.ragraf` was 153.9 MiB (graph 44.8 + lexvec
+  106.35) on ~300 files. `index.light_profile: true` (or `--light` on
+  `index`/`reindex`/`ensure`) disables the vector layer for every indexing
+  path: probe on MD.Viewer.Windows 1.7.0 (244 files) gives 71 MiB `.ragraf`
+  (index 45 MiB: graph 19.8 + lexvec 27.3 + cpg residue 23), lexical `search`
+  and `symbol` work, `vectors_indexed=0`/`vector_available=false` are named;
+  `coverage.vector_layer` now reflects actual vectors (`created+reused`).
+  `preflight.scan()["size_estimate"]` returns `light_mb`/`full_mb`/
+  `light_saves_mb`/`basis`/`method` (linear estimate from the 244-file
+  measurement, marked as estimate). Default stays full. Check —
+  `tests/test_index_light_profile.py` (19 properties). Details —
+  `docs/03_implementation/LIGHT-PROFILE.md`.
+
+- **Duplicate name share: source breakdown and `artifacts/` excluded by
+  default.** In the A/B snapshot 126 of 235 paths (53.6 %) had repeated names:
+  101 files came from `artifacts/` (old package docs in .gitignore but not in
+  the corpus excludes). Current MD.Viewer.Windows 1.7.0 measures 2 of 244
+  (0.8 %, `Program.cs×2` in `src/`), so the warning does not reproduce on the
+  fresh clone. ``CorpusScan.repeated_name_share` now returns `by_dir`; `ensure`
+  prints «источники: docs/×1, wiki/×1» and names `artifacts/`; `artifacts/`
+  added to `DEFAULT_EXCLUDES`/`EXCLUDE_DIRS` (CONBAT: 8 files zip/png/txt/md,
+  no code, now out). Arbitrary `.gitignore` is intentionally not parsed — other
+  dirs go through `query excludes add` (works pre-index). Check —
+  `tests/test_duplicate_paths_share.py` (11 properties). Details —
+  `docs/03_implementation/DUPLICATE-PATHS.md`.
+
+- **Retrieval facts separated from diagnostic items; span ratio; compact
+  repo_map; nearest-rank p95.** The A/B run had 183 «facts» / 43 spans
+  (hit_rate 74.2 % by `fact_count > 0`, growing from `index_status` 29 items
+  and `task_stats` 8/10/10), `repo_map` 65 facts / 11 spans, and p95
+  1180.777 where nearest-rank gives 7033.479. `telemetry.DIAGNOSTIC_OPS` lists
+  report-only operations; `Telemetry.summary` and `feedback.collect` return
+  `retrieval_calls`/`diagnostic_calls`/`retrieval_facts`/
+  `retrieval_facts_with_span`/`diagnostic_items`/`span_ratio` separately, and
+  `hit_rate` = retrieval calls with `facts_with_span > 0` / retrieval calls
+  (diagnostics excluded; old measure kept as `calls_with_any_fact`). `p95_ms`,
+  `median_ms`, `max_ms` use `percentile_nearest_rank` (a real observation, no
+  interpolation; `p95_ms_method` names it). `repo_map detail="compact"` returns
+  `path`/`line`/`symbols` only (no `top`/`top_centrality`), every fact with a
+  span; CLI/MCP accept `normal|deep|compact`. Check —
+  `tests/test_fact_count_vs_span.py` (28 properties). Details —
+  `docs/03_implementation/FACT-SPAN.md`.
+
+- **Revision counters come from one source.** In the A/B run the indexer
+  journal said rev-0001 `nodes=2242, edges=13304` while `rev_history` had
+  `2906/13116`, and snapshot rev-0005 had `coverage.edges_stated+derived=14947`
+  against `edge_kinds.total=14802`. `report.files/nodes/edges` now equal the
+  sealed table counts (`actual_files/unique_nodes/actual_edges`), and
+  `_write_coverage` computes `symbols`, `edges`, `edges_stated`, `edges_derived`
+  from `node`/`edge` tables (same source as `edge_kinds` and `rev_history`).
+  `indexer.revision_counter_check` compares coverage vs edge total vs
+  `rev_history`; `index_status.result.counter_check` (snapshot version 7) adds
+  a `limits` and `quality.problems` warning on mismatch; CLI `status` and
+  `check` print the counters and say whether they agree. Check —
+  `tests/test_revision_counters.py` (16 properties). Details —
+  `docs/03_implementation/REVISION-COUNTERS.md`.
+
+- **Two different numbers: `replaces_candidates_chars` vs
+  `replacing_output_chars`.** The A/B run read `sum(replaces_chars)` = 1 324 497
+  next to the replacing estimate 23 271 (a 57× gap), and «517 lines» was
+  23271/45, not a measurement. `Telemetry.summary` now returns
+  `replaces_candidates_chars` (`SUM(replaces_chars)` — candidates, NOT saving)
+  and `replacing_output_chars` (`SUM(result_chars) WHERE replaces = 1`), with
+  `*_formula`, `field_aliases`, `baselines` (4 chars/token, 45 chars/line) and
+  `assumptions`; `est_lines_not_read` carries `est_lines_not_read_means`
+  («ОЦЕНКА (не измерение): replacing_output_chars / 45») and
+  `est_lines_not_read_label="оценка"`. `feedback.collect`/`render`,
+  `analytics.export_payload` and CLI `usage` print both names with formulas;
+  `by_kind`/`by_task` lines are marked «(оценка)». Check —
+  `tests/test_replaces_chars_names.py` (24 properties). Details —
+  `docs/03_implementation/REPLACES-CHARS.md`.
+
+- **`freshness` is read-only by default; reindexing needs an explicit flag.**
+  After the A/B run `freshness --force` reindexed the corpus inside the call
+  (11.84 s and 7.03 s; rev-0004→5→6) and broke audit R3 (`rev_before ==
+  rev_after`). `op_freshness(force=False, auto_reindex=False, reindex=False)`
+  now only checks (`watch.check(auto_reindex=False)`): a stale corpus gives
+  `stale=true`, `stale_reason`, `recommendation` and `read_only=true` without
+  touching the index or `rev_history` (< 1 s on a small corpus). Explicit
+  `query freshness --reindex` (with `--force`) reindexes and returns
+  `reindex_seconds`, `rev_before`, `rev_after`, `rev_change`; in A/B mode the
+  event `freshness_reindex` (phase, query_id, new rev, ms) is appended to
+  `measure.jsonl`. `index`/`reindex`/`ensure` remain the explicit rebuild
+  commands. Check — `tests/test_freshness_read_only.py` (25 properties).
+  Details — `docs/03_implementation/FRESHNESS-READ-ONLY.md`.
+
+- **Agent service directories stay out of the first index; `excludes`
+  works before the first build.** The A/B run's first index included
+  `.ghagent` (11 markdown; rev-0001 235 files → 224 after `excludes add`), and
+  `excludes add` before the first build failed with «нужен существующий
+  индекс». `DEFAULT_EXCLUDES` and `init_corpus.EXCLUDE_DIRS` now list
+  `.ghagent`, `_work`, `BASE`, `.tmp` (`.work`, `_ab`, `_ab-*` were already
+  there), so a fresh clone's first `index` skips them. The CLI `excludes`
+  operation runs through `facade.excludes_preindex` / `_excludes_apply` when
+  `graph_db`/`lexvec_db` do not exist yet (same logic as `Facade.op_excludes`:
+  impact, refusal on code files without `force`, settings write). The
+  duplicate-name share «путей с повторяющимся именем файла: N из M (P %)» is
+  printed before indexing. Check — `tests/test_exclude_agent_dirs.py`
+  (21 properties). Details — `docs/03_implementation/EXCLUDES.md` §7.
+
+- **Test gate sessions are isolated from `task_stats`.** The A/B run had 63
+  decisions of test sessions (`test-cli-plugin`, `ragraf-preflight`, `t-1`,
+  `t-3`: `index_unused_warn` 35, `stale_index` 28) counted as task activity.
+  `gate.is_test_session` marks a session as test by `RAGRAF_GATE_TEST` or by a
+  known name (`test-*`, `ragraf-preflight`, `t-N`); their decisions go to
+  `counters_test`, working ones stay in `counters`, and a decision carries
+  `test: true/false`. Old state files split legacy test counters on open.
+  `task_stats` counts `decisions_for_task` only for decisions of the task, its
+  root and not test sessions (0 with no label); the report has separate
+  `counters_test`/`sessions_test` and a line «тестовые сессии — отдельно».
+  Checks and the installer preflight run hooks with `RAGRAF_GATE_TEST=1` and a
+  temporary `RAGRAF_GATE_STATE`, so they no longer write into live counters.
+  Check — `tests/test_task_stats_gate_isolation.py` (20 properties). Details —
+  `docs/03_implementation/TASK-LABEL.md`.
+
+- **C# 15 (`closed`/`union`) parses fully and the C# graph is sharper.**
+  `csharp_parse_shim` masks the C# 15 contextual keywords `closed` and `union`
+  for tree-sitter only (same byte length and line count, name position kept;
+  PHP `.php:` forms untouched), so `MermaidDiagram.cs`, `Ast.cs`,
+  `FrontMatter.cs` are no longer partial: probe on MD.Viewer.Windows 1.7.0
+  (244 files) gives `files_partial = 0` and the `closed`/`union` types become
+  class nodes with resolved inheritance (external inheritances left: 22 — only
+  `Form`/`Control`/`IDisposable`/`Exception`). C# call receiver inference now
+  keeps builtin types (`string.Trim`, `char.IsLetter`, `string.Join` →
+  `@ext:cs:ext:builtin.…`), follows field/property chains declared in the file
+  (`ctx.G`), foreach variables and casts; member chains over types declared
+  elsewhere become `@ext:cs:ext:member.…` instead of being looked up by bare
+  method name. Ambiguous method edges on the probe: 744 vs 2031 before (A/B
+  revision had 1034 on smaller code). `repo_map` puts `path` on every `top`
+  symbol and `line: 1` on `top_centrality` entries: span share 100 % (90/90;
+  was 16.9 %). `indexer.parse_health` reports `files_partial` and
+  `partial_warning`, and `index_status` adds the partial warning to `limits`.
+  Check — `tests/test_csharp_partial.py` (21 properties). Details —
+  `docs/03_implementation/CSHARP-SEMANTICS.md` §8.
+
+- **CPG disabled reason, initiator and C# CPG support.** After the docs
+  reindex of the A/B run rev-0005/rev-0006 became `capability=degraded` with
+  `joern_used=0` while `joern_enabled: true`, and the cause was recorded
+  nowhere. `cpg_disabled_decision` now names it (`budget:`, `config:`,
+  `fast_mode:` with initiator `indexer`/`config`/`watch`, or the Joern
+  failure); `rev_history` gains `cpg_disabled_reason`, `cpg_initiator`,
+  `cpg_downgrade_reason` (catch-up migration), `rev.json`'s `cpg` block and
+  `index_status.result.cpg` gain `disabled_reason`/`initiator`/
+  `downgrade_reason` (`STATUS_SNAPSHOT_VERSION = 6`), coverage gets
+  `cpg_disabled`/`cpg_initiator`, and `status` prints the reason. C# CPG:
+  `csharpsrc2cpg` is discovered and selected when C# is the majority language
+  (previously only PHP/Python were counted, so MD.Viewer's 78 C# files were
+  ignored for its one build Python script and CPG «confirmed 0 of 95»);
+  `normalize_joern_name` strips the C# signature; the fqn resolver matches
+  `props.qname` (`fullname_qname`, `cpg_call`). Probe: 3 C# files, 6 calls after
+  filter, 5 confirmed by C# semantics, `capability=full`. Check —
+  `tests/test_cpg_reason.py` (32 properties). Details —
+  `docs/03_implementation/CPG-REASON.md`.
+
+- **A/B v2 journal fields and full CLI journaling.** `usage_call` and
+  `usage_session` gain `phase` and `query_id`; `usage_call` gains `accepted`
+  (layer heuristic: found and no error), `hits` (result length via
+  `result_hits`) and `exit` (layer/command exit code); the catch-up migration
+  keeps old rows with NULLs («not recorded»). `measure.record` writes `hits`
+  and `accepted`, takes empty `phase`/`query_id` from `RAGRAF_PHASE` /
+  `RAGRAF_QUERY_ID`, and in A/B mode (either variable set) enables the journal
+  by default at `<cwd>/.work/measure.jsonl`. Every CLI command except `query`
+  (journaled per operation by the facade) writes a journal row with its real
+  exit code: `ensure`, `index`, `catalog`, `usage`, … `measure` gets
+  `journal_completeness(rows)` and `Telemetry.summary` reports
+  `journal_completeness` and `calls_with_ab_fields`; `summary(since_ts=…,
+  until_ts=…)` cuts a consistent snapshot by ts. `tools/ab_audit.py` gates a
+  two-arm fixture (100 % rows have `phase`/`query_id`, non-query CLI present,
+  completeness ≥ 0.95, `summary.json` recomputed from JSONL, control.sqlite
+  columns and fill, `--until-ts` boundary). Check —
+  `tests/test_ab_journal_v2.py` (66 properties). Details —
+  `docs/03_implementation/AB-JOURNAL-V2.md`.
+
+### Fixed
+
+- **Task labels live per corpus root and reach every CLI process.**
+  `GateState` kept ONE `current_task` record for the whole registry, so a
+  `task_set("", root=other)` or a label of another project overwrote the label
+  of the working root (A/B run 23.12.2026: 8 of 31 `usage_call` rows carried a
+  label). Labels are now a dict `tasks[_path_key(root)]`: clearing or setting
+  one root never touches another; the legacy single `current_task` file is
+  migrated. `Facade.task_source` names where the label came from (`explicit` /
+  `named` / `session`), `task_set` returns `applied` / `label_source` / `root`
+  and the CLI prints the applied label; a live facade (MCP) picks up a label
+  set later via `_pickup_named_task` and `Telemetry.set_task` updates the open
+  session row. Gate decisions now carry the named task of their root and the
+  `root`; `task_stats` with no label reports `decisions_for_task = 0` instead
+  of counting every decision in the file. `RAGRAF_GATE_STATE` isolates the
+  state file for tests and A/B runs. Check — `tests/test_task_label.py`
+  (34 properties, including 27 independent facades of one root all writing
+  the same label). Details — `docs/03_implementation/TASK-LABEL.md`.
+
+- **`ensure <directory>` no longer fails with ConfigError on a broken registry
+  entry.** A registry entry whose `config` pointed at a directory (or was
+  empty) made `ensure` call `load_config(entry.config)` and return
+  «каталог, а не файл конфигурации». `ensure._entry_config_path` resolves a
+  real YAML: the entry's file, or a candidate in `paths.config_dir()` by root,
+  category or project name (`<name>.yaml`, `<slug>.yaml`) whose `root` matches
+  the entry's root; a repaired entry is written back and named in `notes`
+  («запись реестра починена: config = …»), and with no suitable YAML `ensure`
+  returns `status="error"` naming the broken value, the candidates tried and
+  the `register` command — never an exception. `Catalog.register` stores only
+  an existing file in `config` (a directory or empty string is not written);
+  `cmd_register` passes the actually loaded `cfg.config_path`. Checks —
+  `tests/test_ensure_entry_config.py` (21 properties) and
+  `tests/test_ensure.py` (29/29). Details —
+  `docs/03_implementation/ENSURE-ENTRY-CONFIG.md`.
+
+- **Ensure no longer calls a deleted index «actual».** After `.ragraf` was
+  removed while the registry still remembered `rev-0001`, `ensure` answered
+  `actual` (creating only `watch_fingerprint.json`) and the next `search`
+  failed with `IndexNotBuilt`. `watch.storage_gap(cfg, rev_id)` now checks
+  that `graph.sqlite` and `lexvec.sqlite` exist and that the graph has a ready
+  revision; `indexed_hashes` does not fall back to the registry while a gap
+  exists; `watch.check`/`quick_check` treat it as «индекс не создан», the
+  freshness cache is invalidated, and recovery uses a full rebuild
+  (`forced=missing_storage`); `ensure --no-index` with a gap returns `error`
+  «индекс отсутствует». Check — `tests/test_ensure_missing_index.py`
+  (20 properties).
+
 ## [0.32.0] — 2026-12-23
 
 ### Added

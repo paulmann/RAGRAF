@@ -144,6 +144,30 @@ def ops_from_file(path: Path) -> list[dict[str, Any]]:
     except SyntaxError as exc:
         raise SurfaceError(f"facade.py не разобран: {exc}") from exc
     found: dict[str, dict[str, Any]] = {}
+    # Помощники модуля, принимающие env первым аргументом: операция может
+    # отдать им сборку ответа целиком (`op_excludes` → `_excludes_apply`), и
+    # тогда литерал `env.result = {...}` лежит в помощнике, а не в методе.
+    # Без этого ключи ответа пропадали из описания, и гейт выпуска читал это
+    # как ломающее изменение контракта (замер 24.12.2026: excludes, 7 ключей).
+    helpers: dict[str, ast.AST] = {}
+    for top in tree.body:
+        if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names = [a.arg for a in top.args.args]
+            if names and names[0] == "env":
+                helpers[top.name] = top
+
+    def _helper_keys(fn: ast.AST) -> list[str]:
+        keys: list[str] = []
+        for sub in ast.walk(fn):
+            if not isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for call in ast.walk(sub):
+                if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                        and call.func.id in helpers):
+                    more, _ = _returns(helpers[call.func.id])
+                    keys.extend(more)
+        return keys
+
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef) or node.name != "Facade":
             continue
@@ -153,6 +177,10 @@ def ops_from_file(path: Path) -> list[dict[str, Any]]:
             if not fn.name.startswith("op_") or fn.name.startswith("op__"):
                 continue
             returns, how = _returns(fn)
+            if not returns:
+                extra = _helper_keys(fn)
+                if extra:
+                    returns, how = sorted(set(extra)), "literal"
             found[fn.name[3:]] = {
                 "name": fn.name[3:],
                 "params": _params(fn),

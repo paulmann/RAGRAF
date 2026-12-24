@@ -33,6 +33,17 @@ DEFAULT_EXCLUDES = [
     "**/.agents/**",
     "**/.dev_agent/**",
     "**/.pi/**",
+    # --- типовые служебные каталоги агента (24.12.2026, идея
+    # exclude-agent-dirs-preindex). Замер A/B MD.Viewer.Windows: первый индекс
+    # включил `.ghagent` (11 markdown); исключать пришлось после сборки —
+    # 235 → 224 файла. Остальные имена — каталоги опытов и временных файлов,
+    # которые агенты создают рядом с рабочим кодом. Базовый список расширяется
+    # только для имён, проверенных на 40 корпусах как «без кода» (или для
+    # очевидно служебных dot-каталогов состояния агента).
+    "**/.ghagent/**",
+    "**/_work/**",
+    "**/BASE/**",
+    "**/.tmp/**",
     # --- рабочие каталоги интеграций и их клиентов ---
     # Замер 03.11.2026 на корпусе RAGRAF: `.work` держит пробы и резервные копии,
     # и любой служебный файл там менял контрольную сумму (1066 → 1069 файлов
@@ -80,6 +91,12 @@ DEFAULT_EXCLUDES = [
     "**/dist/**",
     "**/build/**",
     "**/target/**",
+    # `artifacts/` — выход .NET-сборки (пакет, отчёты, снимки). Замер A/B
+    # MD.Viewer.Windows: 101 файл из `artifacts/` были старыми пакетами
+    # (дубль docs: ARCHITECTURE.md×6 → 5 копий artifacts + docs/), в
+    # .gitignore проекта, но не в исключениях корпуса. Замер по 72 корпусам:
+    # в CONBAT_BSL_WIZARD_1_91 `artifacts/` — zip/png/txt/md, кода нет.
+    "**/artifacts/**",
     # --- резервные копии и минифицированные файлы ---
     "**/*_bak*",
     "**/*backup*/**",
@@ -869,6 +886,12 @@ class IndexConfig:
     #   самый свежий            — 65
     #   самый длинный           — 242
     dedupe_keep: str = "cleanest"
+    # Лёгкий профиль корпуса (index-light-profile, 24.12.2026): векторный слой
+    # не строится (.ragraf меньше в ~3,4 раза: замер MD.Viewer.Windows 244
+    # файла — 45 МиБ без векторов против 153,9 МиБ с ними). Поиск идёт по
+    # лексике (FTS5), остальные операции не меняются. По умолчанию выключен:
+    # профиль меняет состав индекса, включается осознанно.
+    light_profile: bool = False
     # Записывать ли в ответ операции, что именно схлопнуто. Нужно для
     # проверяемости: иначе схлопывание невидимо и его нельзя подтвердить.
     dedupe_report: bool = True
@@ -1231,6 +1254,7 @@ def load(config_path: str | Path) -> ProjectConfig:
         dedupe_scope=str(ix_raw.get("dedupe_scope", "docs")).lower(),
         dedupe_mode=str(ix_raw.get("dedupe_mode", "keep_one")).lower(),
         dedupe_keep=str(ix_raw.get("dedupe_keep", "cleanest")).lower(),
+        light_profile=bool(ix_raw.get("light_profile", False)),
         dedupe_report=bool(ix_raw.get("dedupe_report", True)),
         # Профиль «шумных» каталогов (уровень pro): значение и объяснение
         # см. src/ragraf/excludes.py и tools/measure_noisy_dirs.py.

@@ -27,6 +27,38 @@ from .pipeline import StageContext
 from .revisions import ControlStore, GraphWriter
 
 
+#: Сколько секунд бюджета должно оставаться, чтобы начинать самую дорогую
+#: стадию (Joern). Меньше — CPG пропускается с названной причиной.
+CPG_BUDGET_MIN_SEC = 45.0
+
+
+def cpg_disabled_decision(*, joern_enabled: bool, mode: str,
+                          left: float | None) -> tuple[bool, str, str]:
+    """Решить, будет ли CPG в этом прогоне: (пропуск, причина, инициатор).
+
+    Зачем отдельная чистая функция. Причина отключения CPG раньше нигде не
+    записывалась: rev-0005/rev-0006 прогона A/B MD.Viewer.Windows стали
+    `degraded` с `joern_used=0`, хотя в конфиге `joern_enabled: true`, и
+    отличить «выключил конфиг», «выключил быстрый режим сторожа» и «не хватило
+    бюджета» было нельзя. Функция проверяется без Joern и без корпуса.
+    """
+    if left is not None and left < CPG_BUDGET_MIN_SEC and joern_enabled:
+        return (True,
+                f"budget: до конца бюджета осталось {left:.1f} с "
+                f"(< {CPG_BUDGET_MIN_SEC:g} с), стадия Joern пропущена",
+                "indexer")
+    if not joern_enabled:
+        if str(mode or "") == "fast":
+            return (True,
+                    "fast_mode: быстрый прогон (mode=fast) отключил "
+                    "joern_enabled на время прогона",
+                    "watch")
+        return (True,
+                "config: index.joern_enabled=false в конфигурации корпуса",
+                "config")
+    return False, "", ""
+
+
 def _cpg_how_note(stats: dict) -> str:
     """Строка «по какому признаку привязаны цели CPG» — одно правило на три пути.
 
@@ -41,12 +73,14 @@ def _cpg_how_note(stats: dict) -> str:
     """
     by_full = int(stats.get("by_fullname", 0) or 0)
     by_norm = int(stats.get("by_fullname_norm", 0) or 0)
+    by_qname = int(stats.get("by_fullname_qname", 0) or 0)
     real = stats.get("fullname_real")
     total = int(real or 0) + int(stats.get("fullname_placeholder", 0) or 0)
     # Два числа называются РАЗДЕЛЬНО: буквальное полное имя Joern и наше
     # `путь:метод`. Сумма скрывала бы, что именно совпало.
     text = (f"по полному имени Joern {by_full}, по полному имени в нашей форме "
-            f"{by_norm}, по имени и файлу {stats.get('by_name_file', 0)}, "
+            f"{by_norm}, по полному имени C#-семантики {by_qname}, "
+            f"по имени и файлу {stats.get('by_name_file', 0)}, "
             f"по имени без файла {stats.get('by_name_only', 0)}")
     if real is not None:
         text += (f"; полных имён в выдаче CPG {real} из {total}"
@@ -292,6 +326,15 @@ class Indexer:
         t_start = time.perf_counter()
         cfg = self.cfg
         cfg.ensure_dirs()
+        # Лёгкий профиль корпуса (index-light-profile, 24.12.2026): настройка
+        # index.light_profile=true отключает векторный слой для ВСЕХ путей
+        # индексации (index, reindex, ensure, сторож, панель) — .ragraf меньше,
+        # поиск идёт по лексике. Одно место, чтобы пути не разошлись.
+        if getattr(cfg.index, "light_profile", False) and with_vectors:
+            with_vectors = False
+            self.report.notes.append(
+                "лёгкий профиль (index.light_profile=true): векторный слой "
+                "отключён, поиск идёт по лексике; light_profile=false вернёт векторы")
         # --vectors явно разрешает получение модели; без флага — только из кэша.
         self.embedder.allow_download = bool(with_vectors)
 
@@ -549,18 +592,38 @@ class Indexer:
         # Мало времени до дедлайна — CPG (Joern) не собираем: это самая дорогая
         # стадия, а без неё индекс всё равно пригоден для поиска и схемы.
         left = budget_left()
-        if left is not None and left < 45.0 and cfg.index.joern_enabled:
+        skip_cpg, cpg_disabled_reason, cpg_initiator = cpg_disabled_decision(
+            joern_enabled=bool(cfg.index.joern_enabled),
+            mode=str(self.mode or "full"), left=left,
+        )
+        if skip_cpg and cfg.index.joern_enabled:
+            # Бюджет: выключаем ключ на время прогона (как и раньше).
             cfg.index.joern_enabled = False
             self.report.notes.append(
                 "режим без CPG: до конца бюджета меньше 45 с, стадия Joern пропущена"
             )
-        joern_disabled_by_run = not bool(cfg.index.joern_enabled)
+        joern_disabled_by_run = skip_cpg
         # Стадия CPG — одна длинная операция без шага по файлам. Без этой
         # отметки `progress.json` на 12 минут оставался на «ast 78 %», и агент
         # считал прогон зависшим (замер 09.12.2026). Теперь видно самое имя
         # стадии, а процент не выдумывается: его здесь просто нет.
         self._progress("cpg", 0, 0, note="сборка CPG: одна операция без шага по файлам")
         cpg_info = self._build_cpg(rev_id)
+        if not cpg_info.get("ok") and not cpg_disabled_reason:
+            # Joern запускался и не дал результата: причина — его собственный
+            # отказ, а не выключенный ключ.
+            _note = str(cpg_info.get("note") or "")
+            _code = "not_built"
+            if "недоступ" in _note:
+                _code = "not_available"
+            elif "сборка CPG не удалась" in _note:
+                _code = "build_failed"
+            elif "экспорт не удался" in _note:
+                _code = "export_failed"
+            elif "вызовы не извлечены" in _note:
+                _code = "no_calls_extracted"
+            cpg_disabled_reason = f"{_code}: {_note[:240]}"
+            cpg_initiator = "joern"
         if joern_disabled_by_run and not cpg_info.get("ok"):
             # ИЗМЕРЕННЫЙ ДЕФЕКТ ФОРМУЛИРОВКИ. status() из cpg.py отдаёт
             # «CPG отключена в конфигурации (index.joern_enabled=false)», и это
@@ -633,6 +696,11 @@ class Indexer:
                     "операция slice недоступна"
                 )
         cpg_info["downgraded"] = cpg_downgraded
+        # capability-degraded-reason: причина и инициатор отключения CPG идут в
+        # журнал ревизий, rev.json и покрытие — а не только в notes прогона.
+        cpg_info["disabled_reason"] = cpg_disabled_reason
+        cpg_info["initiator"] = cpg_initiator
+        cpg_info["downgrade_reason"] = ""
         if cpg_downgraded:
             # Понижение покрытия сообщается громко и в трёх местах: report.notes
             # (печатают index и reindex), coverage (виден в index_status) и
@@ -644,6 +712,8 @@ class Indexer:
                 f"{int(prev_cpg['cpg_calls_added'])}; в этом прогоне CPG "
                 f"не собиралась (cpg_used=0, cpg_calls_added=0)"
             )
+            if cpg_disabled_reason:
+                downgrade_note += f"; причина: {cpg_disabled_reason} [{cpg_initiator}]"
             if carried and cpg_carried_from:
                 downgrade_note += (
                     f". Связи перенесены из {cpg_carried_from}: {carried} рёбер — "
@@ -652,6 +722,7 @@ class Indexer:
             else:
                 downgrade_note += ". Переносить нечего: связей от CPG в этой ревизии нет"
             cpg_info["downgrade_note"] = downgrade_note
+            cpg_info["downgrade_reason"] = downgrade_note
             self.report.notes.append(downgrade_note)
 
         self._stage(
@@ -919,6 +990,9 @@ class Indexer:
                 "calls_added": int(cpg_info.get("calls_added", 0) or 0),
                 "carried_from": cpg_info.get("carried_from_rev"),
                 "downgraded": bool(cpg_info.get("downgraded")),
+                "disabled_reason": cpg_info.get("disabled_reason", ""),
+                "initiator": cpg_info.get("initiator", ""),
+                "downgrade_reason": cpg_info.get("downgrade_reason", ""),
             },
             corpus_hash=scan.corpus_hash,
             config_hash=cfg.config_hash,
@@ -967,9 +1041,14 @@ class Indexer:
         self.report.capability = capability
         self.report.seconds = round(time.perf_counter() - t_start, 3)
         self.report.stages = list(self._stages)
-        self.report.files = len(built["file_rows"])
-        self.report.nodes = len(built["node_rows"])
-        self.report.edges = len(built["edge_rows"])
+        # revision-counters-single-source: отчёт прогона называет ТЕ ЖЕ числа,
+        # что rev_history (уникальные строки таблиц после всех стадий), а не
+        # длину списков строк: она больше (схлопывание по ключу, рёбра,
+        # добавленные резолверами и переносом CPG). Замер A/B: журнал
+        # rev-0001 — 2242/13304, rev_history — 2906/13116.
+        self.report.files = actual_files
+        self.report.nodes = unique_nodes
+        self.report.edges = actual_edges
         self.report.chunks = len(built["chunks"])
         self.report.vectors = lex["created"] + lex["reused"]
         self.report.vectors_reused = lex["reused"]
@@ -2333,6 +2412,15 @@ class Indexer:
                 "importCpg падает в XTypeRecoveryPassGenerator): работаем обычным"
             )
             return None
+        if language == "CSHARP":
+            # C# идёт своим скриптом csharpsrc2cpg (проверено 24.12.2026 на
+            # пробном корпусе): серверный importCode для него не заявлен,
+            # а обычный путь отдаёт те же вызовы с owner_file.
+            self.report.notes.append(
+                "серверный путь для C# не применяется: csharpsrc2cpg "
+                "запускается отдельным скриптом"
+            )
+            return None
 
         started = time.perf_counter()
         build = runner.build_via_server(rev_id)
@@ -2420,6 +2508,22 @@ class Indexer:
         # иначе разница между «нашлось на диске» и «попало в индекс»
         # выглядит как потеря файлов.
         dup = scan.duplicates or {}
+        # Происхождение рёбер из ТАБЛИЦЫ: тот же источник, что edge_kinds и
+        # rev_history.edges (revision-counters-single-source).
+        try:
+            _prov_counts = {
+                str(r[0]): int(r[1])
+                for r in self.graph.conn.execute(
+                    "SELECT provenance, COUNT(*) AS n FROM edge WHERE rev_id = ?"
+                    " GROUP BY provenance", (rev_id,)).fetchall()
+            }
+        except Exception:  # noqa: BLE001 — без таблицы останутся нули, не выдумка
+            _prov_counts = {}
+        # Векторный слой считается по фактически записанным векторам, а не по
+        # «причина note пуста»: при index.light_profile / --no-vectors векторов
+        # 0, и старая формула ставила vector_layer=1 молча.
+        _vec_used = int((lex or {}).get("created", 0) or 0) + int(
+            (lex or {}).get("reused", 0) or 0)
         cov = [
             ("files_total", float(len(scan.files)), None),
             ("files_found", float(scan.files_found or len(scan.files)),
@@ -2448,10 +2552,20 @@ class Indexer:
                     " AND node_id LIKE '@%'", (rev_id,)
                 ).fetchone()[0] or 0),
              "узлы-заглушки для внешних адресов: определения в корпусе нет"),
-            ("symbols", float(len(built["node_rows"])), None),
-            ("edges", float(len(built["edge_rows"])), None),
-            ("edges_stated", float(sum(1 for r in built["edge_rows"] if r[5] == "stated")), None),
-            ("edges_derived", float(sum(1 for r in built["edge_rows"] if r[5] == "derived")), None),
+            # revision-counters-single-source (24.12.2026): числа покрытия
+            # берутся ИЗ ТАБЛИЦ (тот же источник, что rev_history и
+            # edge_kinds), а не из длины списков строк прогона: строки
+            # схлопываются по ключу, и стадии после загрузки добавляют рёбра.
+            # Замер A/B: snapshot rev-0005 имел edges_stated+derived=14947
+            # против edge_kinds.total=14802.
+            ("symbols", float(self.graph.count_nodes(rev_id)),
+             "уникальные строки таблицы node; источник = rev_history.nodes"),
+            ("edges", float(self.graph.count_edges(rev_id)),
+             "строки таблицы edge; источник = rev_history.edges"),
+            ("edges_stated", float(_prov_counts.get("stated", 0)),
+             "таблица edge (provenance='stated'); источник = edge_kinds"),
+            ("edges_derived", float(_prov_counts.get("derived", 0)),
+             "таблица edge (provenance='derived'); источник = edge_kinds"),
             ("edges_resolved_by_name", float(resolved_cnt), None),
             ("edges_name_ambiguous", float(ambiguous_cnt), None),
             ("chunks", float(len(built["chunks"])), None),
@@ -2459,7 +2573,9 @@ class Indexer:
             ("corpus_bytes", float(scan.total_bytes), None),
             ("corpus_lines", float(scan.total_lines), None),
             ("secrets_skipped", float(scan.skipped_secrets), "исключены из индекса (НФТ-3)"),
-            ("vector_layer", 1.0 if lex["note"] is None else 0.0, lex["note"]),
+            ("vector_layer", 1.0 if _vec_used > 0 else 0.0,
+             (lex or {}).get("note") or (None if _vec_used > 0 else
+              "векторы не строились (лёгкий профиль / --no-vectors): поиск по лексике")),
             (
                 "cpg_used",
                 1.0 if (cpg_info or {}).get("ok") else 0.0,
@@ -2485,6 +2601,18 @@ class Indexer:
                 1.0 if (cpg_info or {}).get("downgraded") else 0.0,
                 (cpg_info or {}).get("downgrade_note"),
             ),
+            # capability-degraded-reason: причина и инициатор отключения CPG
+            # видны в покрытии и в index_status, а не только в отчёте прогона.
+            (
+                "cpg_disabled",
+                1.0 if (cpg_info or {}).get("disabled_reason") else 0.0,
+                (cpg_info or {}).get("disabled_reason") or None,
+            ),
+            (
+                "cpg_initiator",
+                1.0 if (cpg_info or {}).get("initiator") else 0.0,
+                (cpg_info or {}).get("initiator") or None,
+            ),
         ]
         for lang, info in scan.by_lang.items():
             cov.append((f"lines_{lang}", float(info["lines"]), None))
@@ -2506,6 +2634,30 @@ class Indexer:
         from .joern_export import normalize_joern_path
 
         cache: dict[tuple[str, str | None], tuple[str | None, float, str]] = {}
+        # Полные имена C#-семантики (`Пространство.Тип.Член`) лежат в props.qname,
+        # а наш fqn — `путь:имя`; индекс qname строится лениво и только когда
+        # до него дошло (корпуса без C# его не строят вовсе).
+        qname_index: dict[str, list[str]] | None = None
+
+        def _qname_ids(qname: str) -> list[str]:
+            nonlocal qname_index
+            if qname_index is None:
+                qname_index = {}
+                try:
+                    for node_id, props in self.graph.conn.execute(
+                        "SELECT node_id, props FROM node WHERE rev_id = ?"
+                        " AND props LIKE '%qname%'", (rev_id,)
+                    ).fetchall():
+                        try:
+                            p = util.loads(props) if props else {}
+                        except Exception:  # noqa: BLE001 — битые свойства не повод падать
+                            p = {}
+                        qn = str((p or {}).get("qname") or "")
+                        if qn:
+                            qname_index.setdefault(qn, []).append(str(node_id))
+                except Exception:  # noqa: BLE001 — без индекса остаются прежние пути
+                    qname_index = {}
+            return qname_index.get(qname, [])
 
         def resolve(fqn: str, path: str | None, mode: str = "src") -> tuple[str | None, float, str]:
             key = (fqn, path)
@@ -2545,6 +2697,15 @@ class Indexer:
                     # не выбирается; ниже есть попытка по паре (файл, имя),
                     # и она тоже требует единственности.
                     break
+
+            # Попытка 1а (C#-семантика, 24.12.2026): полное имя вида
+            # `Пространство.Тип.Член` совпадает с props.qname узла — это
+            # доказательство (одно объявление), и резолвится и цель без файла.
+            if "." in norm and "::" not in norm and "<" not in norm:
+                qname_hits = _qname_ids(norm)
+                if len(qname_hits) == 1:
+                    cache[key] = (qname_hits[0], 1.0, "fullname_qname")
+                    return cache[key]
 
             # Попытка 1б (этап 10): полное имя Joern, приведённое к НАШЕЙ форме.
             #
@@ -3328,6 +3489,7 @@ def parse_health(conn, rev_id: str, cov: dict | None = None) -> dict:
     cov = cov or {}
     total = int(cov.get("files_total") or cov.get("files_found") or 0)
     failed = int(cov.get("files_failed") or 0)
+    partial = int(cov.get("files_partial") or 0)
     reasons: list[dict] = []
     if conn is not None and _store.table_exists(conn, "file"):
         try:
@@ -3344,11 +3506,127 @@ def parse_health(conn, rev_id: str, cov: dict | None = None) -> dict:
             ]
         except sqlite3.Error:
             reasons = []
+    partial_reasons = [r for r in reasons if r.get("status") == "partial"][:2]
+    partial_warning = ""
+    if partial > 0:
+        names = "; ".join(
+            f"{r.get('note')} — файлов {r.get('files')}" for r in partial_reasons
+        )
+        partial_warning = (
+            f"неполный разбор: {partial} из {total} файлов (структура неполная"
+            + (f": {names}" if names else "")
+            + ")"
+        )
     return {
         "files_total": total,
         "files_failed": failed,
+        "files_partial": partial,
         "share": round(failed / total, 4) if total else 0.0,
         "share_warn": PARSE_FAIL_SHARE_WARN,
         "reasons": reasons,
         "warning": parse_warning(total, failed, reasons),
+        "partial_warning": partial_warning,
+    }
+
+
+def revision_counter_check(graph_conn, control_conn, rev_id: str) -> dict:
+    """Сверка счётчиков ревизии: один источник и одни определения.
+
+    Идея revision-counters-single-source (7/10, 24.12.2026). Замер A/B:
+    журнал rev-0001 давал nodes=2242/edges=13304 против rev_history
+    2906/13116; snapshot rev-0005 — coverage.edges_stated+derived=14947
+    против edge_kinds.total=14802.
+
+    Источник истины — ТАБЛИЦЫ graph.sqlite (file/node/edge). Из них пишутся
+    и rev_history (seal_rev), и coverage (_write_coverage), и отчёт индексатора
+    (report.files/nodes/edges). Функция сверяет:
+      * coverage.edges_stated + coverage.edges_derived == coverage.edges;
+      * coverage.edges == edge_kinds.total == COUNT(*) edge;
+      * coverage.symbols == COUNT(*) node;
+      * rev_history.files/nodes/edges == табличные counts (для state='ready').
+
+    Возвращает {"ok", "problems", "figures", "coverage", "rev_history",
+    "sources"} — «ok» ложно, если хоть одно определение разошлось.
+    """
+    problems: list[str] = []
+
+    def _one(sql: str, params: tuple = ()) -> int:
+        try:
+            row = graph_conn.execute(sql, params).fetchone()
+            return int(row[0]) if row is not None and row[0] is not None else 0
+        except Exception as exc:  # noqa: BLE001 — сверка не имеет права падать
+            problems.append(f"запрос не выполнен: {type(exc).__name__}: {exc}")
+            return 0
+
+    files_tbl = _one("SELECT COUNT(DISTINCT path) FROM file WHERE rev_id = ?", (rev_id,))
+    nodes_tbl = _one("SELECT COUNT(*) FROM node WHERE rev_id = ?", (rev_id,))
+    edges_tbl = _one("SELECT COUNT(*) FROM edge WHERE rev_id = ?", (rev_id,))
+    stated_tbl = _one(
+        "SELECT COUNT(*) FROM edge WHERE rev_id = ? AND provenance = 'stated'", (rev_id,))
+    derived_tbl = _one(
+        "SELECT COUNT(*) FROM edge WHERE rev_id = ? AND provenance = 'derived'", (rev_id,))
+    cov: dict[str, float] = {}
+    try:
+        for r in graph_conn.execute(
+                "SELECT metric, value FROM coverage WHERE rev_id = ?", (rev_id,)).fetchall():
+            if r[1] is not None:
+                cov[str(r[0])] = float(r[1])
+    except Exception:  # noqa: BLE001 — нет таблицы = нет покрытия
+        cov = {}
+    if cov:
+        for field, expected in (("symbols", nodes_tbl), ("edges", edges_tbl),
+                                ("edges_stated", stated_tbl),
+                                ("edges_derived", derived_tbl)):
+            if field in cov and int(cov[field]) != expected:
+                problems.append(
+                    f"coverage.{field}={int(cov[field])} != таблица {expected}")
+        if all(k in cov for k in ("edges_stated", "edges_derived", "edges")):
+            total_sd = int(cov["edges_stated"]) + int(cov["edges_derived"])
+            if total_sd != int(cov["edges"]):
+                problems.append(
+                    f"coverage.edges_stated+derived={total_sd} != coverage.edges="
+                    f"{int(cov['edges'])}")
+        if "edges" in cov and int(cov["edges"]) != edges_tbl:
+            problems.append(
+                f"coverage.edges={int(cov['edges'])} != edge_kinds.total={edges_tbl}")
+    else:
+        problems.append("coverage ревизии пуст — сверить нечего")
+    hist: dict | None = None
+    try:
+        row = control_conn.execute(
+            "SELECT files, nodes, edges, state FROM rev_history WHERE rev_id = ?",
+            (rev_id,)).fetchone()
+        if row is not None:
+            hist = {"files": int(row[0] or 0), "nodes": int(row[1] or 0),
+                    "edges": int(row[2] or 0), "state": str(row[3] or "")}
+    except Exception:  # noqa: BLE001
+        hist = None
+    if hist and hist["state"] == "ready":
+        if hist["nodes"] != nodes_tbl:
+            problems.append(
+                f"rev_history.nodes={hist['nodes']} != таблица node {nodes_tbl}")
+        if hist["edges"] != edges_tbl:
+            problems.append(
+                f"rev_history.edges={hist['edges']} != таблица edge {edges_tbl}")
+        if hist["files"] != files_tbl:
+            problems.append(
+                f"rev_history.files={hist['files']} != таблица file {files_tbl}")
+    return {
+        "ok": not problems,
+        "rev_id": rev_id,
+        "problems": problems,
+        "figures": {
+            "files": files_tbl, "nodes": nodes_tbl, "edges": edges_tbl,
+            "edges_stated": stated_tbl, "edges_derived": derived_tbl,
+            "edge_kinds_total": edges_tbl,
+        },
+        "coverage": {k: cov.get(k) for k in
+                     ("symbols", "edges", "edges_stated", "edges_derived")},
+        "rev_history": hist,
+        "sources": {
+            "figures": "таблицы graph.sqlite (file/node/edge) — COUNT(*)",
+            "coverage": "graph.sqlite.coverage — пишет _write_coverage из таблиц",
+            "rev_history": "control.sqlite.rev_history — пишет seal_rev из таблиц",
+            "journal": "отчёт индексатора: report.files/nodes/edges = те же табличные числа",
+        },
     }

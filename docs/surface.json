@@ -1661,7 +1661,12 @@
         {
           "name": "auto_reindex",
           "type": "bool",
-          "default": "True"
+          "default": "False"
+        },
+        {
+          "name": "reindex",
+          "type": "bool",
+          "default": "False"
         }
       ],
       "returns": [],
@@ -1791,6 +1796,7 @@
       "params": [],
       "returns": [
         "coverage",
+        "cpg",
         "drift",
         "edge_kinds",
         "embedding_model",
@@ -2436,6 +2442,8 @@
         "budget_note",
         "budget_tokens",
         "chars_used",
+        "compact",
+        "detail",
         "files",
         "files_included",
         "files_total",
@@ -3130,9 +3138,11 @@
         }
       ],
       "returns": [
+        "applied",
         "changed",
         "cleared",
         "env_var",
+        "label_source",
         "previous",
         "root",
         "state_file",
@@ -3164,7 +3174,8 @@
         "figures",
         "markdown",
         "report",
-        "task"
+        "task",
+        "task_source"
       ],
       "returns_from": "literal"
     },
@@ -3767,13 +3778,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "3f8c76f04d9dd2c939e69f4023b0fc9b28490251b48e25b9afdd916067d58447",
+  "digest": "ab011d1cd5ef6410b7d27d4e9ce28017b8e583e363983c65e751c328b71008f9",
   "revision": {
-    "rev_id": "rev-2058",
-    "files": 1144,
-    "nodes": 9165,
-    "edges": 139628,
-    "sealed_at": "2026-12-22T21:13:54+03:00",
+    "rev_id": "rev-2097",
+    "files": 1177,
+    "nodes": 9315,
+    "edges": 142484,
+    "sealed_at": "2026-12-24T04:59:09+03:00",
     "source": "graph",
     "notes": []
   }

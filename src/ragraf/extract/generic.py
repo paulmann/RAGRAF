@@ -40,6 +40,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .php_ast import (
@@ -63,6 +64,45 @@ from .php_ast import (
 )
 from .. import textdec, util
 from .. import semkey
+
+
+# ---------------------------------------------------------------------------
+# C# 15: `closed` и `union` — новые контекстные ключевые слова, которых ещё
+# нет в грамматике tree-sitter-c-sharp. Без подмены такие файлы разбирались
+# как partial (замер A/B MD.Viewer.Windows: MermaidDiagram.cs, Ast.cs,
+# FrontMatter.cs — ровно те три файла, где есть `public closed class X;` и
+# `public union Y(...);`).
+#
+# Подмена — только для РАЗБОРА и той же длины, что подменённый текст:
+#   `closed class X;` → `      class X;` (пробелы вместо ключевого слова);
+#   `union Y(типы);`  → `class Y;` + пробелы (длина и позиция имени Y
+#   сохраняются, потому что `union ` и `class ` — по шесть байт).
+# Значит, байтовые смещения узлов дерева остаются верными для ИСХОДНОГО
+# текста, и извлечение (`csharp_sem`, имена, строки, номера строк) читает
+# исходные байты без пересчёта позиций.
+_CS_CLOSED_RE = re.compile(rb"\bclosed([ \t]+)(?=(?:class|record|struct|interface)\b)")
+_CS_UNION_RE = re.compile(
+    rb"(?m)^([ \t]*(?:(?:public|private|protected|internal|file|sealed|abstract|new)[ \t]+)*)"
+    rb"union([ \t]+)([A-Za-z_]\w*)([ \t]*)\(([^()\n]*)\)([ \t]*);"
+)
+
+
+def _mask_cs_union(m: re.Match) -> str | bytes:
+    head, ws, name = m.group(1), m.group(2), m.group(3)
+    prefix = head + b"class" + ws + name
+    rest = len(m.group(0)) - len(prefix)
+    if rest < 1:
+        return m.group(0)
+    return prefix + b";" + b" " * (rest - 1)
+
+
+def csharp_parse_shim(data: bytes) -> bytes:
+    """Подготовить C#-байты к разбору: замаскировать `closed` и `union` (C# 15).
+
+    Длина не меняется, переводы строк не добавлены и не удалены.
+    """
+    masked = _CS_CLOSED_RE.sub(lambda m: b"      " + m.group(1), data)
+    return _CS_UNION_RE.sub(_mask_cs_union, masked)
 
 
 @dataclass
@@ -372,7 +412,8 @@ class GenericExtractor:
         )
 
         try:
-            tree = self.parser().parse(data)
+            parse_data = csharp_parse_shim(data) if self.profile.name == "csharp" else data
+            tree = self.parser().parse(parse_data)
         except Exception as exc:
             res.parse_status = "failed"
             res.parse_note = f"парсер недоступен: {type(exc).__name__}: {exc}"

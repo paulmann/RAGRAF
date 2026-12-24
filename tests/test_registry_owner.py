@@ -178,7 +178,7 @@ def main() -> int:
                 f"def extra{index}(x):\n    return x + {700 + index}\n",
                 encoding="utf-8", newline="\n")
         before = graph_revs(root)
-        code, out = run(alien, cfg_path, "query", "freshness", "--force")
+        code, out = run(alien, cfg_path, "query", "freshness", "--force", "--reindex")
         after = graph_revs(root)
         check(code == 0, "обращение завершилось (отказ — не ошибка)", str(code))
         check(after == before,
@@ -201,7 +201,7 @@ def main() -> int:
         # (`from_cache: true`) — сторож не пересматривает сумму и не вступает
         # в ветку отказа/пересбора. Замер 03.12.2026: без флага оба раздела
         # получали «изменений нет» и проверять было нечего.
-        code, out = run(own, cfg_path, "query", "freshness", "--force")
+        code, out = run(own, cfg_path, "query", "freshness", "--force", "--reindex")
         new_revs = graph_revs(root)
         check(len(new_revs) == len(before) + 1,
               "корпус пересобран (ревизия добавилась)", f"{before} → {new_revs}")

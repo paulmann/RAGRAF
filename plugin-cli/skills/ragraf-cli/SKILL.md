@@ -43,6 +43,10 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/ragraf.py" <аргументы CLI>
    - `reindexed` / `created` — индекс только что приведён к коду, работать;
    - `stale` / `code_stale` — назвать причину; `code_stale` лечит перезапуск
      живого сервера, факты годятся только с этой оговоркой.
+   `freshness` по умолчанию только читает (`read_only=true`, `stale_reason`,
+   `recommendation`) и индекс НЕ меняет; пересобрать — явным
+   `freshness --reindex` либо `ensure`/`reindex` (в ответе `reindex_seconds`,
+   `rev_change`).
 4. Ответ по существу даётся только после шага 3; факты — со ссылкой `файл:строка`.
 
 `ensure` при первом запуске или большой пересборке идёт минутами — это нормальный
@@ -84,7 +88,7 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/ragraf.py" <аргументы CLI>
 | Перед INSERT/UPDATE | `-p <конфиг> query write_check <таблица> --columns "a,b"` |
 | Права и их ветви | `-p <конфиг> query policy_trace <функция>` |
 | Классы оформления | `-p <конфиг> query class_usage --name <класс>` |
-| Актуальность и состояние | `-p <конфиг> query freshness --force`, `query index_status` |
+| Актуальность и состояние | `-p <конфиг> query freshness --force` (только чтение; `--reindex` — явно), `query index_status` |
 | Отчёт по задаче | `-p <конфиг> query task_stats --format markdown` |
 
 Метка задачи: `-p <конфиг> query task_set --name "<метка>"` (сброс — `--clear`).

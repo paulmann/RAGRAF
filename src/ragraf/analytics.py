@@ -60,10 +60,25 @@ def export_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "value": {
             "estimated_tokens_saved": payload.get("est_tokens", 0),
             "estimated_lines_not_read": payload.get("est_lines_not_read", 0),
+            # replaces-chars-vs-replacing: два числа с разными именами.
+            "replacing_output_chars": int(
+                payload.get("replacing_output_chars",
+                            payload.get("replacing_chars", 0)) or 0),
+            "replaces_candidates_chars": int(
+                payload.get("replaces_candidates_chars", 0) or 0),
+            "estimated_lines_not_read_is_estimate": True,
             "facts": payload.get("facts", 0),
             "facts_with_span": payload.get("facts_with_span", 0),
             "verifiable_ratio": payload.get("verifiable_ratio", 0.0),
+            # fact-count-vs-span-ratio: раздельные retrieval-факты и диагностика.
+            "retrieval_facts": payload.get("retrieval_facts", payload.get("facts", 0)),
+            "retrieval_facts_with_span": payload.get(
+                "retrieval_facts_with_span", payload.get("facts_with_span", 0)),
+            "diagnostic_items": payload.get("diagnostic_items", 0),
+            "span_ratio": payload.get("span_ratio", 0.0),
         },
+        "assumptions": payload.get("assumptions") or [],
+        "baselines": payload.get("baselines") or {},
         "errors": {"total": payload.get("errors", 0)},
         "excluded": payload.get("excluded") or [],
     }

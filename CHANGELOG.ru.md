@@ -5,6 +5,199 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-24
+
+### Исправлено
+
+- **Навык, справка CLI и семантика телеметрии приведены к фактическому CLI
+  (`skill-help-telemetry-sync`, `usage-agent-filter-flag`).** Навык
+  `ragraf-core` обещал `ensure <каталог>` с падением `ConfigError` — теперь
+  проходит (конфиг ищется в реестре и каталоге конфигов, битая запись реестра
+  чинится). Навык и `reference/operations.md` говорят, что `freshness` только
+  читает (`read_only=true`, `stale_reason`, `recommendation`) и пересобирает
+  только явным `freshness --reindex` (или `ensure`/`reindex`), называют
+  `repo_map.detail` `compact`, различают `replacing_output_chars` (факт
+  вывода заменяющих вызовов) и `replaces_candidates_chars` (кандидаты, НЕ
+  факт экономии), помечают `est_lines_not_read` ОЦЕНКОЙ, упоминают
+  `RAGRAF_MEASURE` в A/B и фильтр `usage --agent AutoClaw`. У `usage` появился
+  алиас `--agent-name` и `--json`; неизвестное имя агента теперь выходит с
+  кодом 2 и подсказкой со списком известных, а не молчаливыми нулями. Новый
+  grep-инвариант `tests/test_skill_help_sync.py` (26 свойств) падает при
+  расхождении навыка/справки с кодом; `tests/test_usage_agent_filter.py`
+  (14 свойств) покрывает фильтр; копии навыка синхронизированы (осмотрено 36,
+  находок 0). Документ — `docs/03_implementation/SKILL-HELP-SYNC.md`.
+
+- **Лёгкий профиль корпуса (`index.light_profile`) и смета размера до
+  индексации.** В замере A/B `.ragraf` занимал 153,9 МиБ (graph 44,8 +
+  lexvec 106,35) на ~300 файлах. `index.light_profile: true` (или `--light`
+  у `index`/`reindex`/`ensure`) отключает векторный слой для ВСЕХ путей
+  индексации: на пробе MD.Viewer.Windows 1.7.0 (244 файла) `.ragraf` 71 МиБ
+  (index 45 МиБ: graph 19,8 + lexvec 27,3 + остаток cpg 23), лексический
+  `search` и `symbol` работают, `vectors_indexed=0`/`vector_available=false`
+  названы; `coverage.vector_layer` считается по фактическим векторам
+  (`created+reused`). `preflight.scan()["size_estimate"]` отдаёт
+  `light_mb`/`full_mb`/`light_saves_mb`/`basis`/`method` (линейная ОЦЕНКА от
+  замера на 244 файлах). Умолчание — полный профиль. Проверка —
+  `tests/test_index_light_profile.py` (19 свойств). Документ —
+  `docs/03_implementation/LIGHT-PROFILE.md`.
+
+- **Доля повторяющихся имён: разбивка по источникам и `artifacts/` в
+  базовых исключениях.** В снимке A/B 126 из 235 путей (53,6 %) имели
+  повторяющиеся имена: 101 файл — из `artifacts/` (старые пакеты docs в
+  `.gitignore`, но не в exclude корпуса). Текущий клон MD.Viewer.Windows 1.7.0
+  даёт 2 из 244 (0,8 %, `Program.cs×2` в `src/`), поэтому предупреждение на
+  свежем клоне не воспроизводится. `CorpusScan.repeated_name_share` отдаёт
+  `by_dir`; `ensure` печатает «источники: docs/×1, wiki/×1» и называет
+  `artifacts/`; `artifacts/` добавлен в `DEFAULT_EXCLUDES`/`EXCLUDE_DIRS` (в
+  CONBAT — 8 файлов zip/png/txt/md, кода нет, теперь вне корпуса). Произвольный
+  `.gitignore` намеренно не разбирается — прочие каталоги через `query excludes
+  add` (работает до индекса). Проверка — `tests/test_duplicate_paths_share.py`
+  (11 свойств). Документ — `docs/03_implementation/DUPLICATE-PATHS.md`.
+
+- **Retrieval-факты отделены от диагностических пунктов; span_ratio;
+  компактный repo_map; p95 nearest-rank.** В замере A/B было 183 «факта» /
+  43 span (hit_rate 74,2 % по `fact_count > 0`, рос от `index_status` 29
+  пунктов и `task_stats` 8/10/10), `repo_map` 65 фактов / 11 span, а p95
+  1180.777 при nearest-rank 7033.479. `telemetry.DIAGNOSTIC_OPS` перечисляет
+  отчётные операции; `Telemetry.summary` и `feedback.collect` отдают раздельно
+  `retrieval_calls`/`diagnostic_calls`/`retrieval_facts`/
+  `retrieval_facts_with_span`/`diagnostic_items`/`span_ratio`, а `hit_rate` =
+  retrieval-вызовы с `facts_with_span > 0` / retrieval-вызовы (диагностика не
+  входит; старое определение — `calls_with_any_fact`). `p95_ms`, `median_ms`,
+  `max_ms` считаются `percentile_nearest_rank` (реальное наблюдение, без
+  интерполяции; имя метода — в `p95_ms_method`). `repo_map
+  detail="compact"` отдаёт только `path`/`line`/`symbols` (без `top` и
+  `top_centrality`), каждый факт со ссылкой; CLI/MCP принимают
+  `normal|deep|compact`. Проверка — `tests/test_fact_count_vs_span.py`
+  (28 свойств). Документ — `docs/03_implementation/FACT-SPAN.md`.
+
+- **Счётчики ревизии — из одного источника.** В замере A/B журнал
+  индексатора для rev-0001 давал `nodes=2242, edges=13304`, а `rev_history` —
+  `2906/13116`; snapshot rev-0005 — `coverage.edges_stated+derived=14947`
+  против `edge_kinds.total=14802`. Теперь `report.files/nodes/edges` равны
+  запечатанным табличным числам (`actual_files/unique_nodes/actual_edges`),
+  а `_write_coverage` считает `symbols`, `edges`, `edges_stated`,
+  `edges_derived` из таблиц `node`/`edge` (тот же источник, что `edge_kinds` и
+  `rev_history`). `indexer.revision_counter_check` сверяет coverage, общий итог
+  рёбер и `rev_history`; `index_status.result.counter_check` (версия снимка 7)
+  при расхождении добавляет предупреждение в `limits` и `quality.problems`;
+  CLI `status` и `check` печатают счётчики и говорят, совпадают ли они.
+  Проверка — `tests/test_revision_counters.py` (16 свойств). Документ —
+  `docs/03_implementation/REVISION-COUNTERS.md`.
+
+- **Два разных числа: `replaces_candidates_chars` и
+  `replacing_output_chars`.** В замере A/B `sum(replaces_chars)` = 1 324 497
+  читалась рядом с replacing-оценкой 23 271 (различие в 57 раз), а «517 строк»
+  было производной 23271/45, не измерением. `Telemetry.summary` теперь отдаёт
+  `replaces_candidates_chars` (`SUM(replaces_chars)` — кандидаты, НЕ экономия)
+  и `replacing_output_chars` (`SUM(result_chars) WHERE replaces = 1`), с
+  `*_formula`, `field_aliases`, `baselines` (4 символа/токен, 45 символов/строка)
+  и `assumptions`; у `est_lines_not_read` есть `est_lines_not_read_means`
+  («ОЦЕНКА (не измерение): replacing_output_chars / 45») и
+  `est_lines_not_read_label="оценка"`. `feedback.collect`/`render`,
+  `analytics.export_payload` и CLI `usage` печатают оба имени с формулами;
+  строки `by_kind`/`by_task` помечены «(оценка)». Проверка —
+  `tests/test_replaces_chars_names.py` (24 свойства). Документ —
+  `docs/03_implementation/REPLACES-CHARS.md`.
+
+- **`freshness` по умолчанию только читает; переиндексация — явным флагом.**
+  После замера A/B `freshness --force` переиндексировал корпус внутри вызова
+  (11,84 с и 7,03 с; rev-0004→5→6) и ломал R3 аудита (`rev_before ==
+  rev_after`). `op_freshness(force=False, auto_reindex=False, reindex=False)`
+  теперь только сверяет (`watch.check(auto_reindex=False)`): устаревший
+  корпус даёт `stale=true`, `stale_reason`, `recommendation` и
+  `read_only=true` без изменения индекса и `rev_history` (< 1 с на малом
+  корпусе). Явный `query freshness --reindex` (с `--force`) пересобирает и
+  возвращает `reindex_seconds`, `rev_before`, `rev_after`, `rev_change`; в
+  A/B-режиме событие `freshness_reindex` (phase, query_id, новая ревизия, ms)
+  дописывается в `measure.jsonl`. `index`/`reindex`/`ensure` остаются явными
+  командами пересборки. Проверка — `tests/test_freshness_read_only.py`
+  (25 свойств). Документ — `docs/03_implementation/FRESHNESS-READ-ONLY.md`.
+
+- **Служебные каталоги агента вне первого индекса; `excludes` работает до
+  первой сборки.** Первый индекс A/B включил `.ghagent` (11 markdown;
+  rev-0001 235 файлов → 224 после `excludes add`), а `excludes add` до первой
+  сборки отказывал «нужен существующий индекс». `DEFAULT_EXCLUDES` и
+  `init_corpus.EXCLUDE_DIRS` дополнены `.ghagent`, `_work`, `BASE`, `.tmp`
+  (`.work`, `_ab`, `_ab-*` уже были) — свежий клон их в первый `index` не
+  берёт. CLI-операция `excludes` без `graph_db`/`lexvec_db` идёт путём
+  `facade.excludes_preindex` / `_excludes_apply` (та же логика, что у
+  `Facade.op_excludes`: эффект, отказ на файлы кода без `force`, запись
+  настроек). Доля путей с повторяющимся именем файла печатается до индексации.
+  Проверка — `tests/test_exclude_agent_dirs.py` (21 свойство). Документ —
+  `docs/03_implementation/EXCLUDES.md` §7.
+
+- **Тестовые сессии гейта изолированы от `task_stats`.** В замере A/B 63
+  решения тестовых сессий (`test-cli-plugin`, `ragraf-preflight`, `t-1`,
+  `t-3`: `index_unused_warn` 35, `stale_index` 28) считались активностью
+  задачи. `gate.is_test_session` помечает сессию тестовой по
+  `RAGRAF_GATE_TEST` или известному имени (`test-*`, `ragraf-preflight`,
+  `t-N`); её решения идут в `counters_test`, рабочие — в `counters`, запись
+  решения несёт `test: true/false`. Старые файлы состояния отделяют тестовые
+  счётчики при открытии. `task_stats` считает `decisions_for_task` только по
+  решениям своей задачи, своего корня и не тестовых сессий (0 без метки); в
+  отчёте отдельные `counters_test`/`sessions_test` и строка «тестовые сессии —
+  отдельно». Проверки и preflight установщика запускают хуки с
+  `RAGRAF_GATE_TEST=1` и временным `RAGRAF_GATE_STATE` — боевые счётчики не
+  трогаются. Проверка — `tests/test_task_stats_gate_isolation.py` (20 свойств).
+  Документ — `docs/03_implementation/TASK-LABEL.md`.
+
+- **C# 15 (`closed`/`union`) разбирается полностью, граф C# точнее.**
+  `csharp_parse_shim` маскирует контекстные слова C# 15 `closed` и `union`
+  только для tree-sitter (длина байтов и переводы строк те же, позиция имени
+  сохранена; PHP-формы `.php:` не тронуты), поэтому `MermaidDiagram.cs`,
+  `Ast.cs`, `FrontMatter.cs` больше не partial: замер на MD.Viewer.Windows
+  1.7.0 (244 файла) — `files_partial = 0`, типы `closed`/`union` стали узлами
+  классов с привязанным наследованием (внешними остались 22 — только
+  `Form`/`Control`/`IDisposable`/`Exception`). Вывод типа получателя вызова в
+  C# сохраняет встроенные типы (`string.Trim`, `char.IsLetter`, `string.Join`
+  → `@ext:cs:ext:builtin.…`), идёт по цепочкам полей/свойств, объявленных в
+  файле (`ctx.G`), переменным `foreach` и приведениям; цепочки по членам типов
+  из других файлов становятся `@ext:cs:ext:member.…` вместо поиска по одному
+  имени метода. Неоднозначных method-рёбер на пробе: 744 против 2031 до
+  правки (в ревизии A/B было 1034 на меньшем коде). `repo_map` добавляет
+  `path` каждому символу в `top` и `line: 1` записям `top_centrality`: доля
+  span 100 % (90 из 90; было 16.9 %). `indexer.parse_health` отдаёт
+  `files_partial` и `partial_warning`, `index_status` добавляет
+  предупреждение о partial в `limits`. Проверка — `tests/test_csharp_partial.py`
+  (21 свойство). Документ — `docs/03_implementation/CSHARP-SEMANTICS.md` §8.
+
+- **Причина отключения CPG, инициатор и поддержка CPG для C#.** После
+  docs-переиндексации A/B rev-0005/rev-0006 стали `capability=degraded` с
+  `joern_used=0` при `joern_enabled: true`, а причина нигде не записывалась.
+  `cpg_disabled_decision` теперь её называет (`budget:`, `config:`,
+  `fast_mode:` с инициатором `indexer`/`config`/`watch`, либо отказ Joern);
+  `rev_history` получает `cpg_disabled_reason`, `cpg_initiator`,
+  `cpg_downgrade_reason` (догоняющая миграция), блок `cpg` в `rev.json` и
+  `index_status.result.cpg` — `disabled_reason`/`initiator`/
+  `downgrade_reason` (`STATUS_SNAPSHOT_VERSION = 6`), покрытие —
+  `cpg_disabled`/`cpg_initiator`, `status` печатает причину. CPG для C#:
+  `csharpsrc2cpg` находится и выбирается, когда C# — большинство (раньше
+  считались только PHP/Python, поэтому 78 файлов C# в MD.Viewer игнорировались
+  ради одного Python-скрипта сборки и «CPG подтвердила 0 из 95»);
+  `normalize_joern_name` срезает сигнатуру C#; резолвер сверяет `props.qname`
+  (`fullname_qname`, `cpg_call`). Замер на пробном корпусе: 3 файла C#, 6
+  вызовов после фильтра, подтверждено 5 по C#-семантике, `capability=full`.
+  Проверка — `tests/test_cpg_reason.py` (32 свойства). Документ —
+  `docs/03_implementation/CPG-REASON.md`.
+
+- **Метка задачи живёт по корню и доходит до всех CLI-процессов.**
+  `GateState` хранил ОДНУ запись `current_task` на весь реестр — `task_set("",
+  root=чужой)` или метка другого проекта затирали метку рабочего корня (замер
+  A/B 23.12.2026: метка у 8 строк `usage_call` из 31). Теперь метки — словарь
+  `tasks[_path_key(root)]`: снятие и установка у одного корня не трогают
+  другой; прежний файл с одиночной `current_task` мигрирует. `Facade.task_source`
+  называет источник метки (`explicit`/`named`/`session`), `task_set` отвечает
+  полями `applied`/`label_source`/`root`, CLI печатает применённую метку;
+  живой фасад (MCP) подхватывает названную позже метку через
+  `_pickup_named_task`, `Telemetry.set_task` обновляет сессию. Решения гейта
+  несут метку своего корня и `root`; `task_stats` без метки даёт
+  `decisions_for_task = 0` вместо счёта по всему файлу. `RAGRAF_GATE_STATE`
+  уводит файл состояния для проверок и A/B. Проверка —
+  `tests/test_task_label.py` (34 свойства, включая 27 независимых фасадов
+  одного корня с одной меткой). Документ —
+  `docs/03_implementation/TASK-LABEL.md`.
+
 ## [0.32.0] — 2026-12-23
 
 ### Добавлено
