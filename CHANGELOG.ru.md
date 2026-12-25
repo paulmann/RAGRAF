@@ -5,6 +5,89 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-25
+
+### Добавлено
+
+- **Метрики поиска по провенансу (в духе RAGAs, без LLM-судьи).** Измерение
+  quality-loop получает блок `retrieval` с тремя детерминированными метриками по
+  обоим слоям: **Context Relevance** (доля топ-k хитов, чей адрес принадлежит
+  эталону вопроса — для слоя кода `bench/eval.yaml` и нового `bench/eval_docs.yaml`,
+  6 документных вопросов с ожидаемыми путями и дословными доказательствами),
+  **Evidence Recall** (символ определения / вызывающие callpath / пути функции /
+  фразы доказательств документа по нормализованному токенному recall ≥ 0,8) и
+  **Faithfulness** (доля адресованных хитов, разрешающихся в существующую непустую
+  строку корпуса, ожидаемый символ для вопросов определения). `quality_suite`
+  передаёт фасад как `ops`; без него блок `ok=false` с причиной. `retrieval`
+  исключён из `digest` (как `cases`, C7); `quality_diff` сообщает
+  `retrieval_changed` и считает изменение на одной ревизии «расхождениями».
+  Проверка — `tests/test_retrieval_metrics.py` (45 свойств). Документ —
+  `docs/03_implementation/RETRIEVAL-METRICS.md`.
+
+- **Пассажи-контур для Markdown и JSON.** Раздел, влезающий в бюджет раздела
+  (`docchunk.BUDGETS["section"][0]`, 500 токенов → 2100 символов, 120 строк), —
+  один пассаж с адресом `path:start-end` и оценкой важности; крупный раздел
+  делится по подзаголовкам, ещё более крупный лист — по строкам; большой
+  JSON-документ делится по членам верхнего уровня (ключи объектов или элементы
+  массивов; скобки и запятые внутри строк и вложенность границы не двигают).
+  Важность — детерминированная функция структуры: уровень заголовка Markdown L:
+  `1.0 − 0.15·(L−1)` (H1 1.0 … H6 0.25), преамбула/без заголовков 0.5, член
+  верхнего уровня JSON 0.9 — хранится в `chunk_map.importance REAL` с догоняющей
+  миграцией (`LexVecStore._migrate_doc_role`); чанки кода и бесструктурные окна
+  остаются NULL. Документный слой держит те же пассажи (`document_chunk`:
+  `kind="section"`/`"record"`, `heading_chain`, `part_of`, `provenance.reader`),
+  поэтому `doc_search`/`doc_get` разрешают адрес, а `doc_validate` чист.
+  Проверка — `tests/test_outline_passages.py` (47 свойств). Замер (§4a, CONBAT
+  без изменений): RAGRAF `mode=code` 7/10 → 8/10 (= база 0.21.0), `mode=auto`
+  нашёл 6/10 до и после (6 < 7 базы — было и до правки; auto ранжирует смешанно,
+  mean 3,5 → 4,67 — названо в карточке). Документ —
+  `docs/03_implementation/PASSAGE-OUTLINE.md`.
+
+- **Доработка по кругу 2 A/B: честный `dead_code`, точный `symbol` первым и
+  полный журнал замера.** По сравнению MD.Viewer.Windows, круг 2 (8 идей):
+  `dead_code` классифицирует кандидатов по уверенности — файл, на СИМВОЛЫ
+  которого есть входящие рёбра из других файлов, — `alive` (WindowChrome.cs:
+  19 рёбер из 8 файлов; MathNodes.cs: 171 ребро из 6 файлов;
+  Localization.De/Es/Hi/Zh.cs: partial-класс L, вызов из switch T),
+  partial-класс без связей на символы — `possibly_dead` с причиной, и только
+  остальное — `dead`; символы делятся так же (override / конструктор /
+  обработчики `On…` и упоминания имени в тексте других файлов уходят в
+  `possibly_dead`). Ответ по умолчанию компактный (счётчики по уверенности +
+  первые кандидаты с `path:line`, 7 913 символов на MD.Viewer rev-0001 вместо
+  55 975; запрос назван в `query`); `full=true` / CLI `--full` возвращает
+  полные записи и все списки (весь вызов — с 167 925 до ~2×7,9 тыс. символов).
+  `symbol` ставит точное совпадение первым (полное имя → имя типа → имя
+  символа → основание имени файла), а при более чем 10 попаданиях отдаёт
+  точный элемент полностью и остальные строками `name — kind — path:line` с
+  «ещё M» и пометкой о неточном совпадении (`symbol Cli` на MD.Viewer
+  rev-0001: 50 попаданий, 3 979 символов measure вместо 36 204);
+  `--full`/`--limit` управляют списком. `measure.record` хеширует канонический
+  JSON args+kwargs в `args_digest`, добавляет читаемую `args_label`
+  (например `detail=compact; budget_tokens=500`), пишет явный признак
+  `no_args` для вызова без аргументов и `phase_source`/`query_id_source`
+  (cli/env/none); `facade._record` берёт аргумент журнала и из kwargs.
+  Отдельная доля `query_id_conformance` (Qnn или `named:`) отчитывается рядом
+  с `journal_completeness`, а «-» и свободный текст перечисляются в
+  предупреждениях; `ab_audit --allow-label` принимает свободные метки.
+  `replaces` теперь только проверенная замена (факт найден и
+  `facts_with_span>0`); `replaces_claimed` хранит заявленную, `usage` отдаёт
+  оба счётчика и `replacing_output_chars` по проверенным (круг 2: 26 из 29
+  вызовов, 73 953 из 73 959 символов; пустые `references`/`symbol` —
+  `found=false`, `replaces=0`). Новый `tools/ab_metrics.py` считает блок
+  метрик A/B из `measure.jsonl` + `control.sqlite` + `phases.jsonl` + логов +
+  git (фикстура: calls 50, chars 350 860, tokens 113 037,
+  facts_with_file_line 813, usage_call 48, сборок 16, коммитов 18,
+  добавлено 27). `tools/ab_audit.py` трактует `tokens_total: null` как «не
+  назван», принимает руку без `measure.jsonl` как `not_applicable`
+  (A/no-ragraf), если её metrics не заявляют RAGRAF, считает только парные
+  интервалы фаз (REPORT 20,802 с, не 502; A P1 975,5 с, end-без-start
+  перечислен), предупреждает о фазах с 0 вызовов (P2/P3) и паузах без
+  вызовов и сверяет `metrics.json` с журналом (ловит `facts_with_file_line=0`,
+  `phases.report=502`, `builds.attempts=0`, `files.created=0`). Тесты:
+  `tests/test_dead_code_candidates.py` (20), `tests/test_symbol_multi_hit.py`
+  (16), `tests/test_ab_metrics.py` (29), `tests/test_ab_journal_v2.py`
+  расширен до 96 свойств.
+
 ## [0.33.0] — 2026-12-24
 
 ### Исправлено

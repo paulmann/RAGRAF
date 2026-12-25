@@ -1,0 +1,69 @@
+# Золотой набор документных вопросов для retrieval-метрик (идея
+# retrieval-metrics, 25.12.2026).
+#
+# Слой «документы»: вопрос, файлы-эталоны (expect.paths) и дословные фразы
+# свидетельства (expect.evidence). Судья без модели: путь хита относится к
+# эталону — Context Relevance; фраза находится в тексте выданных пассажей
+# (token_recall_normalized >= 0.8, как в bench.judge_passage) — Evidence
+# Recall; адреса хитов разрешаются в файлы и непустые строки — Faithfulness.
+#
+# Эталоны сверены с файлами на диске на 2026-12-25; уехавший файл виден как
+# truth=missing, а не принимается за попадание.
+schema: 1
+fixed_at: "2026-12-25"
+source: "собственный корпус RAGRAF, документация docs/03_implementation"
+questions:
+  - id: doc-outline-passages
+    kind: doc
+    question: "как пассаж режется по структуре документа Markdown и JSON и где хранится важность"
+    expect:
+      paths:
+        - docs/03_implementation/PASSAGE-OUTLINE.md
+      evidence:
+        - "chunk_map.importance"
+        - "раздел, который влезает"
+  - id: doc-ab-journal-fields
+    kind: doc
+    question: "какие поля журнала A/B v2 и как считается полнота журнала journal_completeness"
+    expect:
+      paths:
+        - docs/03_implementation/AB-JOURNAL-V2.md
+      evidence:
+        - "journal_completeness"
+        - "RAGRAF_QUERY_ID"
+  - id: doc-ensure-entry-config
+    kind: doc
+    question: "почему ensure падал с ConfigError на битой записи реестра и как запись чинится"
+    expect:
+      paths:
+        - docs/03_implementation/ENSURE-ENTRY-CONFIG.md
+      evidence:
+        - "_entry_config_path"
+        - "запись реестра битая"
+  - id: doc-facts-erase
+    kind: doc
+    question: "как работает физическое стирание фактов с бэкапом и аудитом fact_erase"
+    expect:
+      paths:
+        - docs/03_implementation/HARNESS-MEMORY.md
+      evidence:
+        - "fact_erase"
+        - "facts-erase"
+  - id: doc-facts-supersede
+    kind: doc
+    question: "как устроено замещение факта fact_supersede и поле superseded_by"
+    expect:
+      paths:
+        - docs/03_implementation/HARNESS-MEMORY.md
+      evidence:
+        - "fact_supersede"
+        - "superseded_by"
+  - id: doc-contract-pin
+    kind: doc
+    question: "как пин контракта замечает изменение описания операции и поле observed_hash"
+    expect:
+      paths:
+        - docs/03_implementation/CONTRACT-PIN.md
+      evidence:
+        - "contract_pin"
+        - "observed_hash"

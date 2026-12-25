@@ -32,8 +32,8 @@ authors:
 repository-code: "https://github.com/paulmann/RAGRAF"
 url: "https://ragraf.ru"
 license: BUSL-1.1
-version: "0.33.0"
-date-released: "2026-12-24"
+version: "0.34.0"
+date-released: "2026-12-25"
 
 keywords:
   - code knowledge base

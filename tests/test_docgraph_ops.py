@@ -355,9 +355,16 @@ def main() -> int:
             addresses_ok = False
             details.append(f"пустой адрес: {item.get('name')}")
             continue
-        if citation.get("locator") != f"{citation['path']}:{citation['start_line']}":
+        # locator обязан назвать ровно тот диапазон строк, что и поля адреса:
+        # путь:строка для однострочного фрагмента и путь:начало-конец для
+        # многострочного пассажа (passage-from-outline: пассаж — раздел/член).
+        expected = f"{citation['path']}:{citation['start_line']}"
+        end_line = int(citation.get("end_line") or 0)
+        if end_line > int(citation["start_line"]):
+            expected = f"{expected}-{end_line}"
+        if citation.get("locator") != expected:
             addresses_ok = False
-            details.append(f"локатор не совпал: {citation.get('locator')}")
+            details.append(f"локатор не совпал: {citation.get('locator')} != {expected}")
         target = corpus
         line = line_at(target / str(citation["path"]), int(citation["start_line"]))
         # Адрес обязан указывать в существующую непустую строку файла.

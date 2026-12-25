@@ -877,7 +877,7 @@ gate = "tools/Invoke-ProjectDoctrine.ps1"
 # 13.12.2026: 361 — к сторожу и стражу добавились tools/schedule_permissions.py
 # (права сессий планировщика) и tools/publish_outside.py (внешняя запись из
 # рабочей папки без запроса подтверждения). Оба — разовые читатели/помощники.
-oneoff_shipped_now = 362
+oneoff_shipped_now = 363
 note = """Разовый инструмент объявлен группой темы; класс рабочего определяется
 достижимостью от гейта, поэтому «рабочий по имени» невозможен по построению."""
 
@@ -980,6 +980,16 @@ reason = """Гейт полноты журнала A/B v2 (23.12.2026, идея 
 control.sqlite с колонками и заполнением, --until-ts). Разовый: читатель
 фикстуры сравнительного прогона, в ворота доктрины не входит; имя ab_ не
 подходит ни одной группе префиксов, поэтому объявлен лично."""
+
+[[tools_classes.manual]]
+path = "tools/ab_metrics.py"
+class = "oneoff"
+reason = """Метрики A/B из журналов (24.12.2026, идея ab-metrics-from-journal):
+считает calls/chars/tokens/ops/facts_with_file_line/фазы/сборки/git из
+measure.jsonl + control.sqlite + phases.jsonl + логов; ab_audit сверяет с ним
+metrics.json. Разовый: читатель руки сравнительного прогона, в ворота доктрины
+не входит; имя ab_ не подходит ни одной группе префиксов, поэтому объявлен
+лично."""
 
 [[tools_classes.manual]]
 path = "tools/ragraf-mcp-http.py"

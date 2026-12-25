@@ -782,6 +782,11 @@
           "name": "limit",
           "type": "int",
           "default": "200"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "default": "False"
         }
       ],
       "returns": [],
@@ -3089,6 +3094,11 @@
           "name": "answer",
           "type": "bool",
           "default": "False"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "default": "False"
         }
       ],
       "returns": [],
@@ -3778,13 +3788,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "ab011d1cd5ef6410b7d27d4e9ce28017b8e583e363983c65e751c328b71008f9",
+  "digest": "d755c035b7dafe474177730542ef5470e4791bd9a06a723a86242853ccc96403",
   "revision": {
-    "rev_id": "rev-2097",
+    "rev_id": "rev-2101",
     "files": 1177,
-    "nodes": 9315,
-    "edges": 142484,
-    "sealed_at": "2026-12-24T04:59:09+03:00",
+    "nodes": 9316,
+    "edges": 142477,
+    "sealed_at": "2026-12-24T05:18:59+03:00",
     "source": "graph",
     "notes": []
   }

@@ -588,7 +588,7 @@ PAIRS = PAIRS + (
          path="src/ragraf/quality_cases.py", marker="elif regressions"),
     dict(doc="docs/03_implementation/QUALITY-CASES.md",
          anchor="`digest` прогона считается по измерению БЕЗ блока",
-         path="src/ragraf/quality_loop.py", marker='if key not in ("digest", "journal", "cases")'),
+         path="src/ragraf/quality_loop.py", marker='if key not in ("digest", "journal", "cases", "retrieval")'),
 )
 
 # X5 (09.11.2026): подготовка корпуса и единый текст отказа. Каждая ссылка

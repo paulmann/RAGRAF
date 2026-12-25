@@ -771,6 +771,11 @@
           "default": "200",
           "name": "limit",
           "type": "int"
+        },
+        {
+          "default": "False",
+          "name": "full",
+          "type": "bool"
         }
       ],
       "returns": [],
@@ -3078,6 +3083,11 @@
           "default": "False",
           "name": "answer",
           "type": "bool"
+        },
+        {
+          "default": "False",
+          "name": "full",
+          "type": "bool"
         }
       ],
       "returns": [],
@@ -3265,7 +3275,7 @@
     "db_sample": "add3438c9865e4b1fca8f647a525838513ede0e28e38e92fcee0833653a89d98",
     "db_schema": "ed47dc63155e19f8173a2279e1b086721a2ddeef85657b48e4e9d75fd56d9043",
     "db_table": "55c2bb8ca224281bcc169b0dff58a7015cfc1115cea929ad6ef620b7e16019f8",
-    "dead_code": "16637261fe1cc8526cab263b9783213167a0338dd707a52799d82a2aa1e9b9bf",
+    "dead_code": "444cf2911b917561b654ded02b95fae2dd1232df339d1b2ae4104b3854c31771",
     "dependents": "e323ef26f040331e529d53599f56804bc8b67a03519fbf4a694fda4f34ea0515",
     "diff": "d8f7a591468a3c5fbdbac397c69a066478329a74cf64dc8e170c2d5445297fef",
     "doc_asof": "9f2cfd74ff0d15ceeb9045a062025b20a856fb7e88999bbea86bf53295e504ad",
@@ -3349,7 +3359,7 @@
     "sso_login": "996dd221f2702f4e15d03024e90020fcacc2a8b3d47993162863df56e5b67a3c",
     "sso_map_roles": "c3954906a658bfbb973e03644bf0a8c825f3aaf5687cc66fae8a9e606db70db4",
     "stale_cascade": "ccfadd47d0666710fee8e4338116803bd0403ae9f03e27e94e0e97ed4de066a9",
-    "symbol": "e646af97eb50353e4f1666a437589c245810af1d25d3a6bef32d07cd570bb653",
+    "symbol": "a76712d9d2aeed5b8bf4ecab47c13d19f15b3b340984951c7b5240cfd892e7bc",
     "table_usage": "a38def355347af05c88f633fe30bb3ab195475160c59dfacf20190ccbc8e17ea",
     "task_set": "52fc28c7ba7a58134395ece5779375d63d7987597b0f8ed825a6246e30f11e80",
     "task_stats": "8c88dd963a94985a1a992edbfe2f883ceb16bcb2756bc5c6dad4894027bde61f",
@@ -3502,9 +3512,9 @@
       "hash": "55c2bb8ca224281bcc169b0dff58a7015cfc1115cea929ad6ef620b7e16019f8"
     },
     "dead_code": {
-      "approved_at": "2026-12-24T05:15:56+03:00",
+      "approved_at": "2026-12-24T16:42:31+03:00",
       "approved_by": "Mikhail Deynekin",
-      "hash": "16637261fe1cc8526cab263b9783213167a0338dd707a52799d82a2aa1e9b9bf"
+      "hash": "444cf2911b917561b654ded02b95fae2dd1232df339d1b2ae4104b3854c31771"
     },
     "dependents": {
       "approved_at": "2026-12-24T05:15:56+03:00",
@@ -3922,9 +3932,9 @@
       "hash": "ccfadd47d0666710fee8e4338116803bd0403ae9f03e27e94e0e97ed4de066a9"
     },
     "symbol": {
-      "approved_at": "2026-12-24T05:15:56+03:00",
+      "approved_at": "2026-12-24T16:42:33+03:00",
       "approved_by": "Mikhail Deynekin",
-      "hash": "e646af97eb50353e4f1666a437589c245810af1d25d3a6bef32d07cd570bb653"
+      "hash": "a76712d9d2aeed5b8bf4ecab47c13d19f15b3b340984951c7b5240cfd892e7bc"
     },
     "table_usage": {
       "approved_at": "2026-12-24T05:15:56+03:00",
@@ -4799,6 +4809,10 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "full": {
+            "default": false,
+            "type": "boolean"
+          },
           "limit": {
             "default": 200,
             "type": "integer"
@@ -7422,6 +7436,10 @@
             "default": false,
             "type": "boolean"
           },
+          "full": {
+            "default": false,
+            "type": "boolean"
+          },
           "limit": {
             "default": 20,
             "type": "integer"
@@ -7785,9 +7803,9 @@
       "hash": "2746d16eb2db62c3f7e2dd4a9a343625717fdf23d468251a8e7243158013686d"
     },
     "ragraf_dead_code": {
-      "approved_at": "2026-12-24T05:15:56+03:00",
+      "approved_at": "2026-12-24T16:42:35+03:00",
       "approved_by": "Mikhail Deynekin",
-      "hash": "dbee2bf589c8f28864cda29b3fdec698ac8d041507eb69a42ba472ee5e8896f3"
+      "hash": "02ed19adffcb1c08952dd84440060a6b8b8a93afa09574406a0a131b427dafb8"
     },
     "ragraf_dependents": {
       "approved_at": "2026-12-24T05:15:56+03:00",
@@ -8230,9 +8248,9 @@
       "hash": "b90a8cd050dd546ecb6093e16131fb9f57e3d7ae6b8e1b948b6d1ee54550e1ac"
     },
     "ragraf_symbol": {
-      "approved_at": "2026-12-24T05:15:56+03:00",
+      "approved_at": "2026-12-24T16:42:37+03:00",
       "approved_by": "Mikhail Deynekin",
-      "hash": "f89688cc8311bbb6119c6a45cd54df5536194c2ff79f97f0e7bc7fdf39af7f21"
+      "hash": "6c4e6c0d32075cd7ddbb20c3ad6482df48018f3dfdbce898b2c087f546d483ce"
     },
     "ragraf_table_usage": {
       "approved_at": "2026-12-24T05:15:56+03:00",
@@ -8301,7 +8319,7 @@
     "ragraf_db_sample": "d868212eec926fa4b1cbfadb80d2aa21fc67d4df7145bab839b76517192b3e75",
     "ragraf_db_schema": "32928ead09611e1824a2044d9a3ce3f1647647c1ef09fbc2ba22dd37d08bbb98",
     "ragraf_db_table": "2746d16eb2db62c3f7e2dd4a9a343625717fdf23d468251a8e7243158013686d",
-    "ragraf_dead_code": "dbee2bf589c8f28864cda29b3fdec698ac8d041507eb69a42ba472ee5e8896f3",
+    "ragraf_dead_code": "02ed19adffcb1c08952dd84440060a6b8b8a93afa09574406a0a131b427dafb8",
     "ragraf_dependents": "a93069e3d3753f0c222b4700c8cd39489d442f726c512fc412340f4d942eb39b",
     "ragraf_diff": "8c68a8b5a63f7256701b4272713098d09cc2d92468922767942c573ab981461e",
     "ragraf_doc_asof": "95d457268dd38813ad145a22ad9ff127548338f9674818706cf4e8a71b78a429",
@@ -8390,7 +8408,7 @@
     "ragraf_sso_login": "032a02713386364743c7c0e596f62e6a8d27c1b5975f057c980b9c0ffdb9bb9a",
     "ragraf_sso_map_roles": "82c4532fc3f12be47c0c8f59ce98306c708c592cfe7fd06c7c235885a413e790",
     "ragraf_stale_cascade": "b90a8cd050dd546ecb6093e16131fb9f57e3d7ae6b8e1b948b6d1ee54550e1ac",
-    "ragraf_symbol": "f89688cc8311bbb6119c6a45cd54df5536194c2ff79f97f0e7bc7fdf39af7f21",
+    "ragraf_symbol": "6c4e6c0d32075cd7ddbb20c3ad6482df48018f3dfdbce898b2c087f546d483ce",
     "ragraf_table_usage": "6ca0b5a5b1b95dc8567f812dbb74d797d5b114e08b2af89e6de439c9d49249db",
     "ragraf_task": "873e4d6fae0fd51600ff03aeab33aa1c8f7c4539f3c36810079b239483c103af",
     "ragraf_task_stats": "21ef4acac1a3396e0bdb07b4ccc250791f32e29862cc4b3a287a562916c5d68b",
@@ -8401,5 +8419,5 @@
   },
   "tools_total": 125,
   "unpinned_total": 0,
-  "version": "0.33.0"
+  "version": "0.34.0"
 }

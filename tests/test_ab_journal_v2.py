@@ -509,6 +509,216 @@ check(result_hits({"result": "text"}) is None, "скаляр → None")
 check(result_hits({}) is None and result_hits(None) is None,
       "пусто/None → None")
 
+print()
+print("=" * 78)
+print("8. measure-args-digest-kwargs: KWARGS В ARGS_DIGEST")
+print("=" * 78)
+from types import SimpleNamespace  # noqa: E402
+
+from ragraf.facade import Facade  # noqa: E402
+
+MKW = TMP / "kwargs.jsonl"
+
+
+def via_facade(op_name: str, args: tuple = (), kwargs: dict | None = None,
+               phase: str = "", query: str = "") -> dict:
+    """Вызвать фасадный `_measure` с kwargs — как это делает CLI."""
+    set_env(measure_path=str(MKW), phase=phase or None, query=query or None)
+    stub = SimpleNamespace(measure_phase="", measure_query="")
+    Facade._measure(stub, op_name,
+                    {"found": True, "index_rev": "rev-1", "result": []},
+                    1.0, None, args, kwargs or {})
+    return measure.read(MKW)[-1]
+
+
+row_a = via_facade("op_repo_map", kwargs={"scope": "src", "budget_tokens": 500,
+                                          "detail": "compact"})
+row_b = via_facade("op_repo_map", kwargs={"scope": "src", "budget_tokens": 2000,
+                                          "detail": "normal"})
+empty_digest = measure.args_digest("")
+check(row_a["args_digest"] != row_b["args_digest"],
+      "repo_map с разными detail/budget даёт разные args_digest",
+      f"{row_a['args_digest']} / {row_b['args_digest']}")
+check(row_a["args_digest"] != empty_digest
+      and row_b["args_digest"] != empty_digest,
+      "digest kwargs-вызова не пустой (не sha256 пустой строки)")
+check("detail=compact" in row_a["args_label"]
+      and "budget_tokens=500" in row_a["args_label"],
+      "args_label называет значимые опции", row_a.get("args_label"))
+row_c = via_facade("op_dead_code", kwargs={"scope": "src", "limit": 5})
+check(row_c["args_digest"] != empty_digest and "limit=5" in row_c["args_label"],
+      "dead_code(scope, limit) — digest и метка с опциями",
+      f"{row_c['args_digest']} {row_c['args_label']}")
+row_none = via_facade("op_index_status")
+check(row_none["args_digest"] == "no_args"
+      and row_none["args_label"] == "no_args",
+      "вызов без аргументов — явный признак no_args, а не пустая строка",
+      f"{row_none['args_digest']!r} / {row_none['args_label']!r}")
+row_pos = via_facade("op_symbol", args=("Cli",))
+check(row_pos["args_digest"] != empty_digest
+      and "arg0=Cli" in row_pos["args_label"],
+      "позиционный аргумент отражён в метке", str(row_pos["args_label"]))
+rows_m = measure.read(MKW)
+check(all(r.get("args_digest") and r.get("args_label") for r in rows_m),
+      "у каждой строки есть digest и читаемая метка запроса",
+      str([(r.get("op"), r.get("args_digest"), r.get("args_label")) for r in rows_m]))
+check(row_a.get("phase_source") == "none"
+      and via_facade("op_index_status", phase="P9").get("phase_source") == "env",
+      "источник phase: env при переменной, none без неё",
+      f"{row_a.get('phase_source')} / {via_facade('op_index_status', phase='P9').get('phase_source')}")
+set_env(measure_path=str(MKW))
+stub_cli = SimpleNamespace(measure_phase="P1", measure_query="Q01")
+Facade._measure(stub_cli, "op_symbol", {"found": True, "index_rev": "r", "result": []},
+                1.0, None, (), {"name": "X"})
+row_cli = measure.read(MKW)[-1]
+check(row_cli.get("phase_source") == "cli"
+      and row_cli.get("query_id_source") == "cli"
+      and row_cli.get("phase") == "P1" and row_cli.get("query_id") == "Q01",
+      "явная метка CLI сильнее окружения, источник cli",
+      str({k: row_cli.get(k) for k in ("phase", "query_id", "phase_source",
+                                        "query_id_source")}))
+set_env()
+
+print()
+print("=" * 78)
+print("9. query-id-conformance-gate: QNN ОТДЕЛЬНО ОТ ПОЛНОТЫ")
+print("=" * 78)
+qrows = ([{"query_id": "Q%02d" % (i % 10 + 1), "phase": "B", "exit_code": 0} for i in range(33)]
+         + [{"query_id": "-", "phase": "B", "exit_code": 0} for _ in range(16)]
+         + [{"query_id": "Mermaid known gaps", "phase": "B", "exit_code": 0}])
+qs = measure.query_id_stats(qrows)
+check(qs["conformance"] == 0.66 and qs["conforming"] == 33,
+      "соответствие Qnn = 33/50 = 0.66", str(qs))
+check(qs["missing"] == 16 and qs["labels"] == {"Mermaid known gaps": 1},
+      "16 «-» и 1 свободная метка в счётчиках", str(qs))
+check(measure.journal_completeness(qrows) == 1.0,
+      "полнота остаётся 1.0 (любой непустой query_id)", str(measure.journal_completeness(qrows)))
+qs_label = measure.query_id_stats(qrows, allow_label=True)
+check(qs_label["conformance"] == 0.68 and qs_label["labels"] == {},
+      "--allow-label считает свободную метку named", str(qs_label))
+check(measure.classify_query_id("named: custom") == "named"
+      and measure.classify_query_id("-") == "missing"
+      and measure.classify_query_id("") == "missing"
+      and measure.classify_query_id("Q7") == "qnn"
+      and measure.classify_query_id("Mermaid known gaps") == "label",
+      "классификатор query_id: qnn / named / missing / label")
+DBQ = TMP / "qid.sqlite"
+ctrlq = make_ctrl(DBQ)
+set_env()
+telq = Telemetry(ctrlq, tool="selftest", agent="Probe")
+telq.record(call_rec(op="symbol", phase="P1", query_id="Q01",
+                     accepted=1, exit_code=0))
+telq.record(call_rec(op="symbol", phase="P1", query_id="-",
+                     accepted=1, exit_code=0))
+telq.record(call_rec(op="symbol", phase="P1", query_id="Mermaid known gaps",
+                     accepted=1, exit_code=0))
+sq = telq.summary()
+check(sq["journal_completeness"] == 1.0,
+      "telemetry: полнота 1.0 при тех же трёх строках", str(sq["journal_completeness"]))
+check(sq["query_id_conformance"] == 0.3333 and sq["query_id_missing"] == 1
+      and sq["query_id_labels"] == {"Mermaid known gaps": 1},
+      "telemetry: query_id_conformance отдельно, свободная метка в перечне",
+      str((sq["query_id_conformance"], sq["query_id_missing"], sq["query_id_labels"])))
+check(any("Mermaid known gaps" in w for w in sq.get("query_id_warnings") or [])
+      and any("не назван" in w for w in sq.get("query_id_warnings") or []),
+      "предупреждения называют «-» и свободный текст",
+      str(sq.get("query_id_warnings")))
+ctrlq.conn.close()
+
+print()
+print("=" * 78)
+print("10. replaces-flag-requires-span: ПУСТОЙ ОТВЕТ НЕ ЗАМЕНА")
+print("=" * 78)
+DBR = TMP / "rep.sqlite"
+ctrlr = make_ctrl(DBR)
+telr = Telemetry(ctrlr, tool="selftest", agent="Probe")
+telr.record(call_rec(op="references", found=False, fact_count=0,
+                     facts_with_span=0, result_chars=2))
+telr.record(call_rec(op="symbol", found=True, fact_count=1,
+                     facts_with_span=1, result_chars=1000))
+telr.record(call_rec(op="references", found=True, fact_count=2,
+                     facts_with_span=0, result_chars=50))
+telr.record(call_rec(op="repo_map", found=True, fact_count=1,
+                     facts_with_span=1, result_chars=500))
+rep_rows = [(r["op"], r["replaces"], r["replaces_claimed"])
+            for r in ctrlr.conn.execute("SELECT op, replaces, replaces_claimed"
+                                        " FROM usage_call ORDER BY id")]
+check(rep_rows == [("references", 0, 1), ("symbol", 1, 1),
+                   ("references", 0, 1), ("repo_map", 0, 0)],
+      "replaces=1 только при найденном факте со span; claimed хранится отдельно",
+      str(rep_rows))
+sr = telr.summary()
+check(sr["replaces_claimed"] == 3 and sr["replaces_verified"] == 1,
+      "usage: заявлено 3, подтверждено 1",
+      f"{sr.get('replaces_claimed')} / {sr.get('replaces_verified')}")
+check(sr["replacing_output_chars"] == 1000
+      and sr["replacing_output_chars_claimed"] == 1052,
+      "replacing_output_chars — только проверенные (1000); заявленные 1052",
+      f"{sr.get('replacing_output_chars')} / {sr.get('replacing_output_chars_claimed')}")
+check("facts_with_span > 0" in str(sr.get("replacing_output_chars_formula")),
+      "формула replacing_output_chars названа over verified",
+      str(sr.get("replacing_output_chars_formula")))
+check(sr["saved_calls"] == 1, "saved_calls = 1 (пустые не считаются)",
+      str(sr["saved_calls"]))
+ctrlr.conn.close()
+FIX_DB = (REPO / ".work" / "ab-mdviewer-compare" / "round2" / "data"
+          / "ab_audit_fixture" / "B" / "control.sqlite")
+if FIX_DB.exists():
+    cp = TMP / "fixture_usage.sqlite"
+    shutil.copyfile(FIX_DB, cp)
+    ctrlf = make_ctrl(cp)
+    telf = Telemetry.for_reading(ctrlf)
+    sf = telf.summary()
+    check(sf["replaces_verified"] == 26 and sf["replaces_claimed"] == 29,
+          "фикстура круга 2: 26 проверенных из 29 заявленных",
+          f"{sf.get('replaces_verified')} / {sf.get('replaces_claimed')}")
+    check(sf["replacing_output_chars"] == 73953
+          and sf["replacing_output_chars_claimed"] == 73959,
+          "фикстура: replacing_output_chars 73 953 (пустые references не в счётчике)",
+          f"{sf.get('replacing_output_chars')} / {sf.get('replacing_output_chars_claimed')}")
+    ctrlf.conn.close()
+
+print()
+print("=" * 78)
+print("11. ab_audit: NULL ТОКЕНЫ И РУКА БЕЗ MEASURE (NOT_APPLICABLE)")
+print("=" * 78)
+FIXNA = TMP / "fixture-na"
+make_arm(FIXNA, "A", summary={"calls_total": 63, "chars_total": 187807,
+                               "tokens_total": None})
+make_arm(FIXNA, "B", summary={"calls_total": 3, "chars_total": 300,
+                               "tokens_total": None})
+(FIXNA / "A" / "measure.jsonl").unlink()
+(FIXNA / "A" / "control.sqlite").unlink()
+(FIXNA / "A" / "metrics.json").write_text(
+    json.dumps({"ragraf": {"enabled": False, "calls": 0}}), encoding="utf-8")
+res_na = ab_audit.audit_fixture(FIXNA)
+check(res_na["ok"] is True,
+      "A без measure + B возвращает ok", json.dumps(res_na, ensure_ascii=False)[:400])
+arm_a = next(a for a in res_na["arms"] if a["arm"] == "A")
+arm_b = next(a for a in res_na["arms"] if a["arm"] == "B")
+check(arm_a.get("not_applicable") is True and arm_a["ok"] is True
+      and "без RAGRAF" in str(arm_a.get("reason")),
+      "A = not_applicable с причиной (рука без RAGRAF)", str(arm_a.get("reason")))
+check(arm_b["ok"] is True and arm_b.get("not_applicable") is False,
+      "B = ok при tokens_total=null (не назван, не TypeError)",
+      str(arm_b.get("findings")))
+check(res_na["applicable"] == ["B"]
+      and [x["arm"] for x in res_na["not_applicable"]] == ["A"],
+      "отчёт называет применимые и not_applicable руки",
+      str((res_na.get("applicable"), res_na.get("not_applicable"))))
+# Приманка: metrics.json заявляет RAGRAF, а measure.jsonl нет.
+(FIXNA / "A" / "metrics.json").write_text(
+    json.dumps({"ragraf": {"enabled": True, "calls": 5}}), encoding="utf-8")
+arm_claim = ab_audit.audit_arm(FIXNA / "A")
+check(arm_claim["ok"] is False
+      and any("measure.jsonl" in f for f in arm_claim["findings"]),
+      "metrics.json заявляет RAGRAF при отсутствии measure.jsonl — находка",
+      str(arm_claim["findings"]))
+# И отдельный B с tokens_total=null в сводке: audit_arm не падает.
+res_null = ab_audit.audit_arm(FIXNA / "B")
+check(res_null["ok"] is True, "summary.tokens_total=null не роняет гейт",
+      str(res_null["findings"]))
+
 # Уборка.
 for key, value in _SAVED_ENV.items():
     if value is None:

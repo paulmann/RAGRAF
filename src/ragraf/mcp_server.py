@@ -1488,13 +1488,17 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Файлы и подпрограммы без входящих ссылок и вне достижимости от точек "
             "входа. Вердикт выносится только при совпадении двух проверок (граф и "
-            "текст); кандидаты, оправданные найденной ссылкой, перечислены в refuted."
+            "текст), кандидаты классифицированы по уверенности (dead / "
+            "possibly_dead / alive по связям на символы файла); ответ компактный — "
+            "счётчики и первые кандидаты, full=true — полные записи."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "scope": {"type": "string", "description": "каталог внутри корпуса"},
                 "limit": {"type": "integer", "default": 200},
+                "full": {"type": "boolean", "default": False,
+                         "description": "полные записи всех кандидатов (не компактно)"},
             },
             "additionalProperties": False,
         },
@@ -1618,7 +1622,12 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "ragraf_symbol",
-        "description": "Найти символ (класс, метод, функцию) по имени или полному имени.",
+        "description": (
+            "Найти символ (класс, метод, функцию) по имени или полному имени. "
+            "Точное совпадение идёт первым; при многих попаданиях ответ "
+            "компактный (точный элемент полностью, остальные строкой "
+            "name — kind — path:line), full=true — полные записи."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1629,6 +1638,8 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "boolean", "default": False,
                     "description": "вернуть сформулированный ответ со ссылками (P2-2)",
                 },
+                "full": {"type": "boolean", "default": False,
+                         "description": "полные записи всех попаданий"},
             },
             "required": ["name"],
             "additionalProperties": False,
@@ -5246,7 +5257,8 @@ class McpServer:
                 path=a.get("path"), scope=a.get("scope"), limit=a.get("limit", 200)
             ),
             "ragraf_dead_code": lambda a: f().op_dead_code(
-                scope=a.get("scope"), limit=a.get("limit", 200)
+                scope=a.get("scope"), limit=a.get("limit", 200),
+                full=bool(a.get("full")),
             ),
             "ragraf_diff": lambda a: f().op_diff(
                 since=a.get("since"), limit=a.get("limit", 50)
@@ -5271,7 +5283,7 @@ class McpServer:
             ),
             "ragraf_symbol": lambda a: f().op_symbol(
                 a.get("name", ""), path=a.get("path"), limit=a.get("limit", 20),
-                answer=bool(a.get("answer")),
+                answer=bool(a.get("answer")), full=bool(a.get("full")),
             ),
             "ragraf_references": lambda a: f().op_references(
                 a.get("fqn", ""), limit=a.get("limit", 100),

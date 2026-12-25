@@ -5,6 +5,88 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-25
+
+### Added
+
+- **Retrieval metrics on provenance (RAGAs-style, no LLM judge).** The
+  quality-loop measurement gains a `retrieval` block with three deterministic
+  metrics on both layers: **Context Relevance** (share of top-k hits whose
+  address belongs to the question's gold — to the code layer's `bench/eval.yaml`
+  and a new `bench/eval_docs.yaml`, 6 document questions with expected paths
+  and verbatim evidence), **Evidence Recall** (definition symbol / callpath
+  callers / feature paths / document evidence phrases by normalized token
+  recall ≥ 0.8) and **Faithfulness** (share of addressed hits that resolve to
+  an existing non-empty corpus line, the expected symbol for definition
+  questions). `quality_suite` passes the facade as `ops`; without it the block
+  is `ok=false` with a reason. `retrieval` is excluded from `digest` (like
+  `cases`, C7); `quality_diff` reports `retrieval_changed` and treats a
+  change on the same revision as «расхождения». Check —
+  `tests/test_retrieval_metrics.py` (45 properties). Details —
+  `docs/03_implementation/RETRIEVAL-METRICS.md`.
+
+- **Outline passages for Markdown and JSON.** A section that fits the section
+  budget (`docchunk.BUDGETS["section"][0]`, 500 tokens → 2100 chars, 120 lines) is
+  one passage with a file-line address (`path:start-end`) and an importance
+  estimate; a big section is split by subheadings, a bigger leaf by lines; a
+  large JSON document is split by top-level members (object keys or array
+  elements; braces/commas inside strings and nesting do not move boundaries).
+  Importance is a deterministic function of structure — Markdown heading level
+  L: `1.0 − 0.15·(L−1)` (H1 1.0 … H6 0.25), preamble/headingless 0.5, JSON
+  top-level member 0.9 — stored in `chunk_map.importance REAL` with the
+  catch-up migration (`LexVecStore._migrate_doc_role`); code chunks and
+  structureless windows keep NULL. The document layer holds the same passages
+  (`document_chunk`: `kind="section"`/`"record"`, `heading_chain`, `part_of`,
+  `provenance.reader`), so `doc_search`/`doc_get` resolve the address and
+  `doc_validate` stays clean. Check — `tests/test_outline_passages.py`
+  (47 properties). Measured (§4a, CONBAT unchanged): RAGRAF `mode=code`
+  7/10 → 8/10 (= base 0.21.0), `mode=auto` found 6/10 before and after (6 < 7
+  base predates this change; auto ranks mixed, mean 3.5 → 4.67 — named in the
+  card). Details — `docs/03_implementation/PASSAGE-OUTLINE.md`.
+
+- **Round 2 A/B follow-up: honest `dead_code`, exact-first `symbol`, complete
+  measurement journal.** From the MD.Viewer.Windows round 2 comparison (8 ideas):
+  `dead_code` classifies candidates by confidence — a file with incoming edges
+  on its SYMBOLS from other files is `alive` (WindowChrome.cs: 19 edges from 8
+  files; MathNodes.cs: 171 edges from 6 files; Localization.De/Es/Hi/Zh.cs:
+  partial class L called from switch T), a partial class without symbol edges
+  is `possibly_dead` with a reason, and only the rest is `dead`; symbols are
+  split too (override / constructor / `On…` handlers and names mentioned in
+  other files' text go to `possibly_dead`). The default answer is compact
+  (confidence counters + first candidates with `path:line`, 7 913 chars on
+  MD.Viewer rev-0001 instead of 55 975; the named request is in `query`);
+  `full=true` / CLI `--full` returns full records and all lists (the whole
+  call went from 167 925 to ~2×7.9k chars). `symbol` puts the exact match
+  first (full name → type name → symbol name → file stem), and with more than
+  10 hits returns the exact item in full plus the others as
+  `name — kind — path:line` lines with «ещё M» and an inexact-match note
+  (`symbol Cli` on MD.Viewer rev-0001: 50 hits, 3 979 chars measure instead of
+  36 204); `--full`/`--limit` control the list. `measure.record` hashes the
+  canonical JSON of args+kwargs into `args_digest`, adds the readable
+  `args_label` (e.g. `detail=compact; budget_tokens=500`), writes an explicit
+  `no_args` marker for argument-less calls and records `phase_source` /
+  `query_id_source` (cli/env/none); `facade._record` derives the journal
+  argument from kwargs too. A separate `query_id_conformance` (Qnn or
+  `named:`) is reported next to `journal_completeness` with warnings listing
+  «-» and free-text labels; `ab_audit --allow-label` accepts free labels.
+  `replaces` is now verified only (the fact is found and `facts_with_span>0`);
+  `replaces_claimed` stores the operation's claim, `usage` returns both
+  counters and `replacing_output_chars` over the verified set (round 2: 26 of
+  29 calls, 73 953 of 73 959 chars; empty `references`/`symbol` are `found=false`,
+  `replaces=0`). New `tools/ab_metrics.py` computes the A/B metrics block from
+  `measure.jsonl` + `control.sqlite` + `phases.jsonl` + logs + git (fixture:
+  calls 50, chars 350 860, tokens 113 037, facts_with_file_line 813,
+  usage_call 48, builds 16, commits 18, added 27). `tools/ab_audit.py` treats
+  `tokens_total: null` as not named, accepts an arm without `measure.jsonl` as
+  `not_applicable` (A/no-ragraf) unless its metrics claim RAGRAF, counts only
+  paired phase intervals (REPORT 20.802 s, not 502; A P1 975.5 s with
+  end-without-start listed), warns about zero-call phases P2/P3 and gaps
+  without calls, and cross-checks `metrics.json` against the journal (catching
+  `facts_with_file_line=0`, `phases.report=502`, `builds.attempts=0`,
+  `files.created=0`). Tests: `tests/test_dead_code_candidates.py` (20),
+  `tests/test_symbol_multi_hit.py` (16), `tests/test_ab_metrics.py` (29),
+  `tests/test_ab_journal_v2.py` extended to 96 properties.
+
 ## [0.33.0] — 2026-12-24
 
 ### Added

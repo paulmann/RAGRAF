@@ -1275,7 +1275,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
                                       mode=resolve_mode(op, args.mode))
     if op == "symbol":
         return fc.op_symbol(args.name or args.text or "", path=args.path,
-                            limit=args.limit, answer=answer)
+                            limit=args.limit, answer=answer,
+                            full=bool(getattr(args, "full", False)))
     if op == "grep":
         # W6: исчерпывающий перебор. `--limit` у CLI — 50 по умолчанию, поэтому
         # «все совпадения» задаются флагом `--all-hits`, а не нулём: явное
@@ -1332,7 +1333,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
     if op == "entrypoints":
         return fc.op_entrypoints(path=args.path, scope=args.scope, limit=args.limit)
     if op == "dead_code":
-        return fc.op_dead_code(scope=args.scope or args.path, limit=args.limit)
+        return fc.op_dead_code(scope=args.scope or args.path, limit=args.limit,
+                               full=bool(getattr(args, "full", False)))
     # --- P2: ревизии и заметки ---
     if op == "diff":
         return fc.op_diff(since=getattr(args, "since_rev", None), limit=args.limit)
@@ -2043,6 +2045,10 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
               f"{summary.get('replacing_output_chars', summary.get('result_chars_replacing_reading', 0))} символов "
               f"(~{summary['est_tokens_replacing_reading']} токенов, "
               f"~{summary['est_lines_not_read']} строк — ОЦЕНКА, replacing_output_chars / 45)")
+        print(f"    проверенных замен {summary.get('replaces_verified', 0)} "
+              f"(заявлено {summary.get('replaces_claimed', 0)}, "
+              f"{summary.get('replacing_output_chars_claimed', 0)} символов; "
+              f"пустой ответ в проверенный счётчик не входит)")
         print(f"  replaces_candidates_chars (кандидаты, SUM(replaces_chars)): "
               f"{summary.get('replaces_candidates_chars', 0)} символов — НЕ факт экономии")
         # Метрики эффекта (P2-4). Печатаются отдельной строкой, потому что по
@@ -3549,6 +3555,10 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--no-verify", dest="verify", action="store_false", default=True,
                     help="route: не сверять отпечаток рекомендованного корпуса")
     pq.add_argument("--limit", type=int, default=50)
+    pq.add_argument("--full", action="store_true",
+                    help="symbol/dead_code: полные записи всех попаданий "
+                         "(по умолчанию при многих совпадениях — компактный "
+                         "список name — kind — path:line)")
     pq.add_argument("--since", type=int, default=None)
     pq.add_argument("--since-rev", default=None,
                     help="diff: ревизия, с которой сравнивать (по умолчанию предыдущая)")

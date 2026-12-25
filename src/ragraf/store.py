@@ -552,6 +552,9 @@ CREATE TABLE IF NOT EXISTS chunk_map (
   source_kind TEXT NOT NULL,       -- symbol|file|table|route|doc
   path TEXT, node_id TEXT, start_line INTEGER, end_line INTEGER,
   lang TEXT, tokens INTEGER,
+  -- passage-from-outline: оценка важности пассажа (NULL — не оценивалось).
+  -- Догоняющая миграция в LexVecStore._migrate_doc_role (старые базы).
+  importance REAL,
   PRIMARY KEY (rev_id, chunk_id)
 );
 CREATE INDEX IF NOT EXISTS idx_chunkmap_path ON chunk_map(rev_id, path);

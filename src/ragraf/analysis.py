@@ -1340,6 +1340,249 @@ def _group_payload(graph, conn, rev: str, kn: Knowledge, members: list[str], *,
     return out
 
 
+#: dead-code-precision-compact (24.12.2026): виды рёбер, доказывающие, что
+#: файл ЖИВ, хотя рёбер «файл → файл» (include/literal) на него нет. Замер
+#: круга 2 (MD.Viewer.Windows rev-0001): 3 из 4 кандидатов `dead_code` были
+#: ложными — WindowChrome.cs (Apply зовут 5 файлов, 19 рёбер), MathNodes.cs
+#: (171 рёбро instantiates/references из 6 файлов), Localization.De/Es/Hi/Zh.cs
+#: (partial-класс L, вызов из switch T). file-level «мёртвый» без проверки
+#: связей на СИМВОЛЫ файла — вывод, а не факт.
+DEAD_SYMBOL_EDGE_KINDS = (
+    "calls", "calls_heuristic", "calls_builtin", "instantiates", "extends",
+    "implements", "references", "overrides", "uses_key", "reads_var",
+    "queries", "routes",
+)
+#: Виды узлов-типов для признака partial-класса. НЕ module/namespace:
+#: узел module «MdViewer.App» есть в каждом файле пространства имён, и
+#: совпадение имён делало partial-классом каждый файл (замерено на копии
+#: rev-0001: 4 ложных possibly_dead).
+_DEAD_TYPE_KINDS = ("class", "interface", "trait", "enum", "struct",
+                    "record", "union")
+
+
+def _symbol_incoming_edges(graph, rev: str, paths: list[str]) -> dict[str, dict]:
+    """Входящие рёбра на СИМВОЛЫ файлов-кандидатов из ДРУГИХ файлов.
+
+    Возвращает {path: {"edges": N, "files": [...], "examples": [...]}}.
+    Структурные рёбра (contains/defines) не считаются: они внутри файла.
+    """
+    out: dict[str, dict] = {}
+    if not paths:
+        return out
+    marks = ",".join("?" for _ in paths)
+    kinds = ",".join("?" for _ in DEAD_SYMBOL_EDGE_KINDS)
+    rows = graph.execute(
+        f"""SELECT ndst.path AS dst_path, ndst.name AS dst_name,
+                   ndst.kind AS dst_kind, nsrc.path AS src_path,
+                   nsrc.name AS src_name, e.kind AS edge_kind,
+                   COALESCE(e.evidence_path, nsrc.path) AS evidence_path,
+                   COALESCE(e.evidence_line, 0) AS evidence_line
+              FROM edge e
+              JOIN node ndst ON ndst.rev_id = e.rev_id AND ndst.node_id = e.dst
+              JOIN node nsrc ON nsrc.rev_id = e.rev_id AND nsrc.node_id = e.src
+             WHERE e.rev_id = ? AND e.kind IN ({kinds})
+               AND ndst.path IN ({marks})
+               AND nsrc.path IS NOT NULL AND nsrc.path <> ''
+               AND nsrc.path <> ndst.path""",
+        (rev, *DEAD_SYMBOL_EDGE_KINDS, *paths),
+    ).fetchall()
+    for r in rows:
+        bucket = out.setdefault(str(r["dst_path"]), {
+            "edges": 0, "files": set(), "examples": [], "_seen": set()})
+        bucket["edges"] += 1
+        bucket["files"].add(str(r["src_path"]))
+        key = (str(r["src_path"]), str(r["src_name"]), str(r["edge_kind"]),
+               str(r["dst_name"]))
+        if key not in bucket["_seen"] and len(bucket["examples"]) < 5:
+            bucket["_seen"].add(key)
+            bucket["examples"].append({
+                "src_path": str(r["src_path"]),
+                "src_name": str(r["src_name"]),
+                "kind": str(r["edge_kind"]),
+                "dst_name": str(r["dst_name"]),
+                "dst_kind": str(r["dst_kind"]),
+                "evidence": f"{r['evidence_path']}:{r['evidence_line']}",
+            })
+    for bucket in out.values():
+        bucket["files"] = sorted(bucket.pop("files"))
+        bucket.pop("_seen", None)
+    return out
+
+
+def _partial_info(graph, rev: str, paths: list[str]) -> dict[str, dict]:
+    """Признак partial-класса для файлов-кандидатов.
+
+    partial-класс C# (и аналог в других языках) может быть объявлен в
+    нескольких файлах: у одного файла нет входящих рёбер на один из членов,
+    а вызов идёт в другой. Признак: модификатор `partial` в props узла-типа
+    или то же имя типа в другом файле.
+    """
+    out: dict[str, dict] = {}
+    if not paths:
+        return out
+    kinds = ",".join("?" for _ in _DEAD_TYPE_KINDS)
+    marks = ",".join("?" for _ in paths)
+    rows = graph.execute(
+        f"""SELECT path, name, kind, props FROM node
+             WHERE rev_id = ? AND kind IN ({kinds}) AND path IN ({marks})""",
+        (rev, *_DEAD_TYPE_KINDS, *paths),
+    ).fetchall()
+    for r in rows:
+        path = str(r["path"] or "")
+        try:
+            props = util.loads(r["props"]) if r["props"] else {}
+        except Exception:  # noqa: BLE001 — битые props не должны ронять ответ
+            props = {}
+        mods = [str(m).lower() for m in (props.get("modifiers") or [])]
+        partial = "partial" in mods
+        others: list[str] = []
+        try:
+            for o in graph.execute(
+                    "SELECT DISTINCT path FROM node WHERE rev_id = ? AND kind = ?"
+                    " AND name = ? AND path IS NOT NULL AND path <> ?",
+                    (rev, r["kind"], r["name"], path)):
+                if str(o["path"]) != path:
+                    others.append(str(o["path"]))
+        except Exception:  # noqa: BLE001
+            others = []
+        if partial or others:
+            partial = True
+            bucket = out.setdefault(path, {"partial": True, "classes": [],
+                                           "other_files": set()})
+            bucket["classes"].append(str(r["name"]))
+            bucket["other_files"].update(others)
+    for bucket in out.values():
+        bucket["classes"] = sorted(set(bucket["classes"]))
+        bucket["other_files"] = sorted(bucket["other_files"])
+    return out
+
+
+def _symbol_text_hits(conn, rev: str, name: str, own_path: str,
+                      limit: int = 3) -> list[Ref]:
+    """Упоминания имени символа в тексте ДРУГИХ файлов (FTS + точная подстрока).
+
+    Второй независимый признак для символа, как и для файла: нет входящих
+    вызовов, но имя может встречаться строкой/через отражение/в разметке.
+    FTS-запрос идёт по цельному токену идентификатора (tokenize_for_fts
+    кладёт его в поток), затем проверяется точная подстрока; если FTS молчит —
+    запасной LIKE (как в literal_refs).
+    """
+    text_name = str(name or "").strip()
+    if len(text_name) < 4:
+        return []
+    try:
+        from .lexvec import tokenize_for_fts
+
+        toks = tokenize_for_fts(text_name).split()
+        token = toks[-1].lower() if toks else text_name.lower()
+        hits: list[Ref] = []
+        rows = conn.execute(
+            "SELECT f.chunk_id, f.path, COALESCE(m.start_line, 1) AS start_line"
+            " FROM ft_chunk f LEFT JOIN chunk_map m"
+            " ON m.rev_id = f.rev_id AND m.chunk_id = f.chunk_id"
+            " WHERE f.rev_id = ? AND ft_chunk MATCH ? LIMIT 80",
+            (rev, '"' + token.replace('"', '""') + '"'),
+        ).fetchall()
+        meta = {str(r["chunk_id"]): (str(r["path"] or ""), int(r["start_line"] or 1))
+                for r in rows}
+        for chunk_id, text in _chunk_texts(conn, rev, list(meta)).items():
+            path, start = meta[chunk_id]
+            if path == own_path:
+                continue
+            pos = text.find(text_name)
+            if pos < 0:
+                continue
+            hits.append(Ref(path=path, line=util.text_line(text, pos, start),
+                            kind="symbol_text", target=text_name,
+                            text=_line_around(text, pos)))
+            if len(hits) >= limit:
+                return hits
+        if hits:
+            return hits
+    except Exception:  # noqa: BLE001 — FTS не должен ронять операцию
+        pass
+    try:
+        return _refs_via_like(conn, rev, own_path, text_name, limit)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _dead_symbols_classified(graph, conn, rev: str, kn: Knowledge,
+                             scoped: set[str], limit: int = 200) -> dict:
+    """Символы без входящих вызовов, разделённые по уверенности.
+
+    dead — нет входящих вызовов, имя не упоминается в тексте других файлов и
+    это не платформенный обработчик; possibly_dead — override, конструктор
+    (вызов идёт через instantiates типа) или обработчик On…; имя встречается
+    в тексте других файлов. Возвращает списки и общие счётчики.
+    """
+    rows = graph.execute(
+        "SELECT node_id, kind, name, path, start_line, fqn, props FROM node"
+        " WHERE rev_id = ? AND kind IN ('function', 'method')",
+        (rev,),
+    ).fetchall()
+    called: set[str] = set()
+    for r in graph.execute(
+            "SELECT DISTINCT dst FROM edge WHERE rev_id = ?"
+            " AND kind IN ('calls', 'calls_heuristic', 'calls_builtin')", (rev,)):
+        called.add(str(r["dst"]))
+    dead: list[dict] = []
+    possibly: list[dict] = []
+    for r in rows:
+        node_id = str(r["node_id"])
+        path = str(r["path"] or "")
+        if path not in scoped or node_id in called:
+            continue
+        name = str(r["name"] or "")
+        if kn.entrypoints.get(path):
+            continue
+        try:
+            props = util.loads(r["props"]) if r["props"] else {}
+        except Exception:  # noqa: BLE001
+            props = {}
+        mods = [str(m).lower() for m in (props.get("modifiers") or [])]
+        gnode = str(props.get("grammar_node") or "")
+        base = {
+            "path": path, "line": int(r["start_line"] or 0), "name": name,
+            "kind": str(r["kind"]), "fqn": str(r["fqn"] or ""),
+        }
+        if "override" in mods:
+            possibly.append(dict(base, confidence="possibly_dead",
+                                 reason="override: вызов из базового класса или платформы в графе не виден"))
+            continue
+        if gnode.startswith("constructor"):
+            possibly.append(dict(base, confidence="possibly_dead",
+                                 reason="конструктор: создание объекта идёт через instantiates типа, а не calls конструктора"))
+            continue
+        if name.startswith("On") and len(name) > 2:
+            possibly.append(dict(base, confidence="possibly_dead",
+                                 reason="обработчик события (имя On…): вызов платформы в графе не виден"))
+            continue
+        dead.append(base)
+    # Второй независимый признак для оставшихся: имя в тексте других файлов.
+    final_dead: list[dict] = []
+    for item in dead:
+        hits = _symbol_text_hits(conn, rev, item["name"], item["path"], limit=3)
+        if hits:
+            h = hits[0]
+            possibly.append(dict(
+                item, confidence="possibly_dead",
+                reason=(f"имя встречается в тексте других файлов ({len(hits)}): "
+                        f"{h.path}:{h.line} — возможно, используется динамически"),
+                evidence=[{"path": x.path, "line": x.line} for x in hits[:3]]))
+        else:
+            final_dead.append(dict(
+                item, confidence="dead",
+                reason=("нет входящих вызовов и упоминаний имени в тексте "
+                        "других файлов; проверка статическая")))
+    return {
+        "dead": final_dead[:limit],
+        "dead_total": len(final_dead),
+        "possibly_dead": possibly[:limit],
+        "possibly_dead_total": len(possibly),
+    }
+
+
 def dead_code_report(graph, conn, rev: str, scope: str | None = None, limit: int = 200,
                      check_limit: int = 300, root=None) -> dict:
     """Файлы и подпрограммы без входящих ссылок и вне достижимости.
@@ -1355,6 +1598,13 @@ def dead_code_report(graph, conn, rev: str, scope: str | None = None, limit: int
     Отдельно проверяется достижимость от точек входа. Файл, у которого нет
     входящих ссылок, но который сам является точкой входа (`cgi-bin/import.pl`
     с shebang), мёртвым НЕ объявляется: это как раз рабочий сценарий запуска.
+
+    dead-code-precision-compact (24.12.2026): кандидат классифицируется по
+    уверенности. Файл с входящими рёбрами на свои СИМВОЛЫ из других файлов —
+    `alive` (не мёртвый, причина с примерами); partial-класс без таких рёбер —
+    `possibly_dead` с причиной; только оставшиеся — `dead`. Символы делятся
+    так же (override/конструктор/On… и упоминания имени в тексте — в
+    possibly_dead).
 
     Ограничение `check_limit` названо в ответе полем `checked`: если файлов
     больше, часть остаётся непроверенной, и ответ говорит об этом, а не
@@ -1389,12 +1639,52 @@ def dead_code_report(graph, conn, rev: str, scope: str | None = None, limit: int
         if hits:
             refuted[p] = hits
 
-    dead_files = []
+    # Независимая проверка жизни файла: рёбра на его символы из других файлов
+    # и partial-классы. Без неё file-level «мёртвый» — вывод по неполному
+    # графу (три ложных кандидата на 244-файловом корпусе C#).
+    incoming = _symbol_incoming_edges(graph, rev, checked)
+    partial = _partial_info(graph, rev, checked)
+
+    dead_files, possibly_files, alive_files = [], [], []
     for p in checked:
         if p in refuted:
             continue
         info = kn.files.get(p)
         kinds = sorted({r.kind for r in kn.entrypoints.get(p, [])})
+        inc = incoming.get(p)
+        if inc:
+            ex = inc["examples"][0] if inc["examples"] else {}
+            srcs = inc["files"]
+            alive_files.append({
+                "path": p, "lang": info.lang if info else "",
+                "lines": info.lines if info else 0,
+                "confidence": "alive",
+                "reason": (
+                    f"входящие связи на символы файла из других файлов: "
+                    f"{inc['edges']} рёбер, {len(srcs)} файл(ов); например "
+                    f"{ex.get('src_path', '')} — {ex.get('kind', '')} → "
+                    f"{ex.get('dst_name', '')}"),
+                "incoming_edges": inc["edges"],
+                "incoming_files": srcs[:8],
+                "examples": inc["examples"][:3],
+            })
+            continue
+        pinfo = partial.get(p)
+        if pinfo:
+            classes = ", ".join(pinfo.get("classes") or [])
+            others = pinfo.get("other_files") or []
+            possibly_files.append({
+                "path": p, "lang": info.lang if info else "",
+                "lines": info.lines if info else 0,
+                "confidence": "possibly_dead",
+                "reason": (
+                    f"partial-класс {classes}: объявление разделено между "
+                    f"{len(others)} файл(ами); входящих связей на символы не "
+                    "найдено, но неполный граф смерть не доказывает"),
+                "classes": pinfo.get("classes") or [],
+                "other_files": others[:8],
+            })
+            continue
         if kinds:
             reason = (
                 "исполняемый скрипт ("
@@ -1412,16 +1702,19 @@ def dead_code_report(graph, conn, rev: str, scope: str | None = None, limit: int
                 "lang": info.lang if info else "",
                 "lines": info.lines if info else 0,
                 "entrypoint_kinds": kinds,
+                "confidence": "dead",
                 "reason": reason,
                 "checked": [
                     "рёбра графа с целью этого файла",
                     "литеральные упоминания пути в тексте других файлов",
                     "достижимость от точек входа",
+                    "входящие связи на символы файла из других файлов",
+                    "partial-класс в объявлении",
                 ],
             }
         )
 
-    dead_symbols = _dead_symbols(graph, rev, kn, set(scoped), limit=limit)
+    sym = _dead_symbols_classified(graph, conn, rev, kn, set(scoped), limit=limit)
     return {
         "scope": scope or "весь корпус",
         "files": dead_files[:limit],
@@ -1435,56 +1728,18 @@ def dead_code_report(graph, conn, rev: str, scope: str | None = None, limit: int
             ]}
             for p, refs in sorted(refuted.items())
         ][:limit],
-        "symbols": dead_symbols,
+        "refuted_total": len(refuted),
+        "possibly_dead_files": possibly_files[:limit],
+        "possibly_dead_files_total": len(possibly_files),
+        "alive_files": alive_files[:limit],
+        "alive_files_total": len(alive_files),
+        "alive_files_total": len(alive_files),
+        "symbols": sym["dead"],
+        "symbols_dead_total": sym["dead_total"],
+        "possibly_dead_symbols": sym["possibly_dead"],
+        "possibly_dead_symbols_total": sym["possibly_dead_total"],
         "entrypoints": len(kn.entrypoints),
         "reachable_files": len(kn.reachable),
         "notes": kn.notes,
     }
-
-
-def _dead_symbols(graph, rev: str, kn: Knowledge, scoped: set[str], limit: int = 100) -> list[dict]:
-    """Подпрограммы без входящих вызовов.
-
-    Проверяется только вызываемость по имени: подпрограмма, которую вызывает
-    внешняя система (точка входа платформы, hook, обработчик события),
-    входящих рёбер не имеет и мёртвой НЕ является. Поэтому имена-обработчики
-    и файлы-точки входа исключаются сразу, а в ответе прямо сказано, что
-    проверка статическая.
-    """
-    rows = graph.execute(
-        "SELECT node_id, kind, name, path, start_line, fqn FROM node"
-        " WHERE rev_id = ? AND kind IN ('function', 'method')",
-        (rev,),
-    ).fetchall()
-    called: dict[str, int] = {}
-    edge_rows = graph.execute(
-        "SELECT dst, COUNT(*) AS n FROM edge WHERE rev_id = ?"
-        " AND kind IN ('calls', 'calls_heuristic', 'calls_builtin') GROUP BY dst",
-        (rev,),
-    ).fetchall()
-    for r in edge_rows:
-        called[str(r["dst"])] = int(r["n"])
-
-    out = []
-    for r in rows:
-        node_id = str(r["node_id"])
-        path = str(r["path"] or "")
-        if path not in scoped or called.get(node_id):
-            continue
-        name = str(r["name"] or "")
-        if kn.entrypoints.get(path):
-            continue
-        out.append(
-            {
-                "path": path,
-                "line": int(r["start_line"] or 0),
-                "name": name,
-                "kind": str(r["kind"]),
-                "fqn": str(r["fqn"] or ""),
-                "reason": "нет входящих вызовов в графе; проверка статическая",
-            }
-        )
-        if len(out) >= limit:
-            break
-    return out
 

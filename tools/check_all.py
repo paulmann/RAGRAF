@@ -53,7 +53,7 @@ CORE = [
     # python, каталоги — во временном.
     "test_cpg_telemetry.py",
     "test_cpg_call_names.py", "test_graph_algo.py", "test_capability_consistency.py",
-    "test_text_from_index.py", "test_dedupe.py", "test_ensure.py", "test_ensure_entry_config.py",
+    "test_text_from_index.py", "test_dedupe.py", "test_ensure.py", "test_ensure_entry_config.py", "test_outline_passages.py",
     "test_mcp.py", "test_mcp_compat.py", "test_access_live.py", "test_mcp_http.py",
     # 13.12.2026: `-p` на КАТАЛОГ корпуса. На Windows открытие каталога как файла
     # даёт «Permission denied», и ошибка читается как проблема прав (отчёт клиента
@@ -107,7 +107,7 @@ CORE = [
     "test_fact_recall_ranking.py",
     # Классы срока жизни факта (fact-ttl-classes): TTL_CLASSES, явный ttl_days
     # переопределяет, истечение только скрывает. Набор герметичен.
-    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_ab_journal_v2.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py",
+    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_ab_journal_v2.py", "test_ab_metrics.py", "test_dead_code_candidates.py", "test_symbol_multi_hit.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py",
     # Входы корпуса «код»/«документы» (code-docs-split): суммы входов по
     # формату, doc-only правка — быстрый режим без CPG даже при пустом журнале
     # расхождений. Набор на временном корпусе, реестр подменён.
@@ -160,7 +160,7 @@ CORE = [
     # X4, 09.11.2026: кейсы поведения (шаги, запрет обхода, пин ревизии)
     # и парный прогон по кейсам. Набор герметичен: песочный корпус в
     # %TEMP%, векторы выключены, журнал и состояние гейта свои.
-    "test_quality_cases.py",
+    "test_quality_cases.py", "test_retrieval_metrics.py",
     # X5, 09.11.2026: подготовка корпуса к индексации (preflight: время,
     # слепые зоны, готовность) и единый текст отказа. Набор герметичен:
     # песочный каталог в %TEMP%, индекс строится только для проверки отказа.

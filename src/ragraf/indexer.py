@@ -3141,28 +3141,18 @@ class Indexer:
         if not lang:
             lang = ProjectConfig.language_of_static(path) or "text"
 
+        # passage-from-outline: Markdown и JSON режутся по объявленной структуре
+        # (раздел → подраздел → строки). Адрес пассажа — строки файла,
+        # важность — от уровня структуры. None — структуры нет, окна ниже.
+        if lang in ("markdown", "json"):
+            outlined = _outline_chunks(path, lines, lang, max_lines, max_chars,
+                                       min_lines)
+            if outlined is not None:
+                return outlined
+
         # Текст разрезается на куски по строкам, но каждый кусок дополнительно
         # дробится по символам, если строки оказались длинными.
-        pieces: list[tuple[int, int, list[str]]] = []
-        start = 0
-        while start < len(lines):
-            end = min(start + max_lines, len(lines))
-            block = lines[start:end]
-            # Дробление по символам внутри окна.
-            sub: list[str] = []
-            sub_start = start
-            used = 0
-            for offset, line in enumerate(block):
-                if used + len(line) > max_chars and sub:
-                    pieces.append((sub_start, start + offset - 1, sub))
-                    sub = []
-                    sub_start = start + offset
-                    used = 0
-                sub.append(line)
-                used += len(line) + 1
-            if sub:
-                pieces.append((sub_start, start + len(block) - 1, sub))
-            start = end
+        pieces = _window_pieces(lines, max_lines, max_chars)
 
         out: list[ChunkRec] = []
         for first, last, block in pieces:
@@ -3226,6 +3216,13 @@ class Indexer:
         # в `doc_status` как `degraded`.
         if result.nodes and result.status in ("ok", "degraded"):
             document.chunks = docchunk.chunk_nodes(result.nodes, document.doc_id)
+            # passage-from-outline: Markdown/JSON режутся по структуре файла
+            # (раздел → подраздел → строки), а не по абзацам-узлам. Документный
+            # слой при этом хранит те же пассажи: адрес строк файла + важность.
+            outlined = _document_outline_chunks(rel, raw, result.reader,
+                                                document.doc_id)
+            if outlined is not None:
+                document.chunks = outlined
         # Интервал действия — из явных метаданных (front matter, поля реквизитов).
         # Угадывание по имени файла запрещено: выдуманная дата хуже отсутствующей.
         interval = provenance.parse_interval(rel, raw, result.metadata)
@@ -3242,9 +3239,13 @@ class Indexer:
 
         `source_kind="doc"` — не украшение: по нему `search --kind doc` и
         `doc_search` отличают документ от кода, не заглядывая в расширение.
+        `importance` (passage-from-outline) приходит из `structure` чанка
+        документа, если он там записан (Markdown/JSON); иначе None.
         """
         out: list[ChunkRec] = []
         for chunk in document.chunks:
+            structure = getattr(chunk, "structure", None) or {}
+            imp = structure.get("importance") if isinstance(structure, dict) else None
             out.append(
                 ChunkRec(
                     chunk_id=chunk.chunk_id,
@@ -3258,6 +3259,7 @@ class Indexer:
                     text_hash=util.sha256_text(chunk.text),
                     label=chunk.locator,
                     tokens=chunk.tokens,
+                    importance=(float(imp) if isinstance(imp, (int, float)) else None),
                 )
             )
         return out
@@ -3630,3 +3632,449 @@ def revision_counter_check(graph_conn, control_conn, rev_id: str) -> dict:
             "journal": "отчёт индексатора: report.files/nodes/edges = те же табличные числа",
         },
     }
+
+# ---------------------------------------------------------------------------
+# passage-from-outline: резка текста по объявленной структуре (Markdown, JSON)
+#
+# Замер/идея 02.12.2026 (GitHub): окно по длине рвёт раздел посередине,
+# ссылка ведёт в середину абзаца. Правило: раздел, который влезает, — один
+# пассаж; крупный раздел — между пунктами под его заголовками; единица
+# крупнее — между строками. У пассажа два обязательных поля: адрес (файл и
+# строки) и оценка важности (детерминированная функция уровня структуры).
+# ---------------------------------------------------------------------------
+
+def _window_pieces(lines, max_lines: int, max_chars: int):
+    """Куски строк по длине: не больше max_lines строк и max_chars символов.
+
+    Та же логика, что прежний оконный путь `_text_chunks`: сначала окно по
+    строкам, внутри — дробление по символам, если строки длинные. Возвращает
+    [(первая_строка_0based, последняя_строка_0based, список_строк)].
+    """
+    pieces = []
+    start = 0
+    while start < len(lines):
+        end = min(start + max_lines, len(lines))
+        block = lines[start:end]
+        sub = []
+        sub_start = start
+        used = 0
+        for offset, line in enumerate(block):
+            if used + len(line) > max_chars and sub:
+                pieces.append((sub_start, start + offset - 1, sub))
+                sub = []
+                sub_start = start + offset
+                used = 0
+            sub.append(line)
+            used += len(line) + 1
+        if sub:
+            pieces.append((sub_start, start + len(block) - 1, sub))
+        start = end
+    return pieces
+
+
+def _line_sizes(lines):
+    """Префиксные суммы длин строк: размер диапазона [a, b) за O(1)."""
+    prefix = [0]
+    for line in lines:
+        prefix.append(prefix[-1] + len(line) + 1)
+    return prefix
+
+
+def _outline_importance(level: int) -> float:
+    """Оценка важности пассажа по уровню структуры (детерминированно).
+
+    Markdown: H1 1.0, H2 0.85, H3 0.7, H4 0.55, H5 0.4, H6 0.25 (шаг 0.15);
+    преамбула/файл без заголовков (уровень 0) — 0.5; ниже 0.2 не опускается.
+    JSON-члены верхнего уровня — 0.9 (см. `_outline_chunks_json`).
+    """
+    if level <= 0:
+        return 0.5
+    return round(max(0.2, 1.0 - 0.15 * (level - 1)), 3)
+
+
+def _outline_window_chunks(path: str, lines, first: int, last_excl: int,
+                           lang: str, max_lines: int, max_chars: int,
+                           min_lines: int, importance, label: str):
+    """Лист крупнее лимита: окна по строкам с адресом и важностью секции."""
+    slice_lines = lines[first:last_excl]
+    out = []
+    for sub_first, sub_last, block in _window_pieces(slice_lines, max_lines,
+                                                     max_chars):
+        a = first + sub_first
+        b = first + sub_last
+        body = "\n".join(block)
+        if len(block) < min_lines and out:
+            prev = out[-1]
+            prev.text = f"{prev.text}\n{body}"
+            prev.end_line = b + 1
+            prev.text_hash = util.sha256_text(prev.text)
+            continue
+        out.append(
+            ChunkRec(
+                chunk_id=util.stable_id("text_window", path, a, max_chars),
+                source_kind="file", path=path, node_id=None,
+                start_line=a + 1, end_line=b + 1, lang=lang,
+                text=body, text_hash=util.sha256_text(body),
+                label=label, importance=importance,
+            )
+        )
+    return out
+
+
+def _outline_span(path: str, lines, first: int, last_excl: int, lang: str,
+                  label: str, importance: float):
+    """Пассаж-диапазон [first, last_excl): адрес по строкам файла."""
+    body = "\n".join(lines[first:last_excl])
+    return ChunkRec(
+        chunk_id=util.stable_id("outline", path, first, last_excl - 1),
+        source_kind="file", path=path, node_id=None,
+        start_line=first + 1, end_line=last_excl, lang=lang,
+        text=body, text_hash=util.sha256_text(body),
+        label=label, importance=importance,
+    )
+
+
+def _md_headings(lines):
+    """Заголовки ATX вне блоков ```/~~~: [(строка, уровень, текст)]."""
+    import re
+
+    heading_re = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+    fence_re = re.compile(r"^[ \t]*(```|~~~)")
+    out = []
+    in_fence = False
+    for idx, line in enumerate(lines):
+        if fence_re.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = heading_re.match(line)
+        if m:
+            out.append((idx, len(m.group(1)), m.group(2).strip()))
+    return out
+
+
+def _md_tree(lines):
+    """Дерево разделов Markdown: узел {start, end, level, title, children}.
+
+    Конец узла (end, исключительно) — строка следующего заголовка того же или
+    более высокого уровня либо конец файла. Дети — подразделы (заголовки
+    глубже). Корень: start=0, end=len(lines), level=0.
+    """
+    root = {"start": 0, "end": len(lines), "level": 0, "title": "",
+            "children": []}
+    stack = [root]
+    for idx, level, title in _md_headings(lines):
+        node = {"start": idx, "end": len(lines), "level": level, "title": title,
+                "children": []}
+        while len(stack) > 1 and stack[-1]["level"] >= level:
+            closed = stack.pop()
+            closed["end"] = idx
+        stack[-1]["children"].append(node)
+        stack.append(node)
+    return root
+
+
+def _outline_chunks_md(path: str, lines, max_lines: int, max_chars: int,
+                       min_lines: int):
+    """Пассажи Markdown по разделам. [] — нечего резать (пусто)."""
+    root = _md_tree(lines)
+    prefix = _line_sizes(lines)
+    out = []
+
+    def fits(first: int, last_excl: int) -> bool:
+        return ((last_excl - first) <= max_lines
+                and (prefix[last_excl] - prefix[first]) <= max_chars)
+
+    def walk(node, path_titles):
+        first, last = node["start"], node["end"]
+        if first >= last:
+            return
+        titles = path_titles + ([node["title"]] if node["title"] else [])
+        chain = list(titles or ([node["children"][0]["title"]]
+                                if node["children"] else []))
+        label = " › ".join(chain)
+        if fits(first, last):
+            rec = _outline_span(path, lines, first, last, "markdown",
+                                label, _outline_importance(node["level"]))
+            rec._outline_chain = chain  # type: ignore[attr-defined]
+            rec._outline_level = node["level"]  # type: ignore[attr-defined]
+            out.append(rec)
+            return
+        children = node["children"]
+        if not children:
+            make = len(out)
+            out.extend(_outline_window_chunks(
+                path, lines, first, last, "markdown", max_lines, max_chars,
+                min_lines, _outline_importance(node["level"]), label))
+            _tag_outline_parts(out[make:], titles, node["level"],
+                               _line_locator(path, first, last))
+            return
+        own_end = children[0]["start"]
+        rest = list(children)
+        if 0 < own_end - first < min_lines:
+            # Только заголовок (короче min_lines): приписываем его первому
+            # подразделу — адрес остаётся непрерывным, огрызок не создаётся.
+            child = rest[0]
+            merged = dict(child)
+            merged["start"] = first
+            rest = rest[1:]
+            walk(merged, titles)
+        elif own_end > first:
+            if fits(first, own_end):
+                rec = _outline_span(
+                    path, lines, first, own_end, "markdown", label,
+                    _outline_importance(node["level"]))
+                rec._outline_chain = list(titles)  # type: ignore[attr-defined]
+                rec._outline_level = node["level"]  # type: ignore[attr-defined]
+                out.append(rec)
+            else:
+                make = len(out)
+                out.extend(_outline_window_chunks(
+                    path, lines, first, own_end, "markdown", max_lines,
+                    max_chars, min_lines, _outline_importance(node["level"]),
+                    label))
+                _tag_outline_parts(out[make:], titles, node["level"],
+                                   _line_locator(path, first, own_end))
+        for child in rest:
+            walk(child, titles)
+
+    walk(root, [])
+    return out
+
+
+def _json_member_spans(lines, text: str):
+    """Члены верхнего уровня JSON: ([(первая, последняя_строк_0based)], вид корня).
+
+    Границы ищутся по строкам сканером с учётом строк и экранов: ключи
+    объектов (вид корня "{") или элементы массива ("[") на глубине 1. None —
+    границы не выделяются (однострочный/невалидный документ — окна).
+    """
+    n = len(text)
+    i = 0
+    while i < n and text[i] in " \t\r\n":
+        i += 1
+    if i >= n or text[i] not in "{[":
+        return None
+    root_kind = text[i]
+    starts = []
+    depth = 1
+    in_str = False
+    esc = False
+    expect = True
+    line = text.count("\n", 0, i)
+    root_close_line = None
+    j = i + 1
+    while j < n:
+        ch = text[j]
+        if ch == "\n":
+            line += 1
+            j += 1
+            continue
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            j += 1
+            continue
+        if ch == '"':
+            if depth == 1 and expect:
+                starts.append(line)
+                expect = False
+            in_str = True
+            j += 1
+            continue
+        if ch in "{[":
+            if depth == 1 and expect:
+                starts.append(line)
+                expect = False
+            depth += 1
+            j += 1
+            continue
+        if ch in "}]":
+            depth -= 1
+            if depth == 0:
+                root_close_line = line
+                break
+            j += 1
+            continue
+        if ch == "," and depth == 1:
+            expect = True
+            j += 1
+            continue
+        if ch == ":" and depth == 1:
+            j += 1
+            continue
+        if depth == 1 and expect and ch not in " \t\r":
+            starts.append(line)
+            expect = False
+        j += 1
+    if root_close_line is None or not starts:
+        return None
+    spans = []
+    for k, st in enumerate(starts):
+        end = starts[k + 1] - 1 if k + 1 < len(starts) else root_close_line - 1
+        if end < st:
+            return None
+        spans.append((st, end))
+    return spans, root_kind
+
+
+def _outline_chunks_json(path: str, lines, max_lines: int, max_chars: int,
+                         min_lines: int):
+    """Пассажи JSON по членам верхнего уровня. None — окна как раньше."""
+    import json
+    import re
+
+    text = "\n".join(lines)
+    try:
+        json.loads(text)
+    except Exception:  # noqa: BLE001 — JSONL или невалидный: окна
+        return None
+    prefix = _line_sizes(lines)
+    total = len(lines)
+    if total <= max_lines and prefix[total] <= max_chars:
+        return [_outline_span(path, lines, 0, total, "json", "", 0.9)]
+    parsed = _json_member_spans(lines, text)
+    if not parsed:
+        return None
+    spans, root_kind = parsed
+
+    def member_label(start: int, index: int) -> str:
+        if root_kind == "{":
+            m = re.match(r'^\s*"((?:[^"\\]|\\.)*)"\s*:', lines[start])
+            if m:
+                return m.group(1)
+        return f"[{index}]"
+
+    out = []
+    for idx, (a, b) in enumerate(spans):
+        label = member_label(a, idx)
+        if ((b - a + 1) <= max_lines
+                and (prefix[b + 1] - prefix[a]) <= max_chars):
+            out.append(_outline_span(path, lines, a, b + 1, "json", label, 0.9))
+        else:
+            out.extend(_outline_window_chunks(
+                path, lines, a, b + 1, "json", max_lines, max_chars, min_lines,
+                0.9, label))
+    return out
+
+
+def _outline_chunks(path: str, lines, lang: str, max_lines: int,
+                    max_chars: int, min_lines: int):
+    """Пассажи по структуре документа. None — структуры нет (окна)."""
+    if lang == "markdown":
+        return _outline_chunks_md(path, lines, max_lines, max_chars, min_lines)
+    if lang == "json":
+        return _outline_chunks_json(path, lines, max_lines, max_chars, min_lines)
+    return None
+
+
+def _line_locator(path: str, first: int, last_excl: int) -> str:
+    """Локатор-строки пути: `path:a` или `path:a-b` (1-based, включительно)."""
+    from .docnode import make_line
+
+    return make_line(path, first + 1, max(first + 1, last_excl))
+
+
+def _tag_outline_parts(recs, chain, level: int, part_of: str) -> None:
+    """Пометить окна разрезанного раздела: цепочка, уровень, часть узла."""
+    for rec in recs:
+        rec._outline_chain = list(chain)  # type: ignore[attr-defined]
+        rec._outline_level = level  # type: ignore[attr-defined]
+        rec._outline_part_of = part_of  # type: ignore[attr-defined]
+
+
+def _document_outline_chunks(rel: str, raw: bytes, reader: str, doc_id: str):
+    """Пассажи Markdown/JSON для документного слоя (passage-from-outline).
+
+    Возвращает список `docchunk.DocChunk` или None (не тот формат / нет
+    структуры). Раздел, влезающий в бюджет секции (`docchunk.BUDGETS`), —
+    один пассаж с адресом строк файла и важностью; крупный делится
+    подразделами и строками. Части разрезанного раздела несут `part_of` и
+    `structure.heading_chain` (валидатор слоя и `doc_get` это проверяют).
+    """
+    from pathlib import Path as _Path
+
+    suffix = _Path(rel).suffix.lower()
+    if reader == "text" and suffix in (".md", ".markdown"):
+        lang = "markdown"
+    elif reader in ("json", "data") and suffix == ".json":
+        lang = "json"
+    else:
+        return None
+    text = textdec.decode(raw, rel)[0]
+    lines = text.splitlines()
+    if not lines:
+        return None
+    from . import docchunk as _docchunk
+    from . import docread as _docread
+    from .docnode import make_line
+
+    # Бюджет пассажа — ЦЕЛЕВОЙ минимум секции документного слоя (500 токенов
+    # ≈ 2100 символов): замер §4a показал, что пассаж во весь бюджет секции
+    # (1200 токенов) укрупняет документные чанки настолько, что auto-режим
+    # теряет вопрос R08 (6/10 против базы 7/10); при меньшем бюджете раздел,
+    # который влезает, по-прежнему один пассаж, а крупный делится подразделами.
+    max_tokens = _docchunk.BUDGETS.get("section", (300, 1200))[0]
+    max_chars = int(max_tokens * _docchunk.CHARS_PER_TOKEN)
+    passages = _outline_chunks(rel, lines, lang, 120, max_chars, 3)
+    if not passages:
+        return None
+    out = []
+    for p in passages:
+        first = int(p.start_line)
+        last = int(p.end_line)
+        locator = make_line(rel, first, last)
+        part_of = str(getattr(p, "_outline_part_of", "") or "")
+        if lang == "markdown":
+            chain = list(getattr(p, "_outline_chain", []) or [])
+            structure = {
+                "heading_chain": chain,
+                "level": int(getattr(p, "_outline_level", 0) or 0),
+                "importance": float(p.importance or 0.0),
+            }
+            if part_of:
+                structure["part_of"] = part_of
+            if not chain:
+                structure["no_heading_reason"] = "в документе нет заголовков"
+            kind = "section"
+        else:
+            key = str(p.label or "")
+            parent = "/"
+            if part_of:
+                parent = "/" if key.startswith("[") else f"/{key}"
+            structure = {
+                "key": key,
+                "parent_path": parent,
+                "importance": float(p.importance or 0.0),
+                "no_heading_reason": "структурированные данные: разделов нет",
+            }
+            if part_of:
+                structure["part_of"] = part_of
+            kind = "record"
+        provenance = {
+            "reader": reader or "text",
+            "reader_version": getattr(_docread, "READER_VERSION", "docread/1"),
+            "budget_max_tokens": max_tokens,
+            "tokens_estimate": f"ceil(chars/{_docchunk.CHARS_PER_TOKEN})",
+            "outline": "passage-from-outline",
+        }
+        out.append(_docchunk.DocChunk(
+            chunk_id=util.stable_id("outline_doc", rel, first, last),
+            doc_id=doc_id,
+            path=rel,
+            locator=locator,
+            kind=kind,
+            text=p.text,
+            tokens=_docchunk.estimate_tokens(p.text),
+            part_of=part_of,
+            structure=structure,
+            provenance=provenance,
+            start_line=first,
+            end_line=last,
+        ))
+    return out

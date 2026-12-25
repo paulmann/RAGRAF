@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -121,10 +122,138 @@ def args_digest(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
 
+#: Признак вызова без аргументов и значимых опций — вместо пустой строки.
+NO_ARGS = "no_args"
+
+
+def _short_value(value, limit: int = 48) -> str:
+    """Короткое значение для читаемой метки аргументов (не для хеша)."""
+    if isinstance(value, bool):
+        text = "true" if value else "false"
+    elif isinstance(value, (int, float)):
+        text = str(value)
+    elif isinstance(value, str):
+        text = " ".join(value.strip().split())
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str,
+                              separators=(",", ":"))
+        except Exception:  # noqa: BLE001 — метка не должна ломать запись
+            text = str(value)
+    if len(text) > limit:
+        text = text[:limit - 1] + "…"
+    return text
+
+
+def call_signature(args: tuple | list | None,
+                   kwargs: dict | None) -> tuple[str, str]:
+    """Каноническая подпись вызова `(canonical_json, метка)`.
+
+    Замер круга 2 (24.12.2026): `facade._measure` брал аргументы только из
+    первого ПОЗИЦИОННОГО аргумента, а CLI вызывает операции kwargs — у 14 из
+    50 строк `args_digest` был sha256 пустой строки, и запрос по журналу не
+    воспроизводился (два `repo_map` с разными detail/budget имели один digest).
+
+    Канонический JSON включает позиционные аргументы (в порядке вызова) и
+    kwargs по ключам; значения `None` не входят — «не передано» и «передано
+    None» для операции одно и то же. Читаемая метка называет значимые опции
+    (`detail=normal; budget_tokens=2000; scope=...`) и служит для глаза; хеш
+    считается по каноническому JSON. Вызов без аргументов и опций даёт пустой
+    канонический JSON и метку `no_args` — явный признак, а не пустая строка.
+    """
+    pos = list(args or ())
+    kw = {str(k): v for k, v in (kwargs or {}).items() if v is not None}
+    if not pos and not kw:
+        return "", NO_ARGS
+    canonical = json.dumps({"args": pos, "kwargs": kw}, ensure_ascii=False,
+                           sort_keys=True, default=str, separators=(",", ":"))
+    parts = [f"arg{i}={_short_value(v)}" for i, v in enumerate(pos)]
+    parts += [f"{k}={_short_value(kw[k])}" for k in sorted(kw)]
+    label = "; ".join(parts)
+    if len(label) > 200:
+        label = label[:199] + "…"
+    return canonical, label
+
+
+def _phase_source(explicit: str, env_value: str) -> str:
+    """Откуда взята метка: явный параметр (CLI) / окружение / нет значения."""
+    if str(explicit or "").strip():
+        return "cli"
+    if str(env_value or "").strip():
+        return "env"
+    return "none"
+
+
+#: Формат номера вопроса замера: Q01…Q999 (регистр не важен — стенды пишут q1).
+_QUERY_ID_RE = re.compile(r"^[Qq]\d{1,3}$")
+#: Явная пометка «имя-метка, а не номер вопроса»: `named: <что угодно>`.
+_NAMED_PREFIX = "named:"
+
+
+def classify_query_id(value) -> str:
+    """Вид метки вопроса: qnn (Q01…Q999) / named (явно помечена) / missing / label.
+
+    Полнота журнала (`journal_completeness`) считает любой непустой query_id
+    заполненным, поэтому «-» и свободный текст выглядели как метка вопроса
+    (замер круга 2: completeness 1.0 при 16 «-» и 1 «Mermaid known gaps»,
+    Qnn — только у 33/50). Эта классификация отделяет соответствие формату
+    от заполненности: «-» и пусто — missing; свободный текст — label
+    (предупреждение с перечнем), явная пометка `named: …` — named.
+    """
+    text = str(value or "").strip()
+    if not text or text == "-":
+        return "missing"
+    if _QUERY_ID_RE.match(text):
+        return "qnn"
+    if text.lower().startswith(_NAMED_PREFIX):
+        return "named"
+    return "label"
+
+
+def query_id_stats(rows: list[dict], *, allow_label: bool = False) -> dict:
+    """Статистика соответствия query_id формату по строкам журнала.
+
+    `conformance` — доля строк с query_id из Qnn или явно помеченных `named:`;
+    при `allow_label=True` свободные метки тоже считаются допустимыми (флаг
+    `ab_audit --allow-label`). «-» и пусто всегда missing.
+    Возвращает счётчики и перечень свободных меток с числом строк.
+    """
+    counts = {"qnn": 0, "named": 0, "missing": 0, "label": 0}
+    labels: dict[str, int] = {}
+    for row in rows:
+        kind = classify_query_id(row.get("query_id"))
+        if kind == "label" and allow_label:
+            counts["named"] += 1
+            continue
+        counts[kind] += 1
+        if kind == "label":
+            key = str(row.get("query_id") or "").strip()
+            labels[key] = labels.get(key, 0) + 1
+    total = len(rows)
+    conforming = counts["qnn"] + counts["named"]
+    return {
+        "total": total,
+        "conforming": conforming,
+        "conformance": round(conforming / total, 4) if total else None,
+        "qnn": counts["qnn"],
+        "named": counts["named"],
+        "missing": counts["missing"],
+        "label_count": counts["label"],
+        "labels": dict(sorted(labels.items())),
+    }
+
+
+def query_id_conformance(rows: list[dict], *, allow_label: bool = False) -> float | None:
+    """Доля строк с query_id из Qnn или named: (None — строк нет)."""
+    return query_id_stats(rows, allow_label=allow_label)["conformance"]
+
+
 def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
            rev: str, exit_code: int, phase: str = "", query_id: str = "",
            args_text: str = "", extra: dict | None = None,
-           hits: int | None = None, accepted: int | None = None) -> dict:
+           hits: int | None = None, accepted: int | None = None,
+           args_canonical: str | None = None, args_label: str = "",
+           phase_source: str = "", query_id_source: str = "") -> dict:
     """Дописать одну запись журнала. Возвращает запись (её же пишет в файл).
 
     `hits` — число элементов выдачи (None — не применимо, например у `ensure`);
@@ -132,6 +261,12 @@ def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
     Пустые `phase`/`query_id` берутся из окружения (RAGRAF_PHASE/
     RAGRAF_QUERY_ID) — контекст A/B v2 ставится окружением, а не повтором в
     каждом вызове.
+
+    `args_canonical` — канонический JSON args+kwargs (см. call_signature):
+    если задан, `args_digest` считается по нему, а пустая строка означает
+    вызов без аргументов → `args_digest="no_args"`; `args_label` — читаемая
+    сводка опций. Без `args_canonical` поведение прежнее (`args_text`).
+    `phase_source`/`query_id_source` называют источник метки: cli / env / none.
     """
     path = target()
     if path is None:
@@ -139,10 +274,23 @@ def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
     text = payload or ""
     chars = len(text)
     tokens, method = count_tokens(text)
+    explicit_phase = str(phase or "").strip()
+    explicit_query = str(query_id or "").strip()
+    if args_canonical is not None:
+        if args_canonical == "":
+            digest = NO_ARGS
+            label = args_label or NO_ARGS
+        else:
+            digest = args_digest(args_canonical)
+            label = args_label
+    else:
+        digest = args_digest(args_text)
+        label = args_label
     entry = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "op": op,
-        "args_digest": args_digest(args_text),
+        "args_digest": digest,
+        "args_label": label,
         "chars": chars,
         "tokens": tokens,
         "tokens_method": method,
@@ -151,8 +299,10 @@ def record(*, op: str, payload: str, ms: float, found: bool, stale: bool,
         "stale": bool(stale),
         "rev": str(rev or ""),
         "exit_code": int(exit_code),
-        "phase": str(phase or "").strip() or context_phase(),
-        "query_id": str(query_id or "").strip() or context_query(),
+        "phase": explicit_phase or context_phase(),
+        "query_id": explicit_query or context_query(),
+        "phase_source": phase_source or _phase_source(explicit_phase, context_phase()),
+        "query_id_source": query_id_source or _phase_source(explicit_query, context_query()),
         "hits": None if hits is None else int(hits),
         "accepted": None if accepted is None else (1 if accepted else 0),
     }

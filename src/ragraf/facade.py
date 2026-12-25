@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json as _json
 import os
 import re
@@ -584,6 +585,17 @@ FACT_LIST_KEYS = (
     "used_missing", "unused", "name_links", "write_paths", "case_mismatch",
     "changed", "added", "removed", "sources", "dynamic_sql",
 )
+
+#: symbol-exact-first-multi-hit (24.12.2026): виды узлов-типов для точного
+#: совпадения «по имени типа» (раньше `symbol Cli` отдавал 50 попаданий по
+#: вхождению в fqn без приоритета — 34 916 символов на один запрос).
+SYMBOL_TYPE_KINDS = ("class", "interface", "trait", "enum", "struct",
+                     "record", "union", "type_alias", "module")
+#: Сколько попаданий ещё отдаются полными записями; больше — компактный вид
+#: (точный элемент полностью, остальные строкой `name — kind — path:line`).
+SYMBOL_COMPACT_THRESHOLD = 10
+#: Сколько точных элементов в компактном виде остаются полными записями.
+SYMBOL_COMPACT_FULL_MAX = 5
 
 #: Отбор чанков для сверки «код ↔ база» (db_cross). Фразовый запрос FTS по
 #: ключевым словам SQL: полный проход текста на BWO (101 957 чанков) занимал
@@ -1304,23 +1316,30 @@ class Facade:
             except Exception as exc:   # ошибка операции пишется в журнал и прокидывается
                 error = f"{type(exc).__name__}"
                 self._record(name, 0.0, {}, error, args, kwargs)
-                self._measure(name, {}, (time.perf_counter() - t0) * 1000.0, error, args)
+                self._measure(name, {}, (time.perf_counter() - t0) * 1000.0, error, args, kwargs)
                 raise
             elapsed = (time.perf_counter() - t0) * 1000.0
             self._record(name, elapsed, data, None, args, kwargs)
-            self._measure(name, data, elapsed, None, args)
+            self._measure(name, data, elapsed, None, args, kwargs)
             return data
 
         return wrapped
 
     def _measure(self, name: str, data: dict, elapsed_ms: float,
-                 error: str | None, args: tuple) -> None:
+                 error: str | None, args: tuple, kwargs: dict | None = None) -> None:
         """Дописать запись в журнал замера (W7), если он включён.
 
         Запись делается ДО возврата ответа: агент, прервавший вывод, всё равно
         оставляет след. Ошибка самой записи не глушится — она попадает в
         stderr, потому что «включил замер и не увидел записей» — это дефект
         инструмента, а не агента.
+
+        measure-args-digest-kwargs (24.12.2026): args_digest считается по
+        каноническому JSON args+kwargs (CLI вызывает операции kwargs, и
+        прежний args_text из первого позиционного аргумента давал sha256
+        пустой строки у 14/50 строк). args_label называет опции для глаза:
+        detail=normal; budget_tokens=2000. Вызов без аргументов — явный
+        признак no_args.
         """
         try:
             from . import measure as measure_mod
@@ -1329,8 +1348,10 @@ class Facade:
                 return
             payload = util.dumps(data or {}) if isinstance(data, dict) else str(data or "")
             op = name[3:] if name.startswith("op_") else name
-            primary = str(args[0]) if args and isinstance(args[0], (str, int)) else ""
+            canonical, label = measure_mod.call_signature(args, kwargs)
             found = bool((data or {}).get("found")) if isinstance(data, dict) else False
+            phase_explicit = str(self.measure_phase or "").strip()
+            query_explicit = str(self.measure_query or "").strip()
             measure_mod.record(
                 op=op, payload=payload, ms=elapsed_ms,
                 found=found,
@@ -1338,7 +1359,13 @@ class Facade:
                 rev=str((data or {}).get("index_rev") or "") if isinstance(data, dict) else "",
                 exit_code=1 if error else 0,
                 phase=self.measure_phase, query_id=self.measure_query,
-                args_text=primary, extra={"error": error} if error else None,
+                args_text=args[0] if args and isinstance(args[0], (str, int)) else "",
+                args_canonical=canonical, args_label=label,
+                phase_source="cli" if phase_explicit else (
+                    "env" if measure_mod.context_phase() else "none"),
+                query_id_source="cli" if query_explicit else (
+                    "env" if measure_mod.context_query() else "none"),
+                extra={"error": error} if error else None,
                 hits=result_hits(data if isinstance(data, dict) else None),
                 accepted=1 if (found and not error) else 0,
             )
@@ -1673,14 +1700,35 @@ class Facade:
             facts, spans, chars = summarize_result(data)
             saved_chars = self._saved_chars(data)
             # Первичный аргумент — самая содержательная часть вызова: имя
-            # символа, таблицы, поисковый запрос. Для операций без аргумента
-            # (index_status, repo_map) он пуст — это норма.
+            # символа, таблицы, поисковый запрос. CLI передаёт их kwargs, а не
+            # позиционно (measure-args-digest-kwargs), поэтому при пустом
+            # позиционном аргументе берётся значимый именованный; если нет и
+            # его — подпись опций вызова (`limit=50`) или no_args, а не пустая
+            # строка.
             primary = ""
             if args:
                 first = args[0]
                 if isinstance(first, (str, int)):
                     primary = str(first)
-            arg_hash, arg_digest = normalize_arg(primary)
+            if not primary and kwargs:
+                for _key in ("name", "fqn", "target", "table", "text", "query",
+                             "symbol", "doc", "path", "scope"):
+                    _val = kwargs.get(_key)
+                    if isinstance(_val, (str, int)) and str(_val).strip():
+                        primary = str(_val)
+                        break
+            if primary:
+                arg_hash, arg_digest = normalize_arg(primary)
+            else:
+                from . import measure as measure_mod
+
+                _canon, _label = measure_mod.call_signature(args, kwargs)
+                if _canon:
+                    arg_hash = hashlib.sha1(
+                        _canon.encode("utf-8")).hexdigest()[:12]
+                    arg_digest = _label[:60]
+                else:
+                    arg_hash, arg_digest = "", measure_mod.NO_ARGS
             # Метрики P2-4: ответ с пометкой устаревания и честное «не найдено»
             # без ошибки. Считаются здесь, потому что только обёртка видит
             # ПОЛНЫЙ ответ (`stale_warnings` и `found`).
@@ -4482,13 +4530,56 @@ class Facade:
                 "журнал прогонов не прочитан: " + str(journal.get("error")))
 
     def op_symbol(self, name: str, path: str | None = None, limit: int = 20,
-                  answer: bool = False) -> dict:
-        """2. Символ: вид, файл, строки, сигнатура."""
+                  answer: bool = False, full: bool = False) -> dict:
+        """2. Символ: вид, файл, строки, сигнатура.
+
+        symbol-exact-first-multi-hit (24.12.2026): точное совпадение идёт
+        первым (полное имя → имя типа → имя символа → файл с тем же именем),
+        остальные совпадения при большом числе — одной строкой
+        `name — kind — path:line`; в ответе сказано, что совпадение неточное
+        и сколько всего попаданий. `full=True` (CLI `--full`) возвращает
+        полные записи всех попаданий, как раньше.
+        """
         env = self.make_env("symbol")
         rev = self.current_rev()
         if not rev:
             return self._no_index(env)
-        rows = self._symbol_rows(rev, name, path, limit)
+        exact_raw, match_kind = self._symbol_exact_rows(rev, name, path, limit)
+        exact_rows = self._symbol_items(exact_raw)
+        # Остальные совпадения по вхождению — нужны, когда попаданий много:
+        # точный элемент первым, остальные свёрнутым списком.
+        like_rows: list[dict] = []
+        like_count = 0
+        if exact_rows:
+            exact_ids = {str(r.get("node_id") or "") for r in exact_rows}
+            like_count = self._symbol_like_count(rev, name)
+            # LIKE-совпадения, уже вошедшие в точные, не дублируются; файл
+            # с тем же основанием (Cli → Cli.cs) — «ближайшее точное», поэтому
+            # остальные совпадения всё равно показываются.
+            total = max(like_count, len(exact_rows))
+            if match_kind == "exact_file" or total > SYMBOL_COMPACT_THRESHOLD:
+                room = max(0, int(limit) + len(exact_rows))
+                like_rows = [r for r in self._symbol_like_items(
+                    rev, name, room + len(exact_ids))
+                    if str(r.get("node_id") or "") not in exact_ids]
+        else:
+            like_rows = self._symbol_rows(rev, name, path, limit)
+            if like_rows:
+                match_kind = "class_method" if "::" in name else "substring"
+            else:
+                match_kind = "none"
+            total = len(like_rows)
+            if like_rows:
+                total = max(total, self._symbol_like_count(rev, name))
+        rows: list = []
+        if exact_rows:
+            rows = list(exact_rows)
+            if match_kind == "exact_file" or max(like_count, len(rows)) > SYMBOL_COMPACT_THRESHOLD:
+                rows.extend(like_rows[:max(0, int(limit) - len(rows))])
+            total = max(total, len(rows))
+        elif like_rows:
+            rows = list(like_rows)
+            total = max(total, len(rows))
         if not rows:
             env.found = False
             env.extra["suggest"] = ["search", "live_read"]
@@ -4496,7 +4587,6 @@ class Facade:
             if answer:
                 self._answer_mode(env, f"Символ «{name}» не найден", [])
             return env.to_dict()
-        env.result = rows
         # W3: копии в `symbol` идут после канона. Замер 30.11.2026: из 43 строк
         # 4 адреса были из `_ab`, 10 — из `probe-all`, при 45 копиях одного
         # `Form1.cs`. Состав ответа не меняется: копия видна, но ниже и с полем
@@ -4508,8 +4598,10 @@ class Facade:
             copies = canon_mod.apply_penalty(rows, notes)
             if copies:
                 # Сортировка УСТОЙЧИВАЯ и только по признаку копии: исходный
-                # порядок `_symbol_rows` (объявление раньше ссылки) сохраняется,
-                # иначе правка переставила бы смысл ответа ради формы.
+                # порядок (объявление раньше ссылки) сохраняется, иначе правка
+                # переставила бы смысл ответа ради формы. Точные совпадения
+                # (стоящие первыми) при этом остаются впереди: копией точный
+                # элемент не считается.
                 rows[:] = sorted(rows, key=lambda r: 1 if r.get("copy_of") else 0)
                 env.extra["copies_in_answer"] = copies
                 env.limits.append(
@@ -4525,14 +4617,154 @@ class Facade:
         # пути нет вовсе (`indexer._build_facts`), а пустая строка в
         # `stale_paths` дала бы пометку «устарело» без файла.
         self.attach_stale(env, [r["path"] for r in rows if r.get("path")])
+        exact_n = len(exact_rows)
+        inexact = match_kind in ("exact_file", "substring")
+        compact = (not full) and (len(rows) > SYMBOL_COMPACT_THRESHOLD or
+                                  (match_kind == "exact_file" and len(rows) > exact_n))
+        if compact:
+            shown_full = (exact_rows[:SYMBOL_COMPACT_FULL_MAX] if exact_rows
+                          else rows[:1])
+            full_ids = {id(r) for r in shown_full}
+            compact_items: list = list(shown_full)
+            for r in rows:
+                if id(r) in full_ids:
+                    continue
+                path_s = str(r.get("path") or "")
+                where = f"{path_s}:{r.get('start_line')}" if path_s else "(внешний)"
+                compact_items.append(
+                    f"{r.get('name')} — {r.get('kind')} — {where}")
+            more = max(0, int(total) - len(rows))
+            if more:
+                compact_items.append(f"ещё {more}")
+            env.result = compact_items
+            env.extra["match"] = {
+                "kind": match_kind, "inexact": inexact, "total": int(total),
+                "full": len(shown_full), "more": more,
+            }
+            if inexact:
+                if match_kind == "exact_file":
+                    _first = str(shown_full[0].get("name") or "") if shown_full else ""
+                    env.extra["note"] = (
+                        f"совпадение неточное: точного символа «{name}» нет; "
+                        f"первый — файл {_first}")
+                else:
+                    env.extra["note"] = (
+                        f"совпадение неточное: точного символа «{name}» нет")
+            env.limits.append(
+                f"совпадений {total}; --full — полные записи, --limit — сколько")
+        else:
+            env.result = rows
+            _more = max(0, int(total) - len(rows))
+            env.extra["match"] = {
+                "kind": match_kind, "inexact": inexact, "total": int(max(total, len(rows))),
+                "full": len(rows), "more": _more,
+            }
+            if _more:
+                env.limits.append(
+                    f"показаны {len(rows)} из {int(total)}; ещё {_more} — "
+                    "увеличьте --limit или включите --full")
+            if inexact and match_kind != "none":
+                env.extra["note"] = (
+                    f"совпадение неточное: точного символа с именем «{name}» нет")
         if answer:
+            dict_rows = [r for r in rows if isinstance(r, dict)]
             items = [
                 {"path": r.get("path"), "line": r.get("start_line"),
                  "name": f"{r.get('kind')} {r.get('name')}"}
-                for r in rows
+                for r in dict_rows[:12]
             ]
             self._answer_mode(env, f"Символ «{name}»", items)
         return env.to_dict()
+
+    def _symbol_items(self, rows) -> list[dict]:
+        """Строки узлов → элементы ответа `symbol` (props разобран, параметры)."""
+        out = []
+        for r in rows:
+            item = dict(r)
+            try:
+                item["props"] = util.loads(item["props"]) if item["props"] else {}
+            except Exception:
+                item["props"] = {}
+            # U3: машинный список параметров поднимается из props на верхний уровень
+            # ответа: агенту нужны типы и порядок аргументов, а не вложенность.
+            params = (item["props"] or {}).get("signature_params")
+            if params is not None:
+                item["signature_params"] = params
+                item["signature_truncated"] = bool(
+                    (item["props"] or {}).get("signature_truncated")
+                )
+            elif item.get("kind") in ("function", "method"):
+                # Функция без параметров и без признака обрезки — это норма,
+                # но об этом надо сказать явно, чтобы отсутствие поля не читалось
+                # как «индекс не смог разобрать».
+                item["signature_params"] = []
+                item["signature_truncated"] = False
+            out.append(item)
+        return out
+
+    def _symbol_exact_rows(self, rev: str, name: str, path: str | None = None,
+                           limit: int = 20) -> tuple[list, str]:
+        """Точное совпадение символа: (сырые строки, вид совпадения).
+
+        Порядок ярусов: полное имя (fqn) → имя типа → имя символа без файла →
+        файл с тем же именем-основанием (`Cli` → `Cli.cs`, ближайшее точное).
+        """
+        order = ("ORDER BY CASE WHEN kind = 'external' OR path IS NULL OR path = ''"
+                 " THEN 1 ELSE 0 END, COALESCE(path, ''), start_line")
+        head = ("SELECT node_id, kind, name, fqn, path, start_line, end_line, signature, props"
+                " FROM node WHERE rev_id = ? AND ")
+        rows = self.graph.execute(
+            head + "fqn = ? " + order + " LIMIT ?", (rev, name, limit)).fetchall()
+        if rows:
+            return rows, "exact_fqn"
+        marks = ",".join("?" for _ in SYMBOL_TYPE_KINDS)
+        rows = self.graph.execute(
+            head + f"name = ? AND kind IN ({marks}) " + order + " LIMIT ?",
+            (rev, name, *SYMBOL_TYPE_KINDS, limit)).fetchall()
+        if rows:
+            return rows, "exact_type"
+        rows = self.graph.execute(
+            head + "name = ? AND kind <> 'file' " + order + " LIMIT ?",
+            (rev, name, limit)).fetchall()
+        if rows:
+            return rows, "exact_name"
+        # Файл с тем же именем-основанием: «Cli» → Cli.cs. Это не символ, а
+        # ближайшее точное; ответ называет совпадение неточным.
+        low = str(name or "").lower()
+        if low:
+            file_rows = self.graph.execute(
+                head + "kind = 'file' " + order, (rev,)).fetchall()
+            hits = []
+            for r in file_rows:
+                base = str(r["name"] or "")
+                stem = base.rsplit(".", 1)[0] if "." in base else base
+                if base.lower() == low or stem.lower() == low:
+                    hits.append(r)
+                    if len(hits) >= limit:
+                        break
+            if hits:
+                return hits, "exact_file"
+        return [], "none"
+
+    def _symbol_like_items(self, rev: str, name: str, limit: int) -> list[dict]:
+        """Совпадения по вхождению имени в fqn (сырые строки → элементы)."""
+        rows = self.graph.execute(
+            """SELECT node_id, kind, name, fqn, path, start_line, end_line, signature, props
+               FROM node WHERE rev_id = ? AND fqn LIKE ?
+               ORDER BY CASE WHEN kind = 'external' OR path IS NULL OR path = ''
+               THEN 1 ELSE 0 END, LENGTH(COALESCE(fqn, '')) LIMIT ?""",
+            (rev, f"%{name}%", limit)).fetchall()
+        return self._symbol_items(rows)
+
+    def _symbol_like_count(self, rev: str, name: str) -> int:
+        """Сколько узлов совпадает с именем по вхождению в fqn или по имени."""
+        try:
+            row = self.graph.execute(
+                "SELECT COUNT(*) AS c FROM node WHERE rev_id = ? AND (fqn LIKE ? OR name = ?)",
+                (rev, f"%{name}%", name)).fetchone()
+            return int(row["c"] or 0) if row else 0
+        except Exception:  # noqa: BLE001 — счётчик только для «ещё M»
+            return 0
 
     def _attach_docblocks(self, rev: str, rows: list[dict]) -> None:
         """Добавить к символам их docblock и разобранный контракт параметров.
@@ -9545,7 +9777,8 @@ class Facade:
         self.attach_stale(env, [g["primary"] for g in data["groups"]])
         return env.to_dict()
 
-    def op_dead_code(self, scope: str | None = None, limit: int = 200) -> dict:
+    def op_dead_code(self, scope: str | None = None, limit: int = 200,
+                     full: bool = False) -> dict:
         """12c. Файлы и подпрограммы без ссылок и вне достижимости (P1-2).
 
         Приговор выносится только при совпадении ДВУХ независимых проверок:
@@ -9553,6 +9786,14 @@ class Facade:
         тексте других файлов. Файлы, которые сами являются точками входа
         (скрипт с shebang), мёртвыми не объявляются: это рабочий сценарий
         запуска, у которого входящих ссылок и не должно быть.
+
+        dead-code-precision-compact (24.12.2026): кандидаты делятся по
+        уверенности (dead / possibly_dead / alive). Файл, на СИМВОЛЫ которого
+        есть входящие рёбра из других файлов, — alive и в мёртвые не попадает;
+        partial-класс без таких рёбер — possibly_dead с причиной. По умолчанию
+        ответ компактный: счётчики по уверенности + первые кандидаты с
+        path:line, остальное — `full=True` (CLI `--full`) и `limit`.
+        В ответе назван запрос, которым получен список (`query`).
 
         В ответе есть `refuted` — кандидаты, оправданные найденной ссылкой.
         Это не мусор: именно он показывает, что проверка не выдумывает
@@ -9567,8 +9808,7 @@ class Facade:
         # Файл, у которого остались НЕПРИВЯЗАННЫЕ вызовы, не может быть объявлен
         # мёртвым: «связи нет» и «связь не построена» — разные факты, и второй
         # не доказывает первый. Такие файлы уходят в `unproven` с именами
-        # неразрешённых вызовов. Замер 22.11.2026: три живых TS-файла были
-        # объявлены мёртвыми именно из-за непривязанных межфайловых вызовов.
+        # неразрешённых вызовов.
         unresolved: dict[str, list[str]] = {}
         for path, name in self.graph.execute(
                 "SELECT n2.path, n1.name FROM edge e"
@@ -9590,8 +9830,37 @@ class Facade:
             ]
         else:
             data["unproven"] = []
-        env.result = data
-        env.found = bool(data["files"]) or bool(data["symbols"])
+
+        files_all = list(data["files"])
+        possibly_all = list(data.get("possibly_dead_files") or [])
+        alive_all = list(data.get("alive_files") or [])
+        sym_dead_all = list(data.get("symbols") or [])
+        sym_poss_all = list(data.get("possibly_dead_symbols") or [])
+        refuted_all = list(data.get("refuted") or [])
+        unproven_all = list(data.get("unproven") or [])
+        counts = {
+            "dead_files": len(files_all),
+            "possibly_dead_files": int(data.get("possibly_dead_files_total")
+                                       if data.get("possibly_dead_files_total") is not None
+                                       else len(possibly_all)),
+            "alive_files": int(data.get("alive_files_total")
+                               if data.get("alive_files_total") is not None
+                               else len(alive_all)),
+            "dead_symbols": int(data.get("symbols_dead_total")
+                                if data.get("symbols_dead_total") is not None
+                                else len(sym_dead_all)),
+            "possibly_dead_symbols": int(data.get("possibly_dead_symbols_total")
+                                         if data.get("possibly_dead_symbols_total") is not None
+                                         else len(sym_poss_all)),
+            "unproven_files": len(unproven_all),
+            "refuted_files": int(data.get("refuted_total")
+                                 if data.get("refuted_total") is not None
+                                 else len(refuted_all)),
+        }
+        query_info = {"op": "dead_code", "scope": scope, "limit": int(limit),
+                      "full": bool(full), "mode": "full" if full else "compact",
+                      "rev": rev}
+        env.extra["query"] = query_info
         env.extra["candidates"] = data["files_candidates"]
         env.extra["checked"] = data["files_checked"]
         # Этап 10: вердикт «мёртвый код» строится на ДВУХ независимых проверках,
@@ -9599,11 +9868,107 @@ class Facade:
         # «связей нет» без указания, что именно проверялось.
         env.extra["evidence"] = {
             "applies_to_calls": False,
-            "checks": ["входящие рёбра графа", "литеральное упоминание пути в тексте"],
-            "note": ("вердикт выносится только при совпадении двух проверок; "
-                     "вид доказательства вызова (CPG/имя) к нему не применяется — "
-                     "здесь проверяется наличие ЛЮБОЙ входящей связи и упоминания"),
+            "checks": ["входящие рёбра графа", "литеральное упоминание пути в тексте",
+                       "входящие связи на символы файла из других файлов",
+                       "partial-класс в объявлении"],
+            "note": ("вердикт выносится только при совпадении двух проверок и "
+                     "отсутствии связей на символы файла; вид доказательства "
+                     "вызова (CPG/имя) к нему не применяется — здесь проверяется "
+                     "наличие ЛЮБОЙ входящей связи и упоминания"),
         }
+        if full:
+            result = {
+                "scope": data["scope"],
+                "confidence": counts,
+                "files": files_all,
+                "possibly_dead": possibly_all,
+                "alive": alive_all,
+                "symbols": sym_dead_all,
+                "possibly_dead_symbols": sym_poss_all,
+                "refuted": refuted_all,
+                "unproven": unproven_all,
+                "files_candidates": data["files_candidates"],
+                "files_checked": data["files_checked"],
+                "files_not_checked": data["files_not_checked"],
+                "entrypoints": data["entrypoints"],
+                "reachable_files": data["reachable_files"],
+                "notes": data["notes"],
+            }
+        else:
+            # Компактный ответ: счётчики по уверенности и первые кандидаты с
+            # path:line. Остальное — `--full`/`--limit`. Списки режутся, чтобы
+            # ответ не вернулся к 54 226 символам.
+            compact_files = [
+                {"path": f["path"], "lines": f.get("lines", 0),
+                 "confidence": "dead", "reason": f["reason"]}
+                for f in files_all[:10]
+            ]
+            compact_possible = []
+            for f in possibly_all[:5]:
+                others = f.get("other_files") or []
+                classes = ", ".join(f.get("classes") or [])
+                compact_possible.append({
+                    "path": f["path"], "confidence": "possibly_dead",
+                    "reason": (
+                        f"partial-класс {classes}: "
+                        + (f"{len(others) + 1} файл(ов)" if others
+                           else "partial-модификатор")
+                        + "; связей на символы нет — неполный граф смерть не доказывает"),
+                })
+            compact_alive = [
+                {"path": f["path"], "confidence": "alive",
+                 "incoming_edges": f.get("incoming_edges"),
+                 "incoming_files": len(f.get("incoming_files") or []),
+                 "reason": (
+                     f"входящие связи на символы файла из других файлов: "
+                     f"{f.get('incoming_edges')} рёбер, "
+                     f"{len(f.get('incoming_files') or [])} файл(ов)")}
+                for f in alive_all[:3]
+            ]
+            compact_symbols = [
+                f"{s['path']}:{s.get('line', 0)} {s['name']} ({s.get('kind', 'symbol')})"
+                for s in sym_dead_all[:max(0, int(limit))]
+            ]
+            compact_refuted = [{"path": r["path"]} for r in refuted_all[:3]]
+            compact_unproven = [
+                {"path": u["path"],
+                 "unresolved_calls": (u.get("unresolved_calls") or [])[:2],
+                 "reason": "есть непривязанные вызовы — мёртвым не объявлен"}
+                for u in unproven_all[:3]
+            ]
+            result = {
+                "scope": data["scope"],
+                "confidence": counts,
+                "files": compact_files,
+                "possibly_dead": compact_possible,
+                "alive": compact_alive,
+                "symbols": compact_symbols,
+                "refuted": compact_refuted,
+                "refuted_total": counts["refuted_files"],
+                "unproven": compact_unproven,
+                "unproven_total": counts["unproven_files"],
+                "files_candidates": data["files_candidates"],
+                "files_checked": data["files_checked"],
+                "files_not_checked": data["files_not_checked"],
+                "entrypoints": data["entrypoints"],
+                "reachable_files": data["reachable_files"],
+                "notes": data["notes"],
+            }
+            if len(files_all) > 10:
+                result["files_more"] = len(files_all) - 10
+            if counts["possibly_dead_files"] > len(compact_possible):
+                result["possibly_dead_more"] = (counts["possibly_dead_files"]
+                                                - len(compact_possible))
+            if counts["alive_files"] > len(compact_alive):
+                result["alive_more"] = counts["alive_files"] - len(compact_alive)
+            if counts["dead_symbols"] > len(compact_symbols):
+                result["symbols_more"] = counts["dead_symbols"] - len(compact_symbols)
+            if len(refuted_all) > 3:
+                result["refuted_more"] = len(refuted_all) - 3
+            if len(unproven_all) > 3:
+                result["unproven_more"] = len(unproven_all) - 3
+        env.result = result
+        env.found = bool(files_all) or bool(sym_dead_all) or bool(possibly_all)
         if data.get("unproven"):
             env.limits.append(
                 f"файлов с непривязанными вызовами: {len(data['unproven'])} — "
@@ -9615,14 +9980,17 @@ class Facade:
                 f"проверено {data['files_checked']} из {data['files_candidates']} кандидатов: "
                 "остальные не осмотрены (увеличьте limit или сузьте scope)"
             )
+        if not full:
+            env.limits.append("ответ компактный: полные записи — --full, больше — --limit")
         if not env.found:
             env.extra["suggest"] = ["entrypoints", "duplicates"]
             env.extra["note"] = (
                 "мёртвого кода не найдено: у всех файлов есть входящие ссылки "
                 "либо они достижимы из точек входа"
             )
-        self.attach_stale(env, [f["path"] for f in data["files"]][:200])
+        self.attach_stale(env, [f["path"] for f in files_all][:200])
         return env.to_dict()
+
 
     def op_drift_ack(self, entry_ids: list[int], note: str | None = None, by_whom: str = "agent") -> dict:
         """15. Признание дельт: дописывание ack, БЕЗ удаления записи (ФТ-36)."""
@@ -10803,6 +11171,7 @@ class Facade:
                 label=str(label or ""),
                 do_record=bool(record),
                 session=str(session or ""),
+                ops=self,
             )
         except Exception as exc:  # noqa: BLE001 — причина названа, а не спрятана
             data = {"ok": False, "suite": None, "run": None,

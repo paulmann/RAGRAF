@@ -214,7 +214,7 @@ class LexVecStore:
         return "sqlite-vec не загрузился: причина не записана"
 
     def _migrate_doc_role(self) -> None:
-        """Добавить колонку роли документа, если её ещё нет."""
+        """Добавить колонку роли документа и важности пассажа, если их нет."""
         try:
             cols = {
                 str(r["name"])
@@ -229,6 +229,13 @@ class LexVecStore:
                 self.conn.execute("ALTER TABLE chunk_map ADD COLUMN doc_role TEXT")
             except sqlite3.Error:
                 # Колонка могла появиться параллельно: это не ошибка.
+                pass
+        # passage-from-outline: оценка важности пассажа (NULL — не оценивалось).
+        if "importance" not in cols:
+            try:
+                self.conn.execute(
+                    "ALTER TABLE chunk_map ADD COLUMN importance REAL")
+            except sqlite3.Error:
                 pass
 
     # ---------------- запись ----------------
@@ -383,6 +390,7 @@ class LexVecStore:
                     ch.lang,
                     tok_n,
                     role,
+                    getattr(ch, "importance", None),
                 )
             )
             meta_rows.append(
@@ -417,8 +425,8 @@ class LexVecStore:
         store.executemany_chunked(
             self.conn,
             "INSERT OR REPLACE INTO chunk_map(rev_id, chunk_id, source_kind, path, node_id,"
-            " start_line, end_line, lang, tokens, doc_role)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            " start_line, end_line, lang, tokens, doc_role, importance)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             map_rows,
             batch=self.cfg.index.batch_size,
         )

@@ -461,6 +461,17 @@ class Telemetry:
                     f"ALTER TABLE usage_call ADD COLUMN {column} INTEGER")
             except Exception:
                 pass
+        # replaces-flag-requires-span (24.12.2026): `replaces` — только
+        # проверенная замена (операция заменяет чтение, факт найден и есть
+        # span); `replaces_claimed` — намерение операции (из READ_REPLACING_OPS)
+        # независимо от результата. У старых строк replaces_claimed NULL —
+        # тогда «заявленным» считается прежний replaces (замер круга 2: 29
+        # заявлено, 26 подтверждено, 3 пустых references/symbol).
+        try:
+            self.control.conn.execute(
+                "ALTER TABLE usage_call ADD COLUMN replaces_claimed INTEGER")
+        except Exception:
+            pass
         try:
             self.control.conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_usage_call_ab "
@@ -558,15 +569,23 @@ class Telemetry:
             or _measure.context_phase() or None
         query_id = (rec.query_id or getattr(self, "query_id", "") or "").strip() \
             or _measure.context_query() or None
+        # replaces-flag-requires-span: заявленная замена (операция из списка
+        # заменяющих) и подтверждённая (факт найден и есть ссылка span>0) —
+        # разные вещи. В колонку `replaces` пишется только подтверждённая:
+        # пустой ответ references/symbol не «заменил чтение».
+        claimed = 1 if rec.replaces_reading else 0
+        verified = 1 if (rec.replaces_reading and rec.found
+                         and int(rec.facts_with_span or 0) > 0) else 0
         self._write(
             "usage_call",
             """INSERT INTO usage_call(session_id, ts, op, rev_id, capability, duration_ms,
                        found, fact_count, facts_with_span, result_chars, est_tokens,
-                       replaces, replaces_chars, error, tool, agent, agent_kind, task,
+                       replaces, replaces_claimed, replaces_chars, error, tool, agent,
+                       agent_kind, task,
                        arg_hash, arg_digest, token_id, token_label,
                        stale, missed, observed_hash, served_context,
                        phase, query_id, accepted, hits, exit)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.session_id,
                 time.time(),
@@ -579,7 +598,8 @@ class Telemetry:
                 rec.facts_with_span,
                 rec.result_chars,
                 rec.est_tokens,
-                1 if rec.replaces_reading else 0,
+                verified,
+                claimed,
                 int(getattr(rec, "replaces_chars", 0) or 0),
                 rec.error,
                 rec.tool,
@@ -698,7 +718,7 @@ class Telemetry:
                            SUM(fact_count)                AS facts,
                            SUM(facts_with_span)           AS with_span,
                            SUM(result_chars)              AS chars,
-                           SUM(CASE WHEN replaces = 1 THEN result_chars ELSE 0 END) AS replacing_chars,
+                           SUM(CASE WHEN COALESCE(replaces, 0) = 1 AND COALESCE(facts_with_span, 0) > 0 THEN result_chars ELSE 0 END) AS replacing_chars,
                            SUM(COALESCE(replaces_chars, 0)) AS replaces_candidates_chars,
                            ROUND(AVG(duration_ms), 2)     AS avg_ms,
                            SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
@@ -791,6 +811,84 @@ class Telemetry:
         # «не найдено», `hit_rate` — доля вызовов, принёсших хотя бы один факт.
         stale_served = sum(int(r.get("stale_served") or 0) for r in by_op)
         misses = sum(int(r.get("misses") or 0) for r in by_op)
+        # replaces-flag-requires-span: два счётчика заменяющих вызовов.
+        # `replaces_verified` (и replacing_output_chars) — только вызовы, где
+        # факт найден и есть span (facts_with_span > 0); `replaces_claimed` —
+        # заявленные операцией заменяющего списка (у старых строк колонки
+        # replaces_claimed нет — берётся прежний replaces). Формулы названы.
+        try:
+            _rc = conn.execute(
+                f"""SELECT
+                      SUM(CASE WHEN COALESCE(replaces, 0) = 1
+                                AND COALESCE(facts_with_span, 0) > 0
+                               THEN 1 ELSE 0 END) AS verified_calls,
+                      SUM(CASE WHEN COALESCE(replaces, 0) = 1
+                                AND COALESCE(facts_with_span, 0) > 0
+                               THEN COALESCE(result_chars, 0) ELSE 0 END) AS verified_chars
+                      FROM usage_call {where}""",
+                params,
+            ).fetchone()
+            replaces_verified = int(_rc["verified_calls"] or 0) if _rc else 0
+            replaces_verified_chars = int(_rc["verified_chars"] or 0) if _rc else 0
+        except Exception:
+            replaces_verified = replaces_verified_chars = 0
+        try:
+            _rq = conn.execute(
+                f"""SELECT
+                      SUM(CASE WHEN COALESCE(replaces_claimed, replaces, 0) = 1
+                               THEN 1 ELSE 0 END) AS claimed_calls,
+                      SUM(CASE WHEN COALESCE(replaces_claimed, replaces, 0) = 1
+                               THEN COALESCE(result_chars, 0) ELSE 0 END) AS claimed_chars
+                      FROM usage_call {where}""",
+                params,
+            ).fetchone()
+            replaces_claimed = int(_rq["claimed_calls"] or 0) if _rq else 0
+            replaces_claimed_chars = int(_rq["claimed_chars"] or 0) if _rq else 0
+        except Exception:
+            # Старая база без колонки replaces_claimed: заявленное = прежний replaces.
+            try:
+                _rq = conn.execute(
+                    f"""SELECT
+                          SUM(CASE WHEN COALESCE(replaces, 0) = 1
+                                   THEN 1 ELSE 0 END) AS claimed_calls,
+                          SUM(CASE WHEN COALESCE(replaces, 0) = 1
+                                   THEN COALESCE(result_chars, 0) ELSE 0 END) AS claimed_chars
+                          FROM usage_call {where}""",
+                    params,
+                ).fetchone()
+                replaces_claimed = int(_rq["claimed_calls"] or 0) if _rq else 0
+                replaces_claimed_chars = int(_rq["claimed_chars"] or 0) if _rq else 0
+            except Exception:
+                replaces_claimed = replaces_claimed_chars = 0
+        # query-id-conformance-gate: полнота (любой непустой query_id) и
+        # СООТВЕТСТВИЕ формату (Qnn или явно named:) — разные доли. Замер
+        # круга 2: completeness 1.0 при 33/50 Qnn (0.66), 16 «-» и 1 свободный
+        # текст. «Свободный текст» перечисляется в предупреждениях.
+        query_id_warnings: list[str] = []
+        try:
+            from . import measure as _measure_q
+
+            _qrows = [{"query_id": r["query_id"]}
+                      for r in conn.execute(
+                          f"SELECT query_id FROM usage_call {where}", params).fetchall()]
+            _qstats = _measure_q.query_id_stats(_qrows)
+            query_id_conformance = _qstats["conformance"]
+            query_id_conforming = _qstats["conforming"]
+            query_id_missing = _qstats["missing"]
+            query_id_labels = _qstats["labels"]
+            if _qstats["missing"]:
+                query_id_warnings.append(
+                    f"query_id не назван («-» или пусто): {_qstats['missing']} "
+                    f"строк из {_qstats['total']}")
+            if _qstats["labels"]:
+                _label_txt = ", ".join(
+                    f"«{k}» ({v})" for k, v in _qstats["labels"].items())
+                query_id_warnings.append(
+                    f"query_id свободным текстом (не Qnn и не named:): {_label_txt}")
+        except Exception:
+            query_id_conformance = None
+            query_id_conforming = query_id_missing = 0
+            query_id_labels = {}
         # `saved_calls`: вызов, который ЗАМЕНИЛ чтение файла или поиск по нему.
         # Считается по журналу: операция из списка `READ_REPLACING_OPS`, вернувшая
         # хотя бы один факт. Вызов без фактов ничего не заменил — он лишь показал,
@@ -798,7 +896,7 @@ class Telemetry:
         try:
             saved_row = conn.execute(
                 f"""SELECT SUM(CASE WHEN COALESCE(replaces, 0) = 1
-                                     AND COALESCE(fact_count, 0) > 0
+                                     AND COALESCE(facts_with_span, 0) > 0
                                 THEN 1 ELSE 0 END) AS saved
                       FROM usage_call {where}""",
                 params,
@@ -898,7 +996,7 @@ class Telemetry:
                            SUM(fact_count)             AS facts,
                            SUM(facts_with_span)        AS with_span,
                            SUM(result_chars)           AS chars,
-                           SUM(CASE WHEN replaces = 1 THEN result_chars ELSE 0 END)
+                           SUM(CASE WHEN COALESCE(replaces, 0) = 1 AND COALESCE(facts_with_span, 0) > 0 THEN result_chars ELSE 0 END)
                                                        AS replacing_chars,
                            ROUND(AVG(duration_ms), 2)  AS avg_ms,
                            SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END)
@@ -979,7 +1077,7 @@ class Telemetry:
                            SUM(fact_count)             AS facts,
                            SUM(facts_with_span)        AS with_span,
                            SUM(result_chars)           AS chars,
-                           SUM(CASE WHEN replaces = 1 THEN result_chars ELSE 0 END)
+                           SUM(CASE WHEN COALESCE(replaces, 0) = 1 AND COALESCE(facts_with_span, 0) > 0 THEN result_chars ELSE 0 END)
                                                        AS replacing_chars,
                            ROUND(AVG(duration_ms), 2)  AS avg_ms,
                            SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END)
@@ -1036,7 +1134,7 @@ class Telemetry:
                 f"""SELECT COUNT(*) AS calls,
                               SUM(COALESCE(fact_count, 0)) AS facts,
                               SUM(COALESCE(result_chars, 0)) AS chars,
-                              SUM(CASE WHEN replaces = 1 THEN COALESCE(result_chars, 0) ELSE 0 END) AS replacing,
+                              SUM(CASE WHEN COALESCE(replaces, 0) = 1 AND COALESCE(facts_with_span, 0) > 0 THEN COALESCE(result_chars, 0) ELSE 0 END) AS replacing,
                               SUM(CASE WHEN error IS NOT NULL AND error <> '' THEN 1 ELSE 0 END) AS errors
                          FROM usage_call {cond30}""",
                 params + (since30,),
@@ -1169,6 +1267,19 @@ class Telemetry:
             "journal_completeness": (
                 round(calls_with_ab / total, 4) if total else None),
             "calls_with_ab_fields": calls_with_ab,
+            # query-id-conformance-gate: соответствие метки вопроса формату —
+            # отдельная доля от полноты (любой непустой query_id). «-» — не
+            # назван; свободный текст — предупреждение с перечнем меток.
+            "query_id_conformance": query_id_conformance,
+            "query_id_conforming": query_id_conforming,
+            "query_id_missing": query_id_missing,
+            "query_id_labels": query_id_labels,
+            "query_id_warnings": query_id_warnings,
+            "query_id_conformance_means": (
+                "доля строк выборки с query_id формата Qnn (Q01…Q999) или "
+                "явно помеченных `named:`; «-» и пусто — не назван, "
+                "свободный текст — предупреждение (см. query_id_warnings); "
+                "journal_completeness считает любой непустой query_id"),
             "saves_reading": bool(READ_REPLACING_OPS),
             "saved_calls_note": (
                 "saved_calls — вызовы, заменившие чтение файлов или поиск по ним: "
@@ -1187,9 +1298,22 @@ class Telemetry:
             # экономия: 1 324 497 против 23 271 (различие в 57 раз).
             "replacing_output_chars": replacing,
             "replacing_output_chars_formula": (
-                "SUM(result_chars) WHERE replaces = 1 — вызовы, заменившие "
-                "чтение файлов; это объём вывода, а не измеренные байты "
+                "SUM(result_chars) WHERE replaces = 1 AND facts_with_span > 0 — "
+                "вызовы, заменившие чтение файлов и вернувшие проверяемый факт "
+                "(проверенная замена); это объём вывода, а не измеренные байты "
                 "прочитанных файлов"),
+            # replaces-flag-requires-span: заявленная и подтверждённая замена —
+            # два счётчика и два объёма. Замер круга 2: заявлено 29 (73 959
+            # символов), подтверждено 26 (73 953); три пустых references/symbol
+            # (found=false, span=0) в проверенный счётчик не входят.
+            "replaces_claimed": replaces_claimed,
+            "replaces_verified": replaces_verified,
+            "replacing_output_chars_claimed": replaces_claimed_chars,
+            "replaces_verified_formula": (
+                "replaces_verified — COUNT(*) WHERE replaces = 1 AND "
+                "facts_with_span > 0; replaces_claimed — COUNT(*) WHERE "
+                "COALESCE(replaces_claimed, replaces) = 1 (заявленная операцией "
+                "замена чтения, включая пустой ответ)"),
             "replaces_candidates_chars": replaces_candidates,
             "replaces_candidates_chars_formula": (
                 "SUM(replaces_chars) — суммарный объём КАНДИДАТОВ, которые "
@@ -1216,7 +1340,8 @@ class Telemetry:
             "assumptions": [
                 "est_tokens_total = result_chars_total / 4 (CHARS_PER_UNIT)",
                 "est_lines_not_read = replacing_output_chars / 45 (CHARS_PER_LINE) — ОЦЕНКА",
-                "replacing_output_chars = SUM(result_chars) WHERE replaces = 1 (измерение по журналу)",
+                "replacing_output_chars = SUM(result_chars) WHERE replaces = 1 AND facts_with_span > 0 (проверенная замена, измерение по журналу)",
+                "replaces_claimed / replacing_output_chars_claimed — заявленная замена (включая пустой ответ), НЕ факт экономии",
                 "replaces_candidates_chars = SUM(replaces_chars) (кандидаты, не экономия)",
             ],
             "by_op": by_op,
