@@ -9,8 +9,9 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from . import SCHEMA_VERSION
 
@@ -216,7 +217,7 @@ def active_revision(conn: sqlite3.Connection,
         # ревизии), и `dict(row)` на кортеже из восьми полей падает — измерено
         # 29.10.2026 первым же прогоном после правки.
         names = [item[0] for item in cursor.description]
-        return dict(zip(names, row))
+        return dict(zip(names, row, strict=False))
 
     try:
         cursor = conn.execute(

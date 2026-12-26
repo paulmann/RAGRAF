@@ -49,7 +49,7 @@ from typing import Any
 from . import docgraph as dg
 from . import llm as llm_mod
 from . import settings as settings_mod
-from . import store, util
+from . import store
 from .docnode import split_locator
 
 #: Инструкция модели. Версия живёт в настройке `llm_prompt_version` и входит в
@@ -208,7 +208,7 @@ def line_range(locator: str, text: str) -> tuple[int, int]:
     return 1, lines
 
 
-def make_mention(chunk: "ChunkRow", quote: str) -> dg.Mention | None:
+def make_mention(chunk: ChunkRow, quote: str) -> dg.Mention | None:
     """Упоминание с адресом. `None` — цитаты в чанке нет."""
     span = locate_quote(chunk.text, quote)
     if span is None:
@@ -695,7 +695,6 @@ def run(cfg, rev_id: str, *, limit: int | None = None,
 
 
 def describe(result: dict[str, Any]) -> str:
-    """Строка для отчёта прогона: числа и причина, без обещаний."""
     """Строка для отчёта прогона: числа и причина, без обещаний."""
     stats = result.get("stats") or {}
     if result.get("skipped"):

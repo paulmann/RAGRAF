@@ -15,13 +15,12 @@ Windows (truststore) — проверка подлинности НЕ ослаб
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
-from .config import ProjectConfig
 from .compute import ComputeStatus
-
+from .config import ProjectConfig
 
 #: Модели, уже поднятые в ЭТОМ процессе: ключ — (имя модели, каталог кэша).
 #:
@@ -259,7 +258,7 @@ class Embedder:
         if not texts:
             return []
 
-        backend, skip_reason = self._pick_backend(len(texts))
+        backend, _skip_reason = self._pick_backend(len(texts))
         if backend is not None:
             try:
                 result = backend.encode(texts)
@@ -328,7 +327,7 @@ class Embedder:
             )
             return None, "мало работы"
 
-        from .compute import GpuUnavailable, TorchBackend, probe_torch
+        from .compute import TorchBackend, probe_torch
 
         ok, device, reason, free_mb = probe_torch()
         if not ok:

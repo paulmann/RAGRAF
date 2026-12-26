@@ -293,7 +293,7 @@ def resolve(rel: str, raw: bytes, locator: str) -> tuple[str, dict]:
     разбирается заново и ищется узел с совпадающим адресом; расхождение
     называется, а не замалчивается.
     """
-    form, path, fields = split_locator(locator)
+    form, _path, fields = split_locator(locator)
     if not form:
         return ("", {"error": f"локатор не разобран: {locator[:120]!r}", "form": ""})
     if form == "inner":

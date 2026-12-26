@@ -69,8 +69,9 @@ import sqlite3
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from . import settings as settings_mod
 from . import store, util
@@ -176,7 +177,7 @@ class LLMConfig:
         """Нужен ли ключ. Локальному провайдеру он не нужен."""
         return self.provider != "local"
 
-    def with_problems(self, *extra: str) -> "LLMConfig":
+    def with_problems(self, *extra: str) -> LLMConfig:
         return replace(self, problems=tuple(self.problems) + tuple(extra))
 
 

@@ -44,10 +44,11 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from . import textdec, util
 
@@ -352,9 +353,9 @@ def fact_id_of_relation(rel_id: str) -> str:
 def _iso_now() -> str:
     # Время объявления записи — метаданные, а не часть расчёта: на решение о
     # текущей редакции оно не влияет (иначе ответ зависел бы от часов).
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def write_layer(conn: sqlite3.Connection, rev_id: str, documents: Iterable[Any]) -> dict[str, int]:
@@ -423,9 +424,9 @@ def write_layer(conn: sqlite3.Connection, rev_id: str, documents: Iterable[Any])
                 item["supersede_reason"] = "declared"
 
     for item in staged:
-        interval: Interval = item["interval"]
-        warnings = list(interval.warnings)
-        pointer = interval.superseded_by
+        version_interval: Interval = item["interval"]
+        warnings = list(version_interval.warnings)
+        pointer = version_interval.superseded_by
         if pointer and not item["superseded_by"]:
             warnings.append(
                 f"superseded_by указывает на {pointer!r}, но такого документа в ревизии нет"
@@ -436,10 +437,10 @@ def write_layer(conn: sqlite3.Connection, rev_id: str, documents: Iterable[Any])
             " supersede_reason, source, sha256, declared_at, warnings_json)"
             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (rev_id, item["doc_id"], item["logical_id"], item["version_id"],
-             item["path"], interval.valid_from, interval.valid_to,
+             item["path"], version_interval.valid_from, version_interval.valid_to,
              item["superseded_by"] if item.get("superseded") else pointer,
              int(item.get("superseded", 0)), item.get("supersede_reason", ""),
-             interval.source, item["sha256"], _iso_now(),
+             version_interval.source, item["sha256"], _iso_now(),
              json.dumps(warnings, ensure_ascii=False, sort_keys=True)),
         )
         for chunk in item["chunks"]:
@@ -454,7 +455,7 @@ def write_layer(conn: sqlite3.Connection, rev_id: str, documents: Iterable[Any])
                 (rev_id, fact_id_of_chunk(chunk_id), item["doc_id"],
                  item["version_id"], chunk_id, item["path"],
                  str(getattr(chunk, "locator", "") or ""), "chunk", "stated",
-                 1.0, interval.valid_from, interval.valid_to,
+                 1.0, version_interval.valid_from, version_interval.valid_to,
                  int(item.get("superseded", 0)),
                  item["superseded_by"] if item.get("superseded") else pointer),
             )

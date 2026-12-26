@@ -31,11 +31,10 @@
 from __future__ import annotations
 
 import posixpath
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
-from . import util
-from . import pathclass
+from . import pathclass, util
 
 #: Штраф к оценке для копии. Канон обязан оказаться выше копии, но копия не
 #: исчезает из выдачи: у копии бывает то, чего нет в каноне (её правили), и

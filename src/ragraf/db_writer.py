@@ -41,7 +41,6 @@ from . import db_samples as samples_mod
 from . import store, util
 from .db_index import Database, IntrospectionResult, Table
 
-
 # Дополнения схемы. Выполняются идемпотентно: повторный запуск ничего не меняет.
 DB_LIVE_DDL = """
 CREATE TABLE IF NOT EXISTS db_live_table (
@@ -365,7 +364,7 @@ def write_lexvec(lexvec, embedder, rev_id: str, result: IntrospectionResult,
                 if status.available:
                     keys = list(missing.keys())
                     fresh = embedder.embed([missing[k] for k in keys])
-                    for key, vector in zip(keys, fresh):
+                    for key, vector in zip(keys, fresh, strict=False):
                         vectors[key] = vector
                 else:
                     notes.append(f"векторы не собраны: {status.reason}")

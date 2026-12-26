@@ -5,6 +5,125 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-26
+
+### Added
+
+- **Input source in the call record: the revision and hash of what was read
+  (`input-source-in-intent-record`).** A third dimension of the call record
+  besides protocol and effect: which document, on which revision and with
+  which hash was read when the agent made the decision — «on what source
+  revision was the call based». `usage_call` (control.sqlite) gets the
+  `input_source` column (tailing ALTER migration; old rows NULL — «not
+  recorded», not an error): JSON `{rev_id, corpus_hash, count, unresolved,
+  truncated, docs[{path, sha256, rev_id, in_index}]}`. The document id is a
+  path actually issued in the answer (`path`/`source_path`/`doc_path`, walk
+  depth 6, duplicates collapsed, order as issued); the revision is the
+  envelope's `rev_id` plus `corpus_hash` of the active revision; the hash is
+  `graph.file.sha256` of that revision — the source revision, not the current
+  disk file. A path absent from `file` of the revision (neighbour corpus, not
+  indexed) is counted in `unresolved` and not passed off as a document with an
+  empty hash; no paths (refusal, `found=false`, pathless op like `catalog`) →
+  NULL, the source is not invented. Ceiling: 25 documents and 4000 chars of
+  JSON (`MAX_INPUT_DOCS`, `MAX_INPUT_SOURCE_CHARS`), `truncated=true` when hit.
+  Collected in `Facade._input_sources` from `Facade._record` (errors never
+  take the record or the answer); `Telemetry.summary` reports
+  `input_source_calls` (like `served_context_calls`). Only paths, revision
+  and sha256 go to the journal — never document contents or arguments.
+  Surface unchanged: 120 operations, 127 tools, 34 capabilities, fingerprint
+  `67323cb169ae`. Check — `tests/test_input_source_journal.py` (25
+  properties). Document — `docs/03_implementation/INPUT-SOURCE-JOURNAL.md`.
+
+- **Fact memory: append-only superseded plus the observation count N
+  (`memory-append-only-superseded-n`).** A rule rewritten three times with a
+  flip between right and wrong is cured by append-only + superseded; a rule
+  from a single run must carry N and be stored as «one observation» — N=1 is a
+  hypothesis, not a law. RAGRAF's fact memory already had append-only history
+  and superseded links; the missing piece was the count N. Added: the
+  `observations` column in `fact` and `fact_history` (tailing ALTER
+  migration, old facts get N=1); the append-only observation log
+  `fact_observation` (one row per observation with its provenance; only
+  INSERT; the migration backfills one observation for old facts from their
+  provenance); the new operation `fact_observe` (facade, CLI
+  `query fact_observe`, MCP `ragraf_fact_observe`) which confirms the ACTIVE
+  statement: value unchanged, version v → v+1, N → N+1, the previous version
+  goes to `fact_history` with its own N (`action=observed`,
+  `superseded_by="{id}:v{v+1}"`), the observation is written to
+  `fact_observation`, provenance of the active row is the latest
+  observation's; `expected_version` is a CAS precondition (`version_conflict`);
+  TTL is not extended and an expired fact is not revived; new value is a
+  `fact_replace`/`fact_supersede` and restarts N at 1. Every fact carries
+  `observations` (N), `strength` (`single_observation` at N=1, otherwise
+  `multiple_observations`) and `observation_note` («одно наблюдение (N=1 —
+  гипотеза, не закон)» / «подтверждено наблюдениями: N») in store, observe,
+  replace, recall, asof and timeline; `fact_history` returns N for every
+  version plus `observation_rows`; `fact_export` adds `observation_log` and
+  `total_observations`; `fact_erase` deletes the log rows too. Provenance of
+  an observation is checked by source kind (stated/document need a ref,
+  system only in a system namespace, empty kind → legacy with a warning);
+  confidence rules stay with the statement. Capability `memory-facts` (Pro)
+  is unchanged; surface: 120 operations, 127 MCP tools, 28 subcommands, 34
+  capabilities, fingerprint `67323cb169ae`. Check —
+  `tests/test_fact_observations.py` (49 properties). Document —
+  `docs/03_implementation/FACT-OBSERVATIONS.md`.
+
+- **Graph-justification gate: the graph walk runs only for the kind of
+  question that needs it (`graph-justification-gate`).** Before the graph
+  channel, `route_question` classifies the question by a rule, not a setting
+  and not a model: `single_fact` / `chain` / `summary` (`routing.question_kind`,
+  `routing.graph_gate`). On a single fact the graph channel is NOT invoked:
+  the answer goes through the flat hybrid search and the refusal is named —
+  `graph_skipped: {reason: "single fact, chain length 0"}`. On a chain the
+  channel is used (`walk: true`, `hop_budget: 3`, ops `callers`/`callees`/
+  `impact`); with a start node `entity` (new optional parameter of
+  `op_route_question`, CLI `--entity`, MCP `ragraf_route_question`) the gate
+  walks the call graph (the same `_bfs` as `callers`: confidence floor,
+  evidence per step) and returns `graph.walk {entity, direction, hop_budget,
+  path_length, count, nodes [{fqn, name, kind, path, level, edge_kind,
+  provenance, confidence}]}` — the path length and the nodes named, levels
+  beyond the hop budget excluded, and a `limits` line. On a summary the walk
+  is skipped on purpose: the corpus-level channel is `communities`/`repo_map`
+  (`walk: false`, `hop_budget: 0`). A chain without `entity` or with an
+  unknown symbol answers with `walk.found=false` and the reason named while
+  the route itself stays `found=true`; `single_fact`/`summary` never walk even
+  when `entity` is passed. Measured on CONBAT (10 questions of three types,
+  `tools/bench_graph_gate.py`, `tools/data/graph_gate_conbat.json`, rev-0024),
+  by type: single_fact — gate 4/4, flat top-1 4/4, graph not called (0 ms),
+  decision 1 ms; chain — gate 3/3, graph reaches the target 3/3 (mean hop 1.3,
+  41 ms) against flat top-1 2/3 (365 ms); summary — channel named 3/3 (0.2 ms).
+  Along the way the §4a base caught a neighbouring defect: `search mode=code`
+  fetched only `limit*3` candidates before the material filter, so documents
+  about the same words crowded the code out (R10 returned 2 hits instead of 3).
+  `mode=code` now uses the chunk-kind filter's pool (`max(limit*20, 200)`):
+  code found 8/10 → 9/10 (R08 found, R10 back at rank 3), `auto` unchanged;
+  check — `tests/test_search_code_fetch.py` (6 properties).
+  Surface: 119 operations, 126 tools, 34 capabilities, fingerprint
+  `9f410a2a1030`. Check — `tests/test_graph_gate.py` (67 properties),
+  `tests/test_routing.py` 28/0. Document —
+  `docs/03_implementation/GRAPH-GATE.md`.
+
+### Fixed
+
+- **Static-analysis pass over `src/ragraf` (`python-review`: ruff → bandit →
+  pylint → mypy → ruff format).** The whole package was run through one chain;
+  the registered set of findings went from 1 255 to 816 (ruff 290 → 0, pylint
+  86 → 16, mypy 369 → 311, bandit 364 → 344, format 146 → 145), the rest is the
+  known baseline (ratchet): a new finding fails the check. Removed and fixed:
+  missing imports in annotations (`Any`, `Path`, `sqlite3` and others; 13 ruff
+  F821 + 12 mypy name-defined), redefined functions and duplicated dictionary
+  keys (`cpg.parse_calls_export`, `analysis.alive_files_total`,
+  `settings.dedupe_report`), unreachable code after `return` in `lexvec`, a
+  duplicate module docstring in `evidence_graph`, `raise … from` inside `except`
+  (25), `zip(..., strict=…)` (10), unused imports and variables, import order,
+  `datetime.UTC`/`collections.abc`. Security: `hashlib.sha1(…,
+  usedforsecurity=False)` (8 places), XML parsing of Word/Excel/PowerPoint/EPUB
+  containers moved to `defusedxml` (B314/B405; the dependency was already
+  declared), `os.system("icacls …")` in `vault.py` replaced by
+  `subprocess.run([...])` (B605). No operation signature, answer field or surface
+  fingerprint changed (120 operations, 127 tools, 34 capabilities,
+  `67323cb169ae`); checks — core suite 179/183 (4 environment failures named in
+  the run), doctrine 57/0/0, a repeat run of the chain reports 0 new findings.
+
 ## [0.35.0] — 2026-12-26
 
 ### Added

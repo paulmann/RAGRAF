@@ -398,7 +398,7 @@ def doc_relations(conn: sqlite3.Connection, rev_id: str, *, doc: str | None = No
     pairs = []
     rejected = 0
     for other, shared in sorted(by_other.items()):
-        citations: list[dict[str, Any]] = []
+        citations = []
         usable: list[str] = []
         for eid in shared:
             both, missing = _both_sides(conn, rev_id, eid, path, other)

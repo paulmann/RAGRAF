@@ -13,8 +13,10 @@ import os
 import re
 import time
 import uuid
+from collections.abc import Iterable, Iterator, Sequence
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Sequence
+from typing import Any
 
 # --------------------------------------------------------------------------
 # Пути и хэши
@@ -203,11 +205,11 @@ def stable_id(*parts: Any) -> str:
     None и пустые строки приводятся к пустому представлению.
     """
     payload = "|".join("" if p is None else str(p) for p in parts)
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def short_hash(text: str, length: int = 12) -> str:
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:length]
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:length]
 
 
 # --------------------------------------------------------------------------
@@ -421,7 +423,7 @@ def read_json(path: str | Path, default: Any = None) -> Any:
     if not p.exists():
         return default
     last: Exception | None = None
-    for attempt in range(6):
+    for _attempt in range(6):
         try:
             text = p.read_text(encoding="utf-8")
         except OSError as exc:
@@ -495,9 +497,9 @@ def dir_blocker(path: Path) -> str | None:
 
 def now_iso() -> str:
     """Метка времени для журналов. В идентификаторы НЕ попадает (НФТ-5)."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return datetime.now(UTC).astimezone().isoformat(timespec="seconds")
 
 
 def parse_iso(stamp: str):

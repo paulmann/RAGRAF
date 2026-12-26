@@ -9,14 +9,14 @@
 
 | что | адрес |
 |---|---|
-| таблица `quality_trace` (журнал управления) | `src/ragraf/quality_traces.py:53` |
-| отказ записи `TraceRefusal` | `src/ragraf/quality_traces.py:69` |
-| канонический JSON и отпечаток | `src/ragraf/quality_traces.py:79`, `:85` |
-| запись сбоя | `src/ragraf/quality_traces.py:105` |
-| компактный список | `src/ragraf/quality_traces.py:163` |
-| полная трасса | `src/ragraf/quality_traces.py:185` |
-| повтор с вердиктом | `src/ragraf/quality_traces.py:203` |
-| операция фасада `quality_trace` | `src/ragraf/facade.py:11143` |
+| таблица `quality_trace` (журнал управления) | `src/ragraf/quality_traces.py:54` |
+| отказ записи `TraceRefusal` | `src/ragraf/quality_traces.py:70` |
+| канонический JSON и отпечаток | `src/ragraf/quality_traces.py:80`, `:85` |
+| запись сбоя | `src/ragraf/quality_traces.py:106` |
+| компактный список | `src/ragraf/quality_traces.py:164` |
+| полная трасса | `src/ragraf/quality_traces.py:186` |
+| повтор с вердиктом | `src/ragraf/quality_traces.py:204` |
+| операция фасада `quality_trace` | `src/ragraf/facade.py:11305` |
 | шаги сеанса и решения гейта (публичные помощники) | `src/ragraf/quality_cases.py:362`, `:361` |
 | проверка одного кейса | `src/ragraf/quality_cases.py:372` |
 | свойства | `tests/test_quality_traces.py` |

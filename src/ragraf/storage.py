@@ -458,7 +458,6 @@ def plan(
                      if cpg_keep_revs is None else int(cpg_keep_revs))
 
     history = revisions(cfg)
-    known = {item["rev_id"] for item in history}
     # Активная ревизия — последняя ЗАПЕЧАТАННАЯ, а не последняя записанная: прерванный по
     # бюджету прогон оставляет запись в состоянии `building`, данных в ней нет, и держать её
     # в списке хранения значит копить мусор навсегда (замер 23.11.2026: rev-0001/building

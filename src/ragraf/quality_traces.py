@@ -33,7 +33,8 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from typing import Any, Callable, Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 #: Версия схемы трассы. Другая версия читается как «трасса другого формата».
 SCHEMA = 1

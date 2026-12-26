@@ -27,14 +27,12 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import paths
-from . import util
+from . import paths, util
 
 # Значения по умолчанию: те же, что в IndexConfig, и по тем же замерам
 # (быстрая индексация 5,6 с против полной 20,8 с на корпусе 124 файла).
@@ -81,7 +79,6 @@ DEFAULTS: dict[str, Any] = {
     "dedupe_scope": "docs",
     "dedupe_mode": "keep_one",
     "dedupe_keep": "cleanest",
-    "dedupe_report": True,
     "dedupe_report": True,
     # --- профиль «шумных» каталогов (уровень pro) ---
     # Управление списком исключений: каталоги, которые не несут полезной
@@ -700,7 +697,7 @@ def _check_agent_list(value: Any) -> list[str]:
         if " " in name:
             problems.append(f"«secrets_allowed_agents»: имя {name!r} содержит пробел")
         if len(name) > 200:
-            problems.append(f"«secrets_allowed_agents»: имя длиннее 200 символов")
+            problems.append("«secrets_allowed_agents»: имя длиннее 200 символов")
     if len(items) > 500:
         problems.append("«secrets_allowed_agents»: больше 500 имён")
     return problems

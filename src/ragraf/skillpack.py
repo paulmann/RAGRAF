@@ -29,8 +29,9 @@ import hashlib
 import os
 import pathlib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 import yaml
 
@@ -136,7 +137,7 @@ class Skill:
             target.relative_to(self.root.resolve())
         except ValueError:
             raise SkillError("path_jail", "путь вне каталога навыка",
-                             {"name": self.name, "path": clean})
+                             {"name": self.name, "path": clean}) from None
         return target
 
     def read(self, rel: str) -> bytes:
@@ -281,7 +282,7 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     try:
         data = yaml.safe_load(block) or {}
     except yaml.YAMLError as exc:
-        raise SkillError("frontmatter_invalid", f"frontmatter не разбирается: {exc}")
+        raise SkillError("frontmatter_invalid", f"frontmatter не разбирается: {exc}") from exc
     if not isinstance(data, dict):
         raise SkillError("frontmatter_not_mapping",
                          "frontmatter — не словарь ключ-значение")

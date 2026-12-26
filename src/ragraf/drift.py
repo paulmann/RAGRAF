@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from . import store, util
 from .config import ProjectConfig
@@ -106,7 +105,7 @@ def scan_drift(
         deltas: list[DeltaEntry] = []
 
         # --- изменённые и удалённые файлы ---
-        for path, (old_hash, lang) in sorted(known.items()):
+        for path, (old_hash, _lang) in sorted(known.items()):
             cur = current.get(path)
             if cur is None:
                 deltas.append(

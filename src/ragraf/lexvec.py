@@ -12,12 +12,10 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
-from . import store, util
-from . import evidence
-from . import semkey
+from . import evidence, semkey, store, util
 from .config import ProjectConfig
 from .extract.php_ast import ChunkRec
 
@@ -240,8 +238,8 @@ class LexVecStore:
 
     # ---------------- запись ----------------
 
-    def known_embeddings(self, model: str) -> dict[str, tuple[str, str]]:
-        """text_hash → (chunk_id, ...) по всем ревизиям: источник переиспользования."""
+    def known_embeddings(self, model: str) -> dict[str, str]:
+        """text_hash → chunk_id по всем ревизиям: источник переиспользования."""
         rows = self.conn.execute(
             "SELECT chunk_id, text_hash FROM vec_meta WHERE model = ?", (model,)
         ).fetchall()
@@ -901,7 +899,6 @@ class LexVecStore:
             # 09.12.2026, после включения порога по умолчанию). Имя файла -
             # такая же ссылка на ответ, как совпадение слов, и она названа.
             by_name = "имя символа" in (hit.why or "")
-            by_name = "имя символа" in (hit.why or "")
             text = self._chunk_text(rev_id, hit.chunk_id) or hit.snippet or ""
             body = (text + " " + str(hit.path or "")).lower()
             term_hit = next((term for term in wanted_terms if term in body), "")
@@ -924,27 +921,6 @@ class LexVecStore:
                               "dropped": len(hits) - len(kept),
                               "by": dict(sorted(reasons.items()))}
         return kept
-
-        k = 60.0
-        fused: dict[str, float] = {}
-        why: dict[str, list[str]] = {}
-        payload: dict[str, SearchHit] = {}
-        for rank, hit in enumerate(lex):
-            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + 1.0 / (k + rank + 1)
-            why.setdefault(hit.chunk_id, []).append("лексика")
-            payload[hit.chunk_id] = hit
-        for rank, hit in enumerate(vec):
-            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + 1.0 / (k + rank + 1)
-            why.setdefault(hit.chunk_id, []).append("вектор")
-            payload.setdefault(hit.chunk_id, hit)
-
-        out: list[SearchHit] = []
-        for chunk_id, score in sorted(fused.items(), key=lambda kv: -kv[1])[:limit]:
-            hit = payload[chunk_id]
-            hit.score = round(score * 1000, 4)
-            hit.why = "совпало по: " + ", ".join(sorted(set(why[chunk_id])))
-            out.append(hit)
-        return out
 
     # ---------------- выученные пары терминов ----------------
 

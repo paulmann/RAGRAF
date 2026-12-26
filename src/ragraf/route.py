@@ -24,7 +24,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -64,8 +64,8 @@ def _age_seconds(stamp: str) -> float | None:
     except ValueError:
         return None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    return max(0.0, (datetime.now(timezone.utc) - moment).total_seconds())
+        moment = moment.replace(tzinfo=UTC)
+    return max(0.0, (datetime.now(UTC) - moment).total_seconds())
 
 
 def _freshness_score(age: float | None) -> tuple[float, str]:
@@ -378,7 +378,7 @@ def route(query: str, *, limit: int = 10, verify: bool = True,
         })
 
     # Источники без корпуса: честный ответ «здесь лежит, индекса нет».
-    for sid, info in per_source.items():
+    for _sid, info in per_source.items():
         score = min(int(info["hits"]), 20) * 0.5 + 2.0
         why = [f"в источнике найдено файлов: {info['hits']}"]
         if info.get("priority"):

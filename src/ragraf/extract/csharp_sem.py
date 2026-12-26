@@ -505,7 +505,7 @@ class _Analyzer:
         Комментарий пишется видом `docblock` намеренно: `op_symbol` уже умеет
         привязывать docblock к символу по позиции, и второй механизм не нужен.
         """
-        for node, owner, name, kind, line, qname, *_rest in self.member_nodes:
+        for node, _owner, name, kind, line, qname, *_rest in self.member_nodes:
             doc, start, end = self._doc_above(node, line)
             if not doc:
                 continue
@@ -585,7 +585,7 @@ class _Analyzer:
     # ---------------- тела ----------------
 
     def _analyze_bodies(self) -> None:
-        for node, owner, name, kind, line, qname, ret, params, modifiers in self.member_nodes:
+        for node, owner, name, kind, line, _qname, _ret, params, _modifiers in self.member_nodes:
             body = None
             for child in node.children:
                 if child.type in ("block", "arrow_expression_clause",
@@ -604,7 +604,7 @@ class _Analyzer:
             self._collect_locals(body, scope)
             self._walk_body(body, owner, node_id, scope)
         # Инициализаторы полей: `new Foo()` в объявлении — тоже создание.
-        for node, owner, name, kind, line, qname, ret, params, modifiers in self.member_nodes:
+        for node, owner, name, kind, line, _qname, _ret, _params, _modifiers in self.member_nodes:
             if node.type != "variable_declarator":
                 continue
             node_id = self._node_id(kind, name, line)
@@ -1018,7 +1018,7 @@ def analyze(root, data: bytes, res, file_id: str) -> dict:
 
 def _emit_cf_stats(self) -> None:
     """Сводка потока управления по каждому члену — счётчики, не блок-схема."""
-    for node, owner, name, kind, line, qname, ret, params, modifiers in self.member_nodes:
+    for node, _owner, name, kind, line, _qname, _ret, _params, _modifiers in self.member_nodes:
         cf: dict[str, int] = {}
         throws: list[str] = []
         for child in node.children:

@@ -308,6 +308,7 @@
         "fact_store",
         "fact_recall",
         "fact_replace",
+        "fact_observe",
         "fact_forget",
         "fact_history",
         "fact_asof",

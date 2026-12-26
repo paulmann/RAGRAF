@@ -41,13 +41,11 @@ import sqlite3
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import __version__
-from . import paths
-from . import util
+from . import __version__, paths, util
 
 #: Типы копий в порядке частоты. Значение — имена каталогов и настроек.
 KINDS: tuple[str, ...] = ("daily", "weekly", "monthly", "yearly")
@@ -189,7 +187,7 @@ class BackupState:
     checked_at: str = ""
 
     @classmethod
-    def load(cls, path: Path | None = None) -> "BackupState":
+    def load(cls, path: Path | None = None) -> BackupState:
         raw = util.read_json(path or state_path(), default={}) or {}
         kinds = raw.get("kinds") if isinstance(raw.get("kinds"), dict) else {}
         state = cls(kinds={str(k): dict(v) for k, v in kinds.items() if isinstance(v, dict)},

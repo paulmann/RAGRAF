@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Импорты JavaScript/TypeScript: что файл на самом деле подключает.
 
 Зачем отдельный модуль. Вызов вида `renderExecutiveDashboard()` из другого файла

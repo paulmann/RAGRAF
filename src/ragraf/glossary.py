@@ -55,7 +55,7 @@ DATA = pathlib.Path(__file__).with_name("data") / "glossary-ru.yaml"
 #: федеративном поиске) разбирал его заново на своём первом поиске — двадцать
 #: холодного старта fan-out было из этого. Ключ с mtime_ns+размером: правка
 #: файла — другой ключ, старый слетает; ошибки не кэшируются.
-_LOAD_CACHE: dict[tuple[str, int, int], "Glossary"] = {}
+_LOAD_CACHE: dict[tuple[str, int, int], Glossary] = {}
 _LOAD_LOCK = threading.Lock()
 
 #: Русские окончания, которые срезаются при сравнении.

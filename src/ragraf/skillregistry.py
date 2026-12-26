@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import json
 import pathlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from . import skillpack
 
@@ -150,7 +151,7 @@ class Registry:
               integrations_path: str | pathlib.Path | None = None,
               extra_dirs: Iterable[str | pathlib.Path] = (),
               project_dir: str | pathlib.Path | None = None,
-              include_unavailable: bool = True) -> "Registry":
+              include_unavailable: bool = True) -> Registry:
         corpus = pathlib.Path(corpus_root).resolve()
         project = pathlib.Path(project_dir).resolve() if project_dir else corpus
         sources: list[Source] = []
@@ -219,7 +220,7 @@ class Registry:
                 # Один навык в двух корнях одного источника — один раз
                 # (первый корень выигрывает: он ближе к «своему» профилю).
                 if item.name in seen:
-                   continue
+                    continue
                 seen.add(item.name)
                 source.skills.append(item)
             source.skipped.extend(skipped)
@@ -344,7 +345,7 @@ class Registry:
         try:
             data = skill.read(rel)
         except skillpack.SkillError as exc:
-            raise RegistryError(exc.code, exc.message, exc.detail)
+            raise RegistryError(exc.code, exc.message, exc.detail) from exc
         binary = b"\x00" in data
         payload = {
             "uri": uri,
@@ -383,7 +384,7 @@ class Registry:
         try:
             children = skill.children(rel)
         except skillpack.SkillError as exc:
-            raise RegistryError(exc.code, exc.message, exc.detail)
+            raise RegistryError(exc.code, exc.message, exc.detail) from exc
         for child in children:
             base = f"skill://{source.id}/{skill.name}"
             tail = f"{rel}/{child['name']}" if rel else child["name"]

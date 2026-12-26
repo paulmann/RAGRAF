@@ -220,6 +220,7 @@ def _parse_sample(root: Path, files: list[Path], sample: int) -> dict[str, Any]:
         return out
     try:
         import tree_sitter_language_pack  # noqa: F401  # type: ignore
+
         from .extract.php_ast import build_parser
     except Exception as exc:  # noqa: BLE001 — причина называется
         out["reason"] = f"парсер деревом недоступен ({type(exc).__name__}): оценить время нечем"
@@ -378,7 +379,6 @@ def scan(root: str | Path, *, sample: int = 50,
                             "reason": "каталог не найден: осматривать нечего"}
         return report
 
-    from . import config
 
     files, walk_stats = _walk(target, skip_globs=skip_globs)
     report["exclusions"] = {

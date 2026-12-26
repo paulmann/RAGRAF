@@ -254,8 +254,6 @@ def refusal_message(prog: str, missing: list[str], candidates: list[tuple[Path, 
         f"  не хватает:    {required_names(missing)}",
         "",
     ]
-    if sys.version_info < (3, 13):
-        lines += [f"  нужен Python 3.13 или новее (в pyproject.toml requires-python >=3.13)", ""]
     lines += [
         "Без этого модуля не читается ни один конфигурационный файл корпуса:",
         "каждая операция вернула бы ConfigError без причины.",

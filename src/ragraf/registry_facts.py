@@ -32,8 +32,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 #: Имя журнала прежних состояний реестра. Лежит рядом с `catalog.json`.
 REGISTRY_HISTORY_NAME = "registry_history.jsonl"

@@ -99,7 +99,7 @@ def _heading_at(lines: list[str], index: int, style: str,
         found = _rst_heading(lines, index)
         if found is None:
             return None
-        level_size, title, symbol = found  # type: ignore[misc]
+        _level_size, title, symbol = found  # type: ignore[misc]
         if symbol not in rst_order:
             rst_order.append(symbol)
         return (rst_order.index(symbol) + 1, title)
@@ -138,7 +138,6 @@ def read(rel: str, raw: bytes) -> ReadResult:
                           reader="text", metadata=metadata)
 
     nodes: list[DocumentNode] = []
-    chain: list[str] = []
     stack: list[tuple[int, str]] = []
     buffer: list[str] = []
     first_line = 0

@@ -116,7 +116,8 @@ def normalize_arg(value: Any) -> tuple[str, str]:
     if not text:
         return "", ""
     digest = text[:60]
-    return hashlib.sha1(digest.lower().encode("utf-8")).hexdigest()[:12], digest
+    return hashlib.sha1(
+        digest.lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:12], digest
 
 
 @dataclass
@@ -155,6 +156,11 @@ class CallRecord:
     # (хиты выдачи: rank, score, chunk_id, in_prompt, cut). Пусто — операция
     # не строила промпт (или старая запись журнала — «не записывалось»).
     served_context: str = ""
+    # input-source-in-intent-record: JSON прочитанного источника — на какой
+    # ревизии основан вызов: rev_id и corpus_hash конверта плюс документы
+    # (path, sha256 из индекса активной ревизии, rev_id, in_index). Пусто —
+    # путей не было / старая запись журнала («не записывалось»).
+    input_source: str = ""
     # ab-v2-journal-complete: поля A/B v2. Прежние записи журнала их не имеют
     # (NULL — «не записывалось»), поэтому у всех значений допустимо None/"".
     # `accepted` — эвристика слоя (1: найдено и без ошибки, 0: иначе);
@@ -238,12 +244,13 @@ class Telemetry:
         # не пользовался RAGRAF» вместо «журнал не смог записать».
         self.write_failures = 0
         self.write_error = ""
+        self.journal_preexisting: bool | None = None
         self._warned_failures: set[str] = set()
         self._ensure_schema()
         self.session_id = self._start_session()
 
     @classmethod
-    def for_reading(cls, control) -> "Telemetry":
+    def for_reading(cls, control) -> Telemetry:
         """Журнал только на чтение: сводка без старта новой сессии.
 
         Раньше это собиралось вручную через `Telemetry.__new__` в фасаде, и
@@ -416,6 +423,13 @@ class Telemetry:
                 "ALTER TABLE usage_call ADD COLUMN served_context TEXT")
         except Exception:
             pass   # колонка уже есть: это норма при повторном запуске
+        # input-source-in-intent-record: прочитанный источник вызова (id
+        # документа, ревизия, хеш) — догоняющая колонка; старые строки NULL.
+        try:
+            self.control.conn.execute(
+                "ALTER TABLE usage_call ADD COLUMN input_source TEXT")
+        except Exception:
+            pass   # колонка уже есть: это норма при повторном запуске
         for column in ("stale", "missed", "replaces_chars"):
             try:
                 self.control.conn.execute(
@@ -583,9 +597,9 @@ class Telemetry:
                        replaces, replaces_claimed, replaces_chars, error, tool, agent,
                        agent_kind, task,
                        arg_hash, arg_digest, token_id, token_label,
-                       stale, missed, observed_hash, served_context,
+                       stale, missed, observed_hash, served_context, input_source,
                        phase, query_id, accepted, hits, exit)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.session_id,
                 time.time(),
@@ -620,6 +634,7 @@ class Telemetry:
                 1 if rec.missed else 0,
                 rec.observed_hash or None,
                 rec.served_context or None,
+                rec.input_source or None,
                 phase,
                 query_id,
                 None if rec.accepted is None else (1 if rec.accepted else 0),
@@ -821,17 +836,13 @@ class Telemetry:
                 f"""SELECT
                       SUM(CASE WHEN COALESCE(replaces, 0) = 1
                                 AND COALESCE(facts_with_span, 0) > 0
-                               THEN 1 ELSE 0 END) AS verified_calls,
-                      SUM(CASE WHEN COALESCE(replaces, 0) = 1
-                                AND COALESCE(facts_with_span, 0) > 0
-                               THEN COALESCE(result_chars, 0) ELSE 0 END) AS verified_chars
+                               THEN 1 ELSE 0 END) AS verified_calls
                       FROM usage_call {where}""",
                 params,
             ).fetchone()
             replaces_verified = int(_rc["verified_calls"] or 0) if _rc else 0
-            replaces_verified_chars = int(_rc["verified_chars"] or 0) if _rc else 0
         except Exception:
-            replaces_verified = replaces_verified_chars = 0
+            replaces_verified = 0
         try:
             _rq = conn.execute(
                 f"""SELECT
@@ -916,6 +927,18 @@ class Telemetry:
             served_context_calls = int(served_row["c"] or 0) if served_row else 0
         except Exception:
             served_context_calls = 0
+        # input-source-in-intent-record: сколько вызовов записали прочитанный
+        # источник (usage_call.input_source). Ноль на старой базе — «не
+        # записывалось», а не ошибка.
+        try:
+            source_sql = (
+                f"SELECT COUNT(*) AS c FROM usage_call {where} "
+                + ("AND " if where else "WHERE ")
+                + "input_source IS NOT NULL AND input_source <> ''")
+            source_row = conn.execute(source_sql, params).fetchone()
+            input_source_calls = int(source_row["c"] or 0) if source_row else 0
+        except Exception:
+            input_source_calls = 0
         # ab-v2-journal-complete: journal_completeness — доля вызовов выборки,
         # у которых заполнены phase, query_id и exit. Старые строки (NULL) в
         # долю не входят: «не записывалось» не равно «записано пустым».
@@ -1014,7 +1037,7 @@ class Telemetry:
         sessions_by_agent: dict[str, int] = {}
         try:
             sess_where = ""
-            sess_params: tuple = ()
+            sess_params = ()
             if agent:
                 sess_where = "WHERE agent = ?"
                 sess_params = (agent,)
@@ -1262,6 +1285,9 @@ class Telemetry:
             # served-context-journal: число вызовов с записанным составом
             # контекста, дошедшего до промпта (usage_call.served_context).
             "served_context_calls": served_context_calls,
+            # input-source-in-intent-record: число вызовов с записанным
+            # прочитанным источником (usage_call.input_source).
+            "input_source_calls": input_source_calls,
             # ab-v2-journal-complete: полнота журнала A/B v2. None на пустой
             # выборке — «измерить нечем», а не 1.0.
             "journal_completeness": (

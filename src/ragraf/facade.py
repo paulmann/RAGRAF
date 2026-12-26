@@ -24,17 +24,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import analysis, budget as budget_mod, db_marks, edition as edition_mod
+from . import __version__, analysis, db_marks, store, util
+from . import budget as budget_mod
+from . import edition as edition_mod
 from . import evidence as evidence_mod
 from . import formats as formats_mod
 from . import pathclass as pathclass_mod
-from . import store, util
-from . import __version__
 from .config import ProjectConfig
 from .embeddings import Embedder
 from .lexvec import LexVecStore
 from .revisions import ControlStore
-from .telemetry import CHARS_PER_LINE, CHARS_PER_UNIT, CallRecord, Telemetry, normalize_arg
+from .telemetry import CallRecord, Telemetry, normalize_arg
 
 
 class IndexNotBuilt(sqlite3.OperationalError):
@@ -509,7 +509,7 @@ def _drop_nested(spans: list[tuple[str, int, int, str | None]]) -> list[tuple[st
                     keep[j] = False
             elif a[1] <= b[1] and b[2] <= a[2]:
                 keep[j] = False
-    return [s for s, k in zip(spans, keep) if k]
+    return [s for s, k in zip(spans, keep, strict=False) if k]
 
 LANG_OF_EXT = {".php": "php", ".md": "markdown", ".sql": "sql"}
 
@@ -1777,7 +1777,7 @@ class Facade:
                 _canon, _label = measure_mod.call_signature(args, kwargs)
                 if _canon:
                     arg_hash = hashlib.sha1(
-                        _canon.encode("utf-8")).hexdigest()[:12]
+                        _canon.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
                     arg_digest = _label[:60]
                 else:
                     arg_hash, arg_digest = "", measure_mod.NO_ARGS
@@ -1812,6 +1812,16 @@ class Facade:
                     served = util.dumps(data.get("served_context"))
                 except Exception:
                     served = ""
+            # input-source-in-intent-record: что было ПРОЧИТАНО для этого
+            # ответа — документы, их ревизия и хеш (не только ответ и не
+            # только ранг). Ошибка сбора не имеет права отнять запись.
+            input_source = ""
+            if isinstance(data, dict):
+                try:
+                    input_source = self._input_sources(
+                        data, str(data.get("index_rev") or "") or None)
+                except Exception:  # noqa: BLE001
+                    input_source = ""
             self.telemetry.record(
                 CallRecord(
                     op=name[3:] if name.startswith("op_") else name,
@@ -1831,6 +1841,7 @@ class Facade:
                     replaces_chars=saved_chars,
                     observed_hash=observed,
                     served_context=served,
+                    input_source=input_source,
                     # ab-v2-journal-complete: поля A/B v2. `accepted` — эвристика
                     # слоя (найдено и без ошибки); `hits` — длина выдачи (None —
                     # не применимо); `exit` — 0/1 слоя (1 при ошибке).
@@ -1860,6 +1871,99 @@ class Facade:
             return pin_mod.hash_of(self.cfg.root, op)
         except Exception:  # noqa: BLE001 — причина видна в поле «пусто»
             return ""
+
+    MAX_INPUT_DOCS = 25
+    MAX_INPUT_SOURCE_CHARS = 4000
+
+    def _input_sources(self, data, rev: str | None = None,
+                       limit: int | None = None) -> str:
+        """Запись намерения: какие документы и на какой ревизии прочитаны (JSON).
+
+        Идея input-source-in-intent-record: в записи о вызове — не только
+        ответ, но и вход. `id документа` — путь из ФАКТИЧЕСКИ выданных в
+        ответе путей (те же ключи, что у оценки экономии); `ревизия` — rev_id
+        конверта и corpus_hash активной ревизии; `хеш` — sha256 файла ИЗ
+        ИНДЕКСА этой ревизии (`graph.file.sha256`), а не с диска: запись
+        говорит о ревизии источника, а не о текущем файле. Путь, которого нет
+        в `file` ревизии (чужой корпус, сосед), в `docs` не входит и считается
+        в `unresolved`; путей нет вовсе — пустая строка (источник не
+        выдумывается). Потолок: MAX_INPUT_DOCS документов и
+        MAX_INPUT_SOURCE_CHARS символов JSON, при превышении `truncated=true`.
+        """
+        if not isinstance(data, dict):
+            return ""
+        limit = int(limit or self.MAX_INPUT_DOCS)
+        paths: list[str] = []
+        seen: set[str] = set()
+        overflow = False
+
+        def walk(node, depth: int = 0) -> None:
+            nonlocal overflow
+            if depth > 6 or len(seen) >= limit * 4:
+                return
+            if isinstance(node, dict):
+                for key in ("path", "source_path", "doc_path"):
+                    value = node.get(key)
+                    if isinstance(value, str) and value:
+                        path = util.to_posix(value).strip()
+                        while path.startswith("./"):
+                            path = path[2:]
+                        if path and path not in seen:
+                            seen.add(path)
+                            paths.append(path)
+                for value in node.values():
+                    walk(value, depth + 1)
+            elif isinstance(node, list):
+                for value in node[:limit * 4]:
+                    walk(value, depth + 1)
+
+        try:
+            walk(data)
+        except Exception:  # noqa: BLE001 — запись намерения не отнимает ответ
+            return ""
+        if not paths:
+            return ""
+        rev_id = str(rev or data.get("index_rev") or self.current_rev() or "")
+        corpus_hash = ""
+        hashes: dict[str, str] = {}
+        try:
+            info = self.rev_info() or {}
+            if str(info.get("rev_id") or "") == rev_id:
+                corpus_hash = str(info.get("corpus_hash") or "")
+            if rev_id:
+                marks = ",".join("?" for _ in paths)
+                rows = self.graph.execute(
+                    f"SELECT path, sha256 FROM file WHERE rev_id = ? AND path IN ({marks})",
+                    (rev_id, *paths)).fetchall()
+                for row in rows:
+                    hashes[str(row["path"])] = str(row["sha256"] or "")
+        except Exception:  # noqa: BLE001 — нет индекса/ревизии — хеш неизвестен
+            hashes = {}
+        matched = [{"path": path, "sha256": hashes[path], "rev_id": rev_id,
+                    "in_index": True} for path in paths if hashes.get(path)]
+        unresolved = len(paths) - len(matched)
+        if not matched:
+            return ""
+        docs = matched[:limit]
+        truncated = bool(overflow or unresolved > 0 or len(matched) > len(docs))
+        payload = {"rev_id": rev_id, "corpus_hash": corpus_hash,
+                   "count": len(docs), "unresolved": unresolved,
+                   "truncated": truncated, "docs": docs}
+        try:
+            text = util.dumps(payload)
+        except Exception:  # noqa: BLE001
+            return ""
+        if len(text) > self.MAX_INPUT_SOURCE_CHARS:
+            keep: list[dict] = []
+            for doc in docs:
+                keep.append(doc)
+                probe = dict(payload, docs=keep, count=len(keep), truncated=True)
+                if len(util.dumps(probe)) > self.MAX_INPUT_SOURCE_CHARS:
+                    keep.pop()
+                    break
+            payload = dict(payload, docs=keep, count=len(keep), truncated=True)
+            text = util.dumps(payload)
+        return text
 
     def _saved_chars(self, data: dict, limit: int = 200) -> int:
         """Сколько символов агент не прочитал благодаря этому ответу (шаг 0.6).
@@ -2391,8 +2495,9 @@ class Facade:
                 if wanted:
                     unknown = sorted(set(wanted) - set(pin_mod.PROBES))
                 if unknown:
-                    env.limits.append("имени нет в списке проб: %s (пробуются %s)"
-                                      % (", ".join(unknown), ", ".join(sorted(pin_mod.PROBES))))
+                    env.limits.append(
+                        f"имени нет в списке проб: {', '.join(unknown)} "
+                        f"(пробуются {', '.join(sorted(pin_mod.PROBES))})")
                 if not selected:
                     env.found = False
                     env.error = ("отбор проб пуст: под условия не попала ни одна проба "
@@ -2444,18 +2549,19 @@ class Facade:
             env.limits.append(f"имени {item!r} нет в списке проб: пробуются "
                               f"{', '.join(sorted(pin_mod.PROBES))}")
         if env.extra["changed"]:
-            env.limits.append("поведение изменилось: %s — форму пин при этом "
-                              "мог не менять" % ", ".join(env.extra["changed"]))
+            env.limits.append(
+                f"поведение изменилось: {', '.join(env.extra['changed'])} — "
+                "форму пин при этом мог не менять")
         if env.extra["not_sampled"]:
-            env.limits.append("пустая проба не считается совпадением: %d из %d "
-                              "вызовов не пробовались (причина в detail)"
-                              % (len(env.extra["not_sampled"]), len(checks)))
+            env.limits.append(
+                f"пустая проба не считается совпадением: {len(env.extra['not_sampled'])} "
+                f"из {len(checks)} вызовов не пробовались (причина в detail)")
         if deferred:
             env.extra["not_sampled"] = list(env.extra["not_sampled"]) + deferred
             env.limits.append(
-                "предел проб: за прогон взято %d, отложено %d — повторите с "
-                "большим `limit` или назовите нужные имена в `op`"
-                % (len(checks), len(deferred)))
+                f"предел проб: за прогон взято {len(checks)}, отложено "
+                f"{len(deferred)} — повторите с большим `limit` или назовите "
+                "нужные имена в `op`")
         if not checks:
             env.limits.append("проб нет: `mode=take` записывает первую; ворота "
                               "показывают только итог уже сделанной сверки")
@@ -2622,13 +2728,15 @@ class Facade:
         # (`tools/release/gate_release.py`): расхождение останавливает выпуск,
         # неполный набор тоже, отсутствие пина — только предупреждает.
         if str(pin_state.get("state") or "") == "diverged":
-            env.limits.append("выпуск заблокирован: описание разошлось с пином "
-                              "(%d операций) — подтверждение принимает человек"
-                              % len(pin_state.get("diverged") or []))
+            env.limits.append(
+                "выпуск заблокирован: описание разошлось с пином "
+                f"({len(pin_state.get('diverged') or [])} операций) — "
+                "подтверждение принимает человек")
         elif str(pin_state.get("state") or "") == "partial":
-            env.limits.append("выпуск заблокирован: набор не полон — не подтверждено "
-                              "%d из %d" % (int(pin_state.get("unpinned") or 0),
-                                            int(pin_state.get("total_ops") or 0)))
+            env.limits.append(
+                "выпуск заблокирован: набор не полон — не подтверждено "
+                f"{int(pin_state.get('unpinned') or 0)} из "
+                f"{int(pin_state.get('total_ops') or 0)}")
         elif not env.found:
             env.limits.append(
                 "ни один пин не поставлен: подтверждать нечего — "
@@ -2636,9 +2744,9 @@ class Facade:
         history = data.get("history") or []
         if history:
             env.limits.append(
-                "последняя смена набора: %s (%s), было %s"
-                % (history[0].get("op"), history[0].get("approved_by"),
-                   (history[0].get("previous_hash") or "пина не было")[:12]))
+                f"последняя смена набора: {history[0].get('op')} "
+                f"({history[0].get('approved_by')}), было "
+                f"{(history[0].get('previous_hash') or 'пина не было')[:12]}")
         return env.to_dict()
 
     def op_contract_pin_approve(self, op: str = "", everything: bool = False,
@@ -3267,7 +3375,7 @@ class Facade:
                     # в `drift` и `check`, где нужен ещё и перечень изменённых
                     # файлов. Здесь достаточно констатации.
                     out["hash_matches"] = bool(entry.corpus_hash) and False
-                    out["verified_by"] = "fingerprint_changed" 
+                    out["verified_by"] = "fingerprint_changed"
                 if entry.config_hash:
                     out["config_matches"] = bool(peer.config_hash == entry.config_hash)
             except Exception as exc:  # noqa: BLE001
@@ -3280,7 +3388,7 @@ class Facade:
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             verdicts = list(pool.map(_verify, summary["entries"]))
-        for row, verdict in zip(summary["entries"], verdicts):
+        for row, verdict in zip(summary["entries"], verdicts, strict=False):
             row.update(verdict)
         env.result = summary
         self._catalog_cache_write(catalog.path, summary)
@@ -3295,7 +3403,7 @@ class Facade:
 
     # ---------------- кэш ответа catalog (шаг 0.4) ----------------
 
-    def _catalog_cache_path(self) -> "object":
+    def _catalog_cache_path(self) -> object:
         from pathlib import Path as _Path
 
         return _Path(self.cfg.index_dir) / "catalog_snapshot.json"
@@ -4831,7 +4939,6 @@ class Facade:
         `params_hint` с прямым указанием, что состав массива в индексе отсутствует:
         молчаливая неполнота недопустима.
         """
-        import re as _re
 
         for row in rows:
             path = str(row.get("path") or "")
@@ -5488,7 +5595,7 @@ class Facade:
             env.error = ("тело недоступно: символ есть только как внешняя ссылка "
                          f"({', '.join(skipped[:3])}) — узла в корпусе нет")
             env.extra["without_body"] = skipped
-            env.suggest = ["symbol", "search"]
+            env.extra["suggest"] = ["symbol", "search"]
             return env.to_dict()
         if entry_ids and not spans:
             env.found = False
@@ -5626,7 +5733,7 @@ class Facade:
             env.limits.append(
                 "часть текста взята с диска: в индексе нет сохранённого текста этих чанков"
             )
-        self.attach_stale(env, [o["path"] for o in out if o.get("path")])
+        self.attach_stale(env, [str(o["path"]) for o in out if o.get("path")])
         return env.to_dict()
 
     def op_repo_map(self, scope: str | None = None, budget_tokens: int = 2000,
@@ -6048,7 +6155,17 @@ class Facade:
         # Запас под дедупликацию по пути: у одного файла бывает несколько чанков
         # (символ, файловое окно, документ), и без запаса `limit` съедался бы
         # копиями одного и того же файла.
-        fetch = max(int(limit) * 3, 12) if not kinds else max(int(limit) * 20, 200)
+        if kinds:
+            fetch = max(int(limit) * 20, 200)
+        elif mode == "code":
+            # Режим кода фильтрует материал ПОСЛЕ слияния: документы, говорящие
+            # о том же (планы, отчёты, документы слоя), заполняли запас limit*3
+            # и вытесняли код (замер 26.12.2026: вопрос о поверхности инструментов
+            # при limit=10 отдал 2 кода вместо 3 — surface.py не дошёл до слияния).
+            # Запас тот же, что у фильтра вида чанка: хватает на код.
+            fetch = max(int(limit) * 20, 200)
+        else:
+            fetch = max(int(limit) * 3, 12)
         # ВЕС КАНАЛА ТЕРМИНОВ — ЗАМЕРЕННЫЙ ВЫБОР, А НЕ КОНСТАНТА.
         #
         # Замер 09.12.2026 (10 вопросов CONBAT, rev-0024):
@@ -6334,7 +6451,8 @@ class Facade:
         `matched_entities` тем, что уже были найдены лексикой. Иначе `search`
         перестал бы быть сравним с прежними замерами.
         """
-        from . import docgraph_ops, duallevel, edition as edition_mod
+        from . import docgraph_ops, duallevel
+        from . import edition as edition_mod
 
         for item in out:
             item.setdefault("match_kind", "lexical" if "лексика" in str(item.get("why")) else "vector")
@@ -6502,7 +6620,8 @@ class Facade:
         rev = self.current_rev()
         if not rev:
             return self._no_index(env)
-        from . import docgraph_ops, duallevel, edition as edition_mod
+        from . import docgraph_ops, duallevel
+        from . import edition as edition_mod
 
         # Гейт спрашивается ДО работы: режим `global` целиком про граф, и
         # отказывать надо до поиска, а не после него.
@@ -7020,15 +7139,15 @@ class Facade:
             env.limits.append(note)
         self.attach_stale(env, sorted(hit_paths)[:200])
         if answer:
-            items: list[dict] = []
+            answer_items: list[dict] = []
             for q in per_query:
                 for h in q.get("hits", []):
-                    items.append({"path": h.get("path"), "line": h.get("line"),
-                                  "name": f"[{q.get('query')}]"})
+                    answer_items.append({"path": h.get("path"), "line": h.get("line"),
+                                         "name": f"[{q.get('query')}]"})
             self._answer_mode(
                 env, f"Литеральный поиск по {len(queries)} запросам: "
                      f"{sum(q['hit_count'] for q in per_query)} совпадений",
-                items,
+                answer_items,
             )
         return env.to_dict()
 
@@ -7323,6 +7442,45 @@ class Facade:
         env.extra["source"] = "fact"
         return env.to_dict()
 
+    def op_fact_observe(self, fact_id: str = "", source_kind: str = "",
+                        source_ref: str = "", stated_at: float = 0.0,
+                        author: str = "", note: str = "",
+                        expected_version: int | None = None) -> dict:
+        """Отметить новое наблюдение факта: N += 1, версия += 1, значение то же.
+
+        Идея memory-append-only-superseded-n: правило из одного прогона несёт
+        N=1 и хранится как «одно наблюдение» — гипотеза, не закон. Наблюдение
+        НЕ переписывает утверждение: прежняя версия уходит в историю со своим
+        N (append-only), наблюдение пишется строкой в журнал `fact_observation`;
+        `observations=N`, `strength` (`single_observation` при N=1, иначе
+        `multiple_observations`) и `observation_note` приходят в recall,
+        истории и экспорте. Срок жизни наблюдение не продлевает. `expected_version`
+        — предусловие: факт изменился после чтения — отказ `version_conflict`.
+        Смена значения наблюдением не делается — для неё `fact_replace`/`fact_supersede`.
+        """
+        env = self.make_env("fact_observe")
+        facts_mod, refusal = self._facts_store("fact_observe")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = facts_mod.FactStore(self.control).observe(
+                fact_id=fact_id, source_kind=source_kind, source_ref=source_ref,
+                stated_at=stated_at, author=author, agent=self.agent or "",
+                note=note, expected_version=expected_version,
+            )
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_observe", exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001 — память не должна ронять работу
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        if data.get("strength") == "single_observation":
+            env.limits.append("N=1: одно наблюдение — гипотеза, не закон")
+        return env.to_dict()
+
     def op_fact_forget(self, fact_id: str = "", reason: str = "",
                        expected_version: int | None = None) -> dict:
         """Мягко удалить факт: надгробие, история и причина в журнале заметок.
@@ -7374,6 +7532,11 @@ class Facade:
         env.extra["source"] = "fact"
         env.extra["active_version"] = data["active_version"]
         env.extra["deleted"] = data["deleted"]
+        # N и ревизия переживают историю: счётчик наблюдений активной версии и
+        # число строк append-only журнала — рядом с версиями, а не внутри них.
+        for key in ("observations", "strength", "observation_note", "observation_rows"):
+            if key in data:
+                env.extra[key] = data[key]
         return env.to_dict()
 
     # ---------------- каталог навыков (возможность skills-catalog, уровень pro) ----------------
@@ -7507,8 +7670,6 @@ class Facade:
         settings.write_project_settings — с резервной копией); базовый список
         `DEFAULT_EXCLUDES` не меняется; `.ragraf` добавить нельзя.
         """
-        from . import excludes as excludes_mod
-        from . import settings as settings_mod
 
         env = self.make_env("excludes")
         return _excludes_apply(env, self.cfg, action=action, dirs=dirs,
@@ -7827,7 +7988,6 @@ class Facade:
         # уводил ответ за две секунды, которые требует приёмка. У операции
         # `duplicates` такой поиск остаётся: там он делается для одного
         # главного файла группы, а не для всех найденных.
-        literal_used = 0
         out: list[dict] = []
         for key, members in sorted(by_family.items()):
             members = sorted(members)
@@ -7961,7 +8121,7 @@ class Facade:
             return None
         return self.lexvec.conn if row else None
 
-    def _doc_not_built(self, env: "Envelope") -> dict:
+    def _doc_not_built(self, env: Envelope) -> dict:
         env.found = False
         env.error = (
             "документный слой не построен в активной ревизии: таблицы `document` "
@@ -7970,7 +8130,7 @@ class Facade:
         )
         return env.to_dict()
 
-    def _docgraph_layer(self, env: "Envelope"):
+    def _docgraph_layer(self, env: Envelope):
         """Соединение слоя документного графа либо готовый конверт отказа.
 
         Три состояния названы раздельно: индекса нет, таблиц слоя нет, таблицы
@@ -8188,6 +8348,8 @@ class Facade:
                 state["reason"] if state["status"] != "ready"
                 else "изображение будет распознано локальным движком"
             )
+        return env.to_dict()
+
     def op_doc_crop(self, locator: str = "", quote: str = "",
                     dpi: int = 110, inline: bool = False) -> dict:
         """Кроп визуального доказательства документа по адресу документного слоя.
@@ -11396,7 +11558,7 @@ class Facade:
         )
         return env.to_dict()
 
-    def op_route_question(self, question: str) -> dict:
+    def op_route_question(self, question: str, entity: str = "") -> dict:
         """91. Маршрут вопроса: режим, ключи двух уровней и план операций.
 
         Зачем. У `search` есть режимы, у документного слоя — уровни; агент
@@ -11440,6 +11602,8 @@ class Facade:
             "reasons": data["reasons"],
             "confidence": data["confidence"],
             "docs": bool(data.get("docs")),
+            "question_kind": data.get("question_kind") or "",
+            "graph": dict(data.get("graph") or {}),
         }
         env.found = True
         env.extra["mode"] = data["mode"]
@@ -11447,6 +11611,69 @@ class Facade:
         env.limits.append("маршрут не выполняет операции: он называет режим и план")
         if data.get("docs"):
             env.limits.append("вопрос документный: к плану применимы doc_search и themes")
+        # --- гейт графового канала (graph-justification-gate) -------------
+        # Тип вопроса решён правилом в routing.graph_gate. На простом факте
+        # графовый канал не зовётся: ответ — плоский гибридный поиск, а отказ
+        # назван (`graph_skipped`, причина «single fact, chain length 0»). На
+        # цепочке идёт обход рёбер (тот же `_bfs`, что у `callers`, с порогом
+        # достоверности и доказательством шага) и называет длину пути и узлы.
+        # Сводка по корпусу идёт каналом сообществ и карты, без обхода рёбер.
+        kind = str(data.get("question_kind") or "")
+        graph = dict(env.result.get("graph") or {})
+        graph["walk"] = None
+        if graph.get("decision") == "skipped":
+            env.extra["graph_skipped"] = {
+                "reason": str(graph.get("reason") or "single fact, chain length 0"),
+                "kind": kind,
+            }
+        elif kind == "chain":
+            direction = module.walk_direction(question)
+            graph["direction"] = direction
+            start = str(entity or "").strip()
+            rev = self.current_rev()
+            if not start:
+                graph["walk"] = {"entity": "", "found": False,
+                                 "reason": "entity не задан"}
+                env.limits.append(
+                    "обход графа не выполнен: для цепочки нужен стартовый узел (entity)")
+            elif not rev:
+                graph["walk"] = {"entity": start, "found": False,
+                                 "reason": "индекс не собран"}
+                env.limits.append("обход графа не выполнен: индекс не собран")
+            else:
+                rows_w = self._symbol_rows(rev, start, None, 3)
+                if not rows_w:
+                    graph["walk"] = {"entity": start, "found": False,
+                                     "reason": f"символ не найден: {start}"}
+                    env.limits.append(f"обход графа не выполнен: символ не найден: {start}")
+                else:
+                    root = rows_w[0]
+                    budget = int(graph.get("hop_budget") or module.GRAPH_HOP_BUDGET)
+                    steps = self._bfs(rev, [str(root["node_id"])], budget,
+                                      reverse=(direction == "callers"), limit=60)
+                    steps = [s for s in steps
+                             if str(s.get("node_id")) != str(root["node_id"])]
+                    nodes = [
+                        {"fqn": str(s.get("fqn") or ""), "name": str(s.get("name") or ""),
+                         "kind": str(s.get("kind") or ""), "path": str(s.get("path") or ""),
+                         "level": int(s.get("level") or 0),
+                         "edge_kind": str(s.get("edge_kind") or ""),
+                         "provenance": str(s.get("provenance") or ""),
+                         "confidence": s.get("confidence")}
+                        for s in steps
+                    ]
+                    path_length = max(
+                        (int(str(n["level"] or 0)) for n in nodes), default=0)
+                    graph["walk"] = {
+                        "entity": str(root.get("fqn") or start),
+                        "found": True, "direction": direction,
+                        "hop_budget": budget, "path_length": path_length,
+                        "count": len(nodes), "nodes": nodes,
+                    }
+                    env.limits.append(
+                        f"обход графа: {direction}, узлов {len(nodes)}, "
+                        f"длина пути {path_length} (не больше {budget})")
+        env.result["graph"] = graph
         return env.to_dict()
 
     def op_answer(self, question: str, mode: str = "auto", limit: int = 5,
@@ -13072,8 +13299,7 @@ class Facade:
         ответе, чтобы «перенёс всё» можно было проверить списком.
         """
         env = self.make_env("skill_export")
-        from . import skillpack
-        from . import skillx
+        from . import skillpack, skillx
 
         root = self.cfg.root
         scanner = self._skill_scanner()
@@ -13147,8 +13373,7 @@ class Facade:
         осознанное «пиши».
         """
         env = self.make_env("skill_import")
-        from . import harnesses
-        from . import skillx
+        from . import harnesses, skillx
 
         target = str(to or "").strip()
         if not target:
@@ -13224,8 +13449,7 @@ class Facade:
         будет импортирован.
         """
         env = self.make_env("skill_sign")
-        from . import signing
-        from . import skillx
+        from . import signing, skillx
 
         try:
             data = skillx.sign_bundle(bundle, key or None)
@@ -13391,9 +13615,9 @@ class Facade:
                 "at": (f"{row['evidence_path']}:{row['evidence_line']}"
                        if row["evidence_path"] else ""),
             }
-            for field in ("access", "via", "callee", "slot", "type"):
-                if ep.get(field):
-                    item[field] = ep[field]
+            for key in ("access", "via", "callee", "slot", "type"):
+                if ep.get(key):
+                    item[key] = ep[key]
             return item
 
         out_rows = [_brief(r) for r in _edge_rows("out", self._CARD_KINDS)]

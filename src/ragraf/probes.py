@@ -159,7 +159,7 @@ def probe_mcp_stdio(tools_count_min: int = 20) -> dict[str, Any]:
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         )) + "\n"
-        out, err = proc.communicate(payload, timeout=180)
+        out, _err = proc.communicate(payload, timeout=180)
     except Exception as exc:
         return {
             "ok": False, "kind": "mcp-stdio", "title": "MCP как локальный процесс",

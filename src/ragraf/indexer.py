@@ -10,22 +10,20 @@ M1/M2: scan, ast, load, resolve, lexvec, seal. M3 добавит стадию CP
 from __future__ import annotations
 
 import os
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import proc_lifecycle, textdec, util
-from . import semkey
+from . import docread, proc_lifecycle, semkey, textdec, util
 from .config import DOCUMENT_LANG, ProjectConfig
 from .corpus import CorpusScan
 from .embeddings import Embedder, EmbeddingUnavailable, truncate_for_embedding
 from .extract.css_html import MultiExtractor
-from .extract.php_ast import ChunkRec, PhpExtractor, build_chunks
-from . import docread
+from .extract.php_ast import ChunkRec
 from .lexvec import LexVecStore
 from .pipeline import StageContext
 from .revisions import ControlStore, GraphWriter
-
 
 #: Сколько секунд бюджета должно оставаться, чтобы начинать самую дорогую
 #: стадию (Joern). Меньше — CPG пропускается с названной причиной.
@@ -138,6 +136,7 @@ class IndexReport:
     # фактов записано. Отдельное поле, а не строка заметки: «интервалов нет» надо
     # отличать от «слой не строился» машинно, а не чтением текста.
     provenance: dict = field(default_factory=dict)
+    docgraph: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -168,6 +167,7 @@ class IndexReport:
             "budget_seconds_spent": self.budget_seconds_spent,
             "references": self.references,
             "provenance": self.provenance,
+            "docgraph": self.docgraph,
         }
 
 
@@ -266,6 +266,7 @@ class Indexer:
         # не бесплатная, а порог живости — минуты).
         self._heartbeat = heartbeat
         self._last_beat = 0.0
+        self._progress_total = 0
 
     def beat(self) -> None:
         """Отметить, что прогон жив (обновляет признак живости замка корпуса)."""
@@ -309,6 +310,12 @@ class Indexer:
     def _run_locked(self, *, with_vectors: bool = True, limit_files: int | None = None,
                     budget_seconds: float | None = None,
                     doc_graph: bool = False) -> IndexReport:
+        """Полный прогон. `doc_graph` включает проход извлечения фактов.
+
+        Флаг, а не настройка: это единственная стадия, которая ходит в сеть и
+        стоит денег. Умолчание `False` означает, что без явного согласия
+        индексация ведёт себя ровно как прежде.
+        """
         # Другие пути (ensure, сторож, панель) приходят сюда, минуя cli:
         # проверка повторяется, чтобы отказ был одинаковым и понятным.
         blocker = util.dir_blocker(self.cfg.ragraf_dir)
@@ -317,12 +324,6 @@ class Indexer:
                 f"индекс не создан: {blocker}. Каталог состояния `.ragraf` живёт "
                 f"внутри корня проекта; индексируйте копию проекта в доступном "
                 f"каталоге или освободите путь.")
-        """Полный прогон. `doc_graph` включает проход извлечения фактов.
-
-        Флаг, а не настройка: это единственная стадия, которая ходит в сеть и
-        стоит денег. Умолчание `False` означает, что без явного согласия
-        индексация ведёт себя ровно как прежде.
-        """
         t_start = time.perf_counter()
         cfg = self.cfg
         cfg.ensure_dirs()
@@ -398,6 +399,7 @@ class Indexer:
             self._abort(rev_id, f"скан корпуса не удался: {type(exc).__name__}: {exc}", t_start)
             return self.report
         ctx.scan = scan
+        self._progress_total = len(scan.files)
         self._stage(rev_id, "scan", round(time.perf_counter() - t0, 3), len(scan.files))
 
         ctx.note_versions()
@@ -485,7 +487,7 @@ class Indexer:
             # найденное здесь не должно попасть в резолвер имён (он взял бы
             # первое из шести кандидатов и понизил достоверность до 0,4).
             t_cs = time.perf_counter()
-            cs_resolved, cs_ambiguous = self._resolve_csharp_members(
+            cs_resolved, _cs_ambiguous = self._resolve_csharp_members(
                 rev_id, check_budget=check_budget)
             self._stage(rev_id, "csharp_sem", round(time.perf_counter() - t_cs, 3),
                         cs_resolved)
@@ -498,7 +500,7 @@ class Indexer:
             # Заглушки-УЗЛЫ (Python и др.): строковый резолвер выше их не видит,
             # и без этого прохода межфайловые вызовы оставались невидимыми.
             t_stub = time.perf_counter()
-            stub_resolved, stub_ambiguous = self._resolve_external_nodes(
+            stub_resolved, _stub_ambiguous = self._resolve_external_nodes(
                 rev_id, check_budget=check_budget)
             self._stage(rev_id, "resolve_stubs",
                         round(time.perf_counter() - t_stub, 3), stub_resolved)
@@ -2246,7 +2248,6 @@ class Indexer:
 
         try:
             from . import db_collect as collect_mod
-
             from . import settings as settings_mod
 
             try:
@@ -2343,7 +2344,7 @@ class Indexer:
                     keys = list(uniq.keys())
                     try:
                         new_vecs = self.embedder.embed([uniq[k] for k in keys])
-                        for k, v in zip(keys, new_vecs):
+                        for k, v in zip(keys, new_vecs, strict=False):
                             vectors[k] = v
                         created = len(new_vecs)
                     except EmbeddingUnavailable as exc:
@@ -2395,7 +2396,6 @@ class Indexer:
         разойтись, и это было бы незаметно.
         """
         from . import cpg as cpg_mod
-        from .joern_export import normalize_joern_path
 
         # ДЛЯ PYTHON СЕРВЕРНЫЙ ПУТЬ НЕПРИМЕНИМ — проверка ДО запуска.
         # Замер 06.11.2026 на этой установке (Windows, Joern 4.0.99):
@@ -2711,7 +2711,7 @@ class Indexer:
             #
             # Joern для Python отдаёт `<module>.Class.method`, а наш fqn метода —
             # `путь:метод` (класс в fqn не входит; измерено: в
-            # `src/ragraf/indexer.py` класс `Indexer`, а fqn его метода — 
+            # `src/ragraf/indexer.py` класс `Indexer`, а fqn его метода —
             # `src/ragraf/indexer.py:run`). Поэтому «полное имя» сравнивалось с
             # нашей формой буквально и не совпадало НИ РАЗУ (by_fullname=0 на
             # 45 234 записях). Здесь имя приводится к нашей форме: путь владельца
@@ -3365,8 +3365,12 @@ class Indexer:
         """
         from . import cpg_telemetry
 
+        def alive() -> None:
+            self.control.touch_revision(rev_id)
+            self.beat()
+
         return cpg_telemetry.Hooks(
-            alive=lambda: (self.control.touch_revision(rev_id), self.beat()),
+            alive=alive,
             progress=lambda text: self._progress("cpg", 0, 0, note=text),
         )
 
@@ -3576,12 +3580,12 @@ def revision_counter_check(graph_conn, control_conn, rev_id: str) -> dict:
     except Exception:  # noqa: BLE001 — нет таблицы = нет покрытия
         cov = {}
     if cov:
-        for field, expected in (("symbols", nodes_tbl), ("edges", edges_tbl),
-                                ("edges_stated", stated_tbl),
-                                ("edges_derived", derived_tbl)):
-            if field in cov and int(cov[field]) != expected:
+        for metric, expected in (("symbols", nodes_tbl), ("edges", edges_tbl),
+                                 ("edges_stated", stated_tbl),
+                                 ("edges_derived", derived_tbl)):
+            if metric in cov and int(cov[metric]) != expected:
                 problems.append(
-                    f"coverage.{field}={int(cov[field])} != таблица {expected}")
+                    f"coverage.{metric}={int(cov[metric])} != таблица {expected}")
         if all(k in cov for k in ("edges_stated", "edges_derived", "edges")):
             total_sd = int(cov["edges_stated"]) + int(cov["edges_derived"])
             if total_sd != int(cov["edges"]):

@@ -217,7 +217,7 @@ def choose_keeper(files: list[CorpusFile], keep_by: str) -> tuple[CorpusFile, st
 
     # По умолчанию (и при KEEP_CLEANEST): сначала чистый путь, затем короткий.
     picked = min(files, key=lambda f: dirty_score(f.path))
-    bad, depth, _ = dirty_score(picked.path)
+    bad, _depth, _ = dirty_score(picked.path)
     reason = ("путь без сегментов-признаков копии"
               if bad == 0 else f"наименее «мусорный» путь ({bad} сегм.)")
     return picked, reason

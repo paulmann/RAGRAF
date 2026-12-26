@@ -58,15 +58,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import util
-from . import paths
+from . import paths, util
 
 # Репозиторий и каталог состояния: файлы доступа лежат рядом с реестром.
 REPO = Path(__file__).resolve().parents[2]
@@ -347,7 +345,7 @@ class TokenRecord:
         }
 
     @staticmethod
-    def from_dict(raw: dict[str, Any]) -> "TokenRecord":
+    def from_dict(raw: dict[str, Any]) -> TokenRecord:
         """Прочитать запись, устойчиво к отсутствующим полям."""
         scopes = raw.get("scopes")
         if not isinstance(scopes, list) or not scopes:

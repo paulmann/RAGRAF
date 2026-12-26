@@ -8,17 +8,17 @@
 
 | что | адрес |
 |---|---|
-| таблица пометок `fact_stale` | `src/ragraf/provenance.py:148` |
-| общий обход рёбер в ширину (один на `dependents` и каскад) | `src/ragraf/provenance.py:657` |
-| отчёт «что пересчитать» без записи | `src/ragraf/provenance.py:782` |
-| запись пометок | `src/ragraf/provenance.py:843` |
-| чтение поставленных пометок | `src/ragraf/provenance.py:872` |
-| закрытие пометок после пересчёта | `src/ragraf/provenance.py:912` |
-| три вида вызова одним входом | `src/ragraf/provenance.py:924` |
-| автоматические пометки при индексации | `src/ragraf/provenance.py:971` |
-| хук индексатора (после сборки производных фактов) | `src/ragraf/indexer.py:876` |
+| таблица пометок `fact_stale` | `src/ragraf/provenance.py:149` |
+| общий обход рёбер в ширину (один на `dependents` и каскад) | `src/ragraf/provenance.py:658` |
+| отчёт «что пересчитать» без записи | `src/ragraf/provenance.py:783` |
+| запись пометок | `src/ragraf/provenance.py:844` |
+| чтение поставленных пометок | `src/ragraf/provenance.py:873` |
+| закрытие пометок после пересчёта | `src/ragraf/provenance.py:913` |
+| три вида вызова одним входом | `src/ragraf/provenance.py:925` |
+| автоматические пометки при индексации | `src/ragraf/provenance.py:972` |
+| хук индексатора (после сборки производных фактов) | `src/ragraf/indexer.py:878` |
 | тот же хук в сборке документного графа | `src/ragraf/docgraph_extract.py:433` |
-| операция фасада `stale_cascade` | `src/ragraf/facade.py:8486` |
+| операция фасада `stale_cascade` | `src/ragraf/facade.py:8648` |
 | свойства | `tests/test_provenance.py:327` (раздел 5б) |
 
 ## 2. Почему отдельная таблица, а не колонка в `stale_edge`
@@ -36,7 +36,7 @@
 
 Два источника, и оба — замер, а не догадка:
 
-- **при индексации** (`auto_cascade`, `src/ragraf/provenance.py:971`): `sha256`
+- **при индексации** (`auto_cascade`, `src/ragraf/provenance.py:972`): `sha256`
   версии документа в предыдущей ревизии против текущей. Изменившиеся пути дают
   входные факты, от них идёт каскад. Нет предыдущей ревизии (первый прогон,
   ротация) — каскад не выдумывает изменение и говорит об этом полем `previous`;

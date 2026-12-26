@@ -338,7 +338,7 @@ def _sealed_bytes(cfg: Any) -> float:
     return round(total / (1024 * 1024), 1)
 
 
-def _unsealed_bytes(root: pathlib.Path) -> float:
+def _unsealed_bytes(root: Path) -> float:
     """Сколько занимает каталог индекса корпуса, в мегабайтах.
 
     Нужен только для честного сообщения после `partial`: без числа «незакреплённые

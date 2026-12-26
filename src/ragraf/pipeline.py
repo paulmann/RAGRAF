@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import util
 from .config import ProjectConfig
 from .corpus import CorpusScan
 

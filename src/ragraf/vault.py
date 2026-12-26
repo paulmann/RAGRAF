@@ -47,11 +47,14 @@ import hashlib
 import json
 import os
 import secrets as _random
+import shutil
 import sqlite3
+import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from . import paths
 
@@ -214,7 +217,11 @@ def _restrict(path: Path) -> None:
             user = os.environ.get("USERNAME") or ""
             if not user:
                 return
-            os.system(f'icacls "{path}" /inheritance:r /grant:r "{user}:F" >NUL 2>&1')
+            icacls = shutil.which("icacls") or "icacls"
+            subprocess.run(
+                [icacls, str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
         else:
             os.chmod(path, 0o600)
     except Exception:  # noqa: BLE001 - ужесточение прав не должно ломать запись
@@ -334,7 +341,7 @@ def _record_key(master: bytes, record_id: str) -> bytes:
 
 
 def _context(record_id: str, name: str, version: int) -> bytes:
-    return f"{record_id}\x1f{name}\x1f{version}".encode("utf-8")
+    return f"{record_id}\x1f{name}\x1f{version}".encode()
 
 
 def _require_nacl() -> Any:
@@ -389,11 +396,11 @@ def _decrypt(master: bytes, record_id: str, name: str, version: int,
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
 
 
 def _parse_ts(text: str) -> datetime | None:
@@ -403,7 +410,7 @@ def _parse_ts(text: str) -> datetime | None:
         raw = text.replace("Z", "+00:00")
         moment = datetime.fromisoformat(raw)
         if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=timezone.utc)
+            moment = moment.replace(tzinfo=UTC)
         return moment
     except ValueError:
         return None
@@ -413,7 +420,7 @@ def _days_left(expires_at: str) -> int | None:
     moment = _parse_ts(expires_at)
     if moment is None:
         return None
-    return int((moment - datetime.now(timezone.utc)).total_seconds() // 86400)
+    return int((moment - datetime.now(UTC)).total_seconds() // 86400)
 
 
 def _csv(values: Iterable[str]) -> str:

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import platform
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +42,7 @@ def collect(cfg, *, days: int = 30) -> dict[str, Any]:
 
     control = ControlStore(cfg)
     try:
-        reader = Telemetry.for_reading(control)
+        Telemetry.for_reading(control)
         conn = control.conn
         from .telemetry import DIAGNOSTIC_OPS
 
@@ -241,7 +241,7 @@ def write(payload: dict[str, Any], *, directory: Path | None = None) -> Path:
 
     target_dir = Path(directory) if directory else (CATALOG_DIR / REPORT_DIR_NAME)
     target_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     path = target_dir / f"feedback-{stamp}.md"
     util.write_text(path, render(payload))
     return path

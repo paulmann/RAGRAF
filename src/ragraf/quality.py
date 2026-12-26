@@ -31,9 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
-import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,7 +70,7 @@ RUN_FIELDS: tuple[str, ...] = (
     "id", "ts", "rev", "capability", "digest", "label", "findings", "problems",
 )
 
-QA_DDL = f"""
+QA_DDL = """
 CREATE TABLE IF NOT EXISTS quality_run (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,
@@ -122,7 +120,7 @@ class Sources:
     lexvec: Any            # LexVecStore (.conn, .vec_ok)
 
     @classmethod
-    def from_facade(cls, facade: Any) -> "Sources":
+    def from_facade(cls, facade: Any) -> Sources:
         return cls(control=facade.control, graph=facade.graph, lexvec=facade.lexvec)
 
 

@@ -547,7 +547,8 @@ class GateState:
         counters[key] = int(counters.get(key, 0)) + 1
         counters["total"] = int(counters.get("total", 0)) + 1
         digest = hashlib.sha1(
-            (call.get("command") or call.get("path") or "").encode("utf-8")
+            (call.get("command") or call.get("path") or "").encode("utf-8"),
+            usedforsecurity=False,
         ).hexdigest()[:12]
         data["decisions"].insert(0, {
             "ts": time.time(),

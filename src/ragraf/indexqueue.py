@@ -166,7 +166,7 @@ class slot:
         self.waited_ms = 0.0
         self._holder: _Holder | None = None
 
-    def __enter__(self) -> "slot":
+    def __enter__(self) -> slot:
         from .catalog import Catalog
 
         catalog = self.catalog or Catalog()
@@ -190,11 +190,10 @@ class slot:
                     "чтение индекса этого ожидания не требует")
             time.sleep(0.2)
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(self, exc_type, exc, tb) -> None:
         if self._holder is not None:
             _unlock(self._holder)
             self._holder = None
-        return False
 
 
 def status(catalog=None) -> dict:

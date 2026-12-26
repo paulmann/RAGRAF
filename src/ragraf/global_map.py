@@ -36,13 +36,15 @@ from __future__ import annotations
 import mimetypes
 import os
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from . import store, util
 from .config import DEFAULT_EXCLUDES, DEFAULT_SECRETS
-from .sources import Source, SourceRegistry, probe_path as source_probe
+from .sources import Source, SourceRegistry
+from .sources import probe_path as source_probe
 
 SCHEMA_VERSION = "1"
 

@@ -39,7 +39,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
@@ -50,9 +49,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import paths
-from . import registry_facts
-from . import util
+from . import paths, registry_facts, util
 from .config import ProjectConfig
 
 #: Сколько секунд без обновления признака живости (`ts` в файле замка) считается
@@ -137,7 +134,7 @@ class Entry:
         return asdict(self)
 
     @staticmethod
-    def from_dict(data: dict[str, Any]) -> "Entry":
+    def from_dict(data: dict[str, Any]) -> Entry:
         """Прочитать запись, устойчиво к отсутствующим полям старого формата.
 
         ВАЖНО про runs. В файле они лежат списком СЛОВАРЕЙ, а не объектов
@@ -182,7 +179,7 @@ class _CorpusLock:
     иначе «не взяли» превратилось бы в «проиндексировали без защиты».
     """
 
-    def __init__(self, catalog: "Catalog", category: str,
+    def __init__(self, catalog: Catalog, category: str,
                  timeout_sec: float, poll: float) -> None:
         self.catalog = catalog
         self.category = category
@@ -195,10 +192,9 @@ class _CorpusLock:
             self.category, timeout_sec=self.timeout_sec, poll=self.poll)
         return self.acquired
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(self, exc_type, exc, tb) -> None:
         if self.acquired:
             self.catalog.release_corpus_lock(self.category)
-        return False
 
 
 class Catalog:
@@ -816,7 +812,7 @@ class Catalog:
     def summary(self) -> dict[str, Any]:
         """Сводка по всем разработкам: сколько, когда индексировались, состояние."""
         out = []
-        for name, raw in sorted(self.entries().items()):
+        for _name, raw in sorted(self.entries().items()):
             entry = Entry.from_dict(raw)
             last = entry.runs[0] if entry.runs else None
             if isinstance(last, dict):

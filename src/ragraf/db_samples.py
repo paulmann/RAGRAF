@@ -27,13 +27,12 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import db_access as access_mod
 from . import db_index as index_mod
-from .db_index import FIELD, ROW, Table, _base_command, _cli_env, _parse_rows, _run_cli
+from .db_index import Table, _base_command, _cli_env, _parse_rows, _run_cli
 
 # Пределы для домена значений: он нужен для колонок с малым числом вариантов,
 # поэтому больше не собирается — иначе домен превращается в выгрузку данных.

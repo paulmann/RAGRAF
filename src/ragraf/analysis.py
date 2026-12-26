@@ -35,6 +35,7 @@ import hashlib
 import posixpath
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import util
 from .extract.php_ast import ENDPOINT_ATTR_RE, ENDPOINT_CALL_RE
@@ -973,7 +974,7 @@ def detect_entrypoints(graph, conn, rev: str, files: dict[str, FileInfo],
     mains = _main_module_paths(
         conn, rev, sorted(targets) if targets is not None else None
     )
-    for path, info in files.items():
+    for path, _info in files.items():
         if targets is not None and path not in targets:
             continue
         if not path.lower().endswith(CLI_EXT):
@@ -1732,7 +1733,6 @@ def dead_code_report(graph, conn, rev: str, scope: str | None = None, limit: int
         "possibly_dead_files": possibly_files[:limit],
         "possibly_dead_files_total": len(possibly_files),
         "alive_files": alive_files[:limit],
-        "alive_files_total": len(alive_files),
         "alive_files_total": len(alive_files),
         "symbols": sym["dead"],
         "symbols_dead_total": sym["dead_total"],

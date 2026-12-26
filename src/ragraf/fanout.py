@@ -26,10 +26,11 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 #: Потолок потоков. Замер 11.12.2026 (§2 задания): 8 потоков — оптимум,
 #: 12 медленнее (борьба за диск и GIL на разборе ответа).

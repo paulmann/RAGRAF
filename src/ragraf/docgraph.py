@@ -50,11 +50,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from . import llm as llm_mod
 from . import settings as settings_mod
@@ -185,21 +185,21 @@ def norm_name(name: str) -> str:
 def entity_id(name: str, kind: str) -> str:
     """`sha1(norm_name|kind)` — одинаковый вход, одинаковый идентификатор."""
     payload = f"{norm_name(name)}|{str(kind or '').strip().casefold()}"
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def theme_id(seed_entity: str, members: Iterable[str]) -> str:
     """`sha1(seed|отсортированные участники)` — порядок входа не важен."""
     ordered = "|".join(sorted({str(item) for item in members if str(item).strip()}))
     payload = f"{str(seed_entity or '').strip()}|{ordered}"
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def relation_id(src: str, dst: str, kind: str, chunk_id: str) -> str:
     """Идентификатор отношения: пара, вид и чанк-основание."""
     payload = "\x1f".join([str(src or ""), str(dst or ""), str(kind or ""),
                            str(chunk_id or "")])
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 @dataclass(frozen=True)

@@ -720,7 +720,6 @@ class JoernRunner:
                 # Проверено прогоном: с ним сборка CPG отказывала с причиной
                 # «аргумент содержит «"»».
                 cmd.append(f'--ignore-dir-names={",".join(dirs)}')
-        note = None
         try:
             launch = _shell_cmd(cmd, script)
         except util.CmdArgumentError as exc:
@@ -1396,58 +1395,6 @@ def call_shape(code: str | None) -> tuple[str, str]:
     return "field_access", name
 
 
-def parse_calls_export(calls: list[dict]) -> list[dict]:
-    """Оставить только настоящие межпроцедурные вызовы.
-
-    Отбрасываются: операторы языка, встроенные функции, вызовы без владельца
-    (в глобальной области — их не к чему привязать в графе).
-
-    ВАЖНО про имена владельцев. Обозначение глобальной области РАЗНОЕ
-    у разных языков:
-      * PHP: `_diag.php:<global>` и `_diag.php:<global>-><lambda>0`;
-      * Python: `core\\api_errors.py:<module>`.
-
-    Раньше проверялось только `<global>`, поэтому на Python-корпусе
-    ни одна запись не отбрасывалась как глобальная И ни одна не
-    привязывалась — модуль верхнего уровня не соответствует ни одному
-    символу в индексе. Замер: 40 806 вызовов, подтверждено 0.
-    """
-    out: list[dict] = []
-    for call in calls:
-        owner = call.get("owner_method")
-        callee = call.get("callee")
-        if not owner or not callee:
-            continue
-        if _is_global_owner(owner):
-            continue
-        if _is_noise_call(string_of(callee), call.get("callee_name")):
-            continue
-        out.append(call)
-    return out
-
-
-def _is_global_owner(owner: str) -> bool:
-    """Вызов из глобальной области (модуля), а не из функции.
-
-    Такие вызовы отбрасываются: в индексе им не соответствует символ,
-    поэтому ребро не к чему привязать.
-
-    Проверяются оба обозначения, встречающиеся на практике:
-      * `<global>` — PHP;
-      * `<module>` — Python (проверено на проекте sagaai).
-    """
-    text = string_of(owner)
-    # Учитывается и хвост с лямбдой: `file.php:<global>-><lambda>0`.
-    for marker in ("<global>", "<module>"):
-        if marker in text:
-            return True
-    return False
-
-
-def string_of(value: object) -> str:
-    return "" if value is None else str(value)
-
-
 def _is_noise_call(callee: str, callee_name: str | None = None) -> bool:
     """Служебные «вызовы» Joern, не являющиеся вызовами кода.
 
@@ -1803,7 +1750,6 @@ def resolve_own_method_via_mro(
     if skip_self:
         level = class_bases(conn, rev_id, start)
         visited.update(level)
-        depth_shift = 1
         if not level:
             return None, "chain_exhausted"
     for depth in range(max_depth + 1):
@@ -1888,7 +1834,7 @@ def merge_calls(
     from . import store
 
     conn = store.connect(graph_db if graph_db is not None else cfg.graph_db)
-    stats = {
+    stats: dict = {
         "added": 0, "by_fullname": 0, "by_name_file": 0, "by_fullname_norm": 0,
         "unresolved": 0, "builtin_skipped": 0, "duplicate": 0,
     }
@@ -2116,8 +2062,8 @@ class _NoopGuard:
     def __enter__(self):
         return None
 
-    def __exit__(self, *exc) -> bool:
-        return False
+    def __exit__(self, *exc) -> None:
+        return None
 
 
 def _noop() -> _NoopGuard:

@@ -35,8 +35,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import util
-from . import paths
+from . import paths, util
 
 REPO = Path(__file__).resolve().parents[2]
 CATALOG_DIR = paths.catalog_dir()

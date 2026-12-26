@@ -30,8 +30,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import replace
-from typing import Any, Iterable
+from typing import Any
 
 #: Что предлагается включить по умолчанию. Это ПРЕДЛОЖЕНИЕ, а не принуждение:
 #: включение проверяется замером (`impact`), и при потере файлов кода операция

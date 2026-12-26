@@ -45,10 +45,10 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-
-from . import proc_lifecycle, util
 from dataclasses import dataclass, field
 from typing import Any
+
+from . import proc_lifecycle, util
 
 # Сколько ждать готовности сервера. Загрузка классов Joern занимает секунды,
 # а на крупном CPG сервер поднимается дольше.
@@ -134,7 +134,7 @@ def _pick_port(preferred: int = 9500, span: int = 100) -> int:
     )
 
 
-def _machine_gate_path(workdir: Path) -> Path:
+def _machine_gate_path(workdir: pathlib.Path) -> pathlib.Path:
     """Замок JVM: МАШИННЫЙ `catalog/locks/jvm-limit.lock`, иначе — корпусной.
 
     Машинный путь — общий для всех корпусов, поэтому сто индексаций не
@@ -181,7 +181,7 @@ class JoernServer:
     _port: int = 0
     _run_tmp: pathlib.Path | None = None
     _pid_file: pathlib.Path | None = None
-    _gate: "proc_lifecycle.JvmGate | None" = None
+    _gate: proc_lifecycle.JvmGate | None = None
 
     def _env(self) -> dict[str, str]:
         """Окружение для запуска: JAVA_HOME обязателен для скрипта Joern."""
@@ -462,7 +462,7 @@ class JoernServer:
                 + ", ".join(str(p) for p in survivors)
                 + (f" ({report['error']})" if report.get("error") else ""))
 
-    def __enter__(self) -> "JoernServer":
+    def __enter__(self) -> JoernServer:
         self.start()
         return self
 

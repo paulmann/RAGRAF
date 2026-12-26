@@ -38,8 +38,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from . import paths
-from . import util
+from . import paths, util
 
 REPO = Path(__file__).resolve().parents[2]
 CATALOG_DIR = paths.catalog_dir()
@@ -76,7 +75,7 @@ class Source:
         return asdict(self)
 
     @staticmethod
-    def from_dict(data: dict[str, Any]) -> "Source":
+    def from_dict(data: dict[str, Any]) -> Source:
         return Source(
             id=int(data.get("id") or 0),
             root=str(data.get("root") or ""),
@@ -107,7 +106,7 @@ class _FileLock:
         self.stale_sec = float(stale_sec)
         self._held = False
 
-    def __enter__(self) -> "_FileLock":
+    def __enter__(self) -> _FileLock:
         deadline = time.monotonic() + self.timeout_sec
         self.path.parent.mkdir(parents=True, exist_ok=True)
         while True:
@@ -136,7 +135,7 @@ class _FileLock:
                     raise SourcesError(
                         "реестр источников занят другим процессом: "
                         f"{self.path.name} не освободился за {self.timeout_sec:.0f} с"
-                    )
+                    ) from None
                 time.sleep(0.1)
             except OSError as exc:
                 raise SourcesError(

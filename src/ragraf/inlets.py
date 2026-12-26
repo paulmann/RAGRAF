@@ -29,7 +29,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from .config import is_parse_lang
 from .util import sha256_text

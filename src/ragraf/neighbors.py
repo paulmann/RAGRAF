@@ -72,7 +72,8 @@ from pathlib import Path
 from typing import Any
 
 from . import store, util
-from .config import TREE_LANGS, ProjectConfig, load as load_config
+from .config import TREE_LANGS, ProjectConfig
+from .config import load as load_config
 
 # Сколько корпусов реально опрашивается за вызов. Ограничение не про
 # осторожность: каждый сосед — это открытие двух SQLite-баз и полнотекстовый

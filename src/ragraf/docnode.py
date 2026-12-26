@@ -351,7 +351,7 @@ class DocumentNode:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "DocumentNode":
+    def from_dict(cls, data: dict[str, Any]) -> DocumentNode:
         return cls(
             kind=str(data.get("kind") or ""),
             locator=str(data.get("locator") or ""),

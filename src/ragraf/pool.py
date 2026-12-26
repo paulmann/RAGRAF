@@ -28,9 +28,10 @@ import os
 import threading
 import time
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .config import load as load_config
 from .facade import Facade
@@ -124,7 +125,7 @@ class FacadePool:
         self._lock = threading.Lock()
         # Слабые ссылки на хранилища потоков: `stats()` видит все потоки, но не
         # удерживает их объекты, когда поток завершился.
-        self._stores: "weakref.WeakValueDictionary[int, _ThreadStore]" = (
+        self._stores: weakref.WeakValueDictionary[int, _ThreadStore] = (
             weakref.WeakValueDictionary()
         )
         self._opens = 0

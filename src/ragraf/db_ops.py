@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from . import db_marks, store, util
+from . import db_marks, store
 
 
 def _rows(conn, sql: str, params: tuple = ()) -> list[dict[str, Any]]:

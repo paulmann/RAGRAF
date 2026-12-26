@@ -5,6 +5,110 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-26
+
+### Добавлено
+
+- **Гейт обоснования графа: обход идёт только для того вида вопроса, которому
+  он нужен (`graph-justification-gate`).** До графового канала `route_question`
+  различает вид вопроса правилом, а не настройкой и не моделью: `single_fact`,
+  `chain`, `summary` (`routing.question_kind`, `routing.graph_gate`). На единичном
+  факте графовый канал НЕ вызывается — ответ идёт плоским гибридным поиском,
+  отказ назван: `graph_skipped: {reason: "single fact, chain length 0"}`. На
+  цепочке канал используется (`walk: true`, `hop_budget: 3`, операции
+  `callers`/`callees`/`impact`); при заданном `entity` (новый необязательный
+  параметр `op_route_question`, CLI `--entity`, MCP `ragraf_route_question`) гейт
+  проходит граф вызовов тем же `_bfs`, что и `callers`, и возвращает
+  `graph.walk {entity, direction, hop_budget, path_length, count, nodes [...]}` и
+  строку `limits`. На сводке обход пропускается намеренно: каналом служат
+  `communities`/`repo_map` (`walk: false`, `hop_budget: 0`). Цепочка без `entity`
+  или с неизвестным символом отвечает `walk.found=false` и причиной, маршрут при
+  этом остаётся `found=true`. Замер на CONBAT (10 вопросов трёх видов, rev-0024):
+  по видам — single_fact: гейт 4/4, flat top-1 4/4, граф не вызывался (0 мс),
+  решение 1 мс; chain: гейт 3/3, граф достигает цели 3/3 (средний хоп 1.3, 41 мс)
+  против flat top-1 2/3 (365 мс); summary: канал назван 3/3 (0.2 мс). Попутно
+  найден соседний дефект §4a: `search mode=code` брал `limit*3` кандидатов до
+  фильтра material, и документы о тех же словах теснили код (R10 давал 2 хита
+  вместо 3); теперь `mode=code` берёт пул фильтра видов чанков
+  (`max(limit*20, 200)`): code найден 8/10 → 9/10, `auto` без изменений.
+  Поверхность: 119 операций, 126 инструментов, 34 возможности, отпечаток
+  `9f410a2a1030`. Проверка — `tests/test_graph_gate.py` (67 свойств),
+  `tests/test_search_code_fetch.py` (6 свойств), `tests/test_routing.py` 28/0.
+  Документ — `docs/03_implementation/GRAPH-GATE.md`.
+
+- **Память фактов: append-only `superseded` плюс счёт наблюдений N
+  (`memory-append-only-superseded-n`).** Правило, переписанное трижды с
+  переворотом между верным и неверным, лечится append-only + superseded; правило
+  одного прогона обязано нести N и храниться как «одно наблюдение» — N=1 это
+  гипотеза, а не закон. У памяти фактов RAGRAF уже были append-only история и
+  связи superseded; не хватало счёта N. Добавлено: колонка `observations` в `fact`
+  и `fact_history` (догоняющая ALTER-миграция, старые факты получают N=1);
+  append-only журнал наблюдений `fact_observation` (строка на наблюдение со своим
+  провенансом; только INSERT; миграция забэкфилливает одно наблюдение старым
+  фактам из их провенанса); новая операция `fact_observe` (фасад, CLI
+  `query fact_observe`, MCP `ragraf_fact_observe`) подтверждает АКТИВНОЕ
+  утверждение: значение не меняется, версия v → v+1, N → N+1, прежняя версия
+  уходит в `fact_history` со своим N (`action=observed`,
+  `superseded_by="{id}:v{v+1}"`), наблюдение пишется в `fact_observation`,
+  провенанс активной строки — последнего наблюдения; `expected_version` — CAS
+  (при расхождении `version_conflict`); TTL не продлевается и истёкший факт не
+  оживляется; новое значение — это `fact_replace`/`fact_supersede`, счёт N
+  начинается с 1. Каждый факт несёт `observations` (N), `strength`
+  (`single_observation` при N=1, иначе `multiple_observations`) и
+  `observation_note` («одно наблюдение (N=1 — гипотеза, не закон)» /
+  «подтверждено наблюдениями: N») в store, observe, replace, recall, asof и
+  timeline; `fact_history` отдаёт N каждой версии плюс `observation_rows`;
+  `fact_export` добавляет `observation_log` и `total_observations`; `fact_erase`
+  удаляет и строки журнала. Провенанс наблюдения проверяется по виду источника;
+  правила уверенности остаются за утверждением. Возможность `memory-facts` (Pro)
+  прежняя; поверхность: 120 операций, 127 инструментов, 28 подкоманд, 34
+  возможности, отпечаток `67323cb169ae`. Проверка —
+  `tests/test_fact_observations.py` (49 свойств). Документ —
+  `docs/03_implementation/FACT-OBSERVATIONS.md`.
+
+- **Источник входа в записи вызова: ревизия и хэш прочитанного
+  (`input-source-in-intent-record`).** Третье измерение записи вызова, кроме
+  протокола и эффекта: какой документ, на какой ревизии и с каким хэшем был
+  прочитан, когда агент принимал решение. `usage_call` (control.sqlite) получает
+  колонку `input_source` (догоняющая ALTER-миграция; старые строки NULL — «не
+  записано», не ошибка): JSON `{rev_id, corpus_hash, count, unresolved, truncated,
+  docs[{path, sha256, rev_id, in_index}]}`. Идентификатор документа — путь, реально
+  выданный в ответе (`path`/`source_path`/`doc_path`, глубина 6, дубли
+  схлопнуты); ревизия — `rev_id` конверта и `corpus_hash` активной ревизии;
+  хэш — `graph.file.sha256` той ревизии, а не текущего файла на диске. Путь,
+  которого нет в `file` ревизии (соседний корпус, не проиндексирован),
+  считается в `unresolved` и не выдаётся за документ с пустым хэшем; нет путей
+  (отказ, `found=false`, операция без путей) — NULL, источник не выдумывается.
+  Потолок: 25 документов и 4000 символов JSON, `truncated=true` при превышении.
+  Собирается в `Facade._input_sources` из `Facade._record`; `Telemetry.summary`
+  сообщает `input_source_calls`. В журнал идут только пути, ревизия и sha256 —
+  ни содержимого документов, ни аргументов. Поверхность не менялась: 120
+  операций, 127 инструментов, 34 возможности, отпечаток `67323cb169ae`. Проверка —
+  `tests/test_input_source_journal.py` (25 свойств). Документ —
+  `docs/03_implementation/INPUT-SOURCE-JOURNAL.md`.
+
+### Исправлено
+
+- **Проход статического анализа по `src/ragraf` (`python-review`: ruff → bandit →
+  pylint → mypy → ruff format).** Весь пакет прогнан одной цепочкой; реестр
+  находок уменьшился с 1255 до 816 (ruff 290 → 0, pylint 86 → 16, mypy 369 → 311,
+  bandit 364 → 344, format 146 → 145), остаток — известный baseline (ратчет):
+  новая находка валит проверку. Убрано и исправлено: отсутствующие импорты в
+  аннотациях (`Any`, `Path`, `sqlite3` и др.; 13 ruff F821 + 12 mypy
+  name-defined), переопределённые функции и дублирующиеся ключи словарей
+  (`cpg.parse_calls_export`, `analysis.alive_files_total`,
+  `settings.dedupe_report`), недостижимый код после `return` в `lexvec`, дубль
+  докстринга модуля в `evidence_graph`, `raise … from` внутри `except` (25),
+  `zip(..., strict=…)` (10), неиспользуемые импорты и переменные, порядок
+  импортов, `datetime.UTC`/`collections.abc`. Безопасность:
+  `hashlib.sha1(…, usedforsecurity=False)` (8 мест), разбор XML-контейнеров
+  Word/Excel/PowerPoint/EPUB переведён на `defusedxml` (B314/B405; зависимость уже
+  была объявлена), `os.system("icacls …")` в `vault.py` заменён на
+  `subprocess.run([...])` (B605). Сигнатуры операций, поля ответа и отпечаток
+  поверхности не менялись (120 операций, 127 инструментов, 34 возможности,
+  `67323cb169ae`); проверки — набор core 179/183 (4 провала окружения названы в
+  прогоне), доктрина 57/0/0, повторный прогон цепочки — 0 новых находок.
+
 ## [0.35.0] — 2026-12-26
 
 ### Добавлено

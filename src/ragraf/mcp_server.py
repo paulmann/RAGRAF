@@ -22,15 +22,15 @@ import sys
 import threading
 import time
 import traceback
-from typing import Any, Callable
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 from . import __version__
 from . import access as access_mod
 from . import contact as contact_mod
-from .config import ProjectConfig, load as load_config
-from .config import ConfigError
-from pathlib import Path
-
+from .config import ConfigError, ProjectConfig
+from .config import load as load_config
 from .facade import Facade
 from .pool import FacadePool
 
@@ -929,12 +929,22 @@ TOOLS: list[dict[str, Any]] = [
             "keys.low/high, plan (существующие операции фасада), reasons — какое "
             "слово решило режим, confidence. Замер 11.12.2026: RAGRAF @3 4 против "
             "0 у auto и ранг 3,14 против 7,43; CONBAT @3 10 против 7; ни один "
-            "вопрос не хуже. Возможность enterprise (query-router)."
+            "вопрос не хуже. Возможность enterprise (query-router). "
+            "Гейт графового канала (graph-justification-gate): question_kind — "
+            "single_fact | chain | summary; на single_fact графовый канал не зовётся "
+            "(graph_skipped.reason = \"single fact, chain length 0\"), на chain — обход "
+            "рёбер до 3 хопов с длиной пути и узлами (нужен entity — стартовый узел), "
+            "на summary — канал сообществ и карты без обхода рёбер."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "question": {"type": "string", "description": "текст вопроса"},
+                "entity": {
+                    "type": "string",
+                    "description": ("стартовый узел обхода графа для цепочки (fqn или "
+                                    "имя); без него обход не выполняется"),
+                },
             },
             "required": ["question"],
             "additionalProperties": False,
@@ -2579,6 +2589,38 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_fact_observe",
+        "description": (
+            "Отметить новое наблюдение факта: N += 1, версия += 1, значение то же. "
+            "Правило из одного прогона несёт N=1 и хранится как «одно наблюдение» "
+            "(гипотеза, не закон); наблюдение append-only (прежняя версия — в "
+            "историю со своим N, строкой в журнал наблюдений), срок жизни не "
+            "продлевает. Смена значения — ragraf_fact_replace. Возможность уровня "
+            "pro (memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {"type": "string", "description": "идентификатор факта"},
+                "source_kind": {
+                    "type": "string",
+                    "enum": ["stated", "derived", "document", "system"],
+                    "description": "вид источника наблюдения (stated/document требуют source_ref)",
+                },
+                "source_ref": {"type": "string", "description": "URL, путь или идентификатор источника"},
+                "stated_at": {"type": "number", "description": "когда наблюдение сделано (unix-время)"},
+                "author": {"type": "string", "description": "кто наблюдал"},
+                "note": {"type": "string", "description": "заметка наблюдения"},
+                "expected_version": {
+                    "type": "integer",
+                    "description": "версия, на которой основано решение: если факт уже изменился — version_conflict",
+                },
+            },
+            "required": ["fact_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_fact_recall",
         "description": (
             "Прочитать активные факты: свежие первыми, истёкшие скрыты (но "
@@ -3491,6 +3533,11 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
+    "ragraf_fact_observe": {
+        "title": "Память фактов: наблюдение факта (N += 1, версия += 1)",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+        "openWorldHint": False,
+    },
     "ragraf_fact_replace": {
         "title": "Память фактов: заменить значение, сохранив версию",
         "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
@@ -3797,7 +3844,7 @@ class McpServer:
         # сессионный выбор (инвариант 1 задания: никакого молчаливого
         # переключения): значение живёт ровно на время обработчика и само
         # называет источник выбора в ответе.
-        self._call_corpus: "contextvars.ContextVar[dict | None]" = (
+        self._call_corpus: contextvars.ContextVar[dict | None] = (
             contextvars.ContextVar("ragraf_call_corpus", default=None)
         )
         self._pool: FacadePool | None = None
@@ -4578,8 +4625,8 @@ class McpServer:
         фасад только для чтения (`watch=False`): он не переиндексирует чужой
         проект и не трогает текущий выбор.
         """
-        from .config import load as load_config
         from .catalog import Catalog
+        from .config import load as load_config
 
         target = (name or "").strip()
         if not target or target == "current":
@@ -4617,7 +4664,12 @@ class McpServer:
         try:
             data = peer.op_repo_map(budget_tokens=2000)
             data.setdefault("corpus", {})
-            data["corpus"]["category"] = peer.cfg.category
+            try:
+                from .watch import category_for
+
+                data["corpus"]["category"] = category_for(peer.cfg)
+            except Exception:  # noqa: BLE001 — имя разработки необязательное поле
+                data["corpus"]["category"] = str(getattr(peer, "category", "") or "")
             data["corpus"]["root"] = str(peer.cfg.root)
             data["corpus"]["source"] = "resource"
             return data
@@ -5185,6 +5237,7 @@ class McpServer:
             ),
             "ragraf_route_question": lambda a: f().op_route_question(
                 str(a.get("question") or ""),
+                entity=str(a.get("entity") or ""),
             ),
             "ragraf_answer": lambda a: f().op_answer(
                 str(a.get("question") or ""),
@@ -5531,6 +5584,16 @@ class McpServer:
                 min_confidence=float(a.get("min_confidence") or 0.0),
                 as_of=("" if a.get("as_of") is None else str(a.get("as_of"))),
             ),
+            "ragraf_fact_observe": lambda a: f().op_fact_observe(
+                fact_id=str(a.get("fact_id") or ""),
+                source_kind=str(a.get("source_kind") or ""),
+                source_ref=str(a.get("source_ref") or ""),
+                stated_at=float(a.get("stated_at") or 0.0),
+                author=str(a.get("author") or ""),
+                note=str(a.get("note") or ""),
+                expected_version=(None if a.get("expected_version") is None
+                                  else int(a.get("expected_version"))),
+            ),
             "ragraf_fact_replace": lambda a: f().op_fact_replace(
                 fact_id=str(a.get("fact_id") or ""),
                 value=str(a.get("value") or ""),
@@ -5708,8 +5771,8 @@ class McpServer:
         с подсказкой, а не выбор «похожего» проекта: агент, работающий не с тем
         корпусом, выдаёт чужие факты за свои.
         """
-        from .catalog import Catalog
         from . import ensure as ensure_mod
+        from .catalog import Catalog
 
         target = str(args.get("project") or "").strip()
         if not target:
@@ -6168,8 +6231,8 @@ def _resolve_default_project() -> Path | None:
     Ничего не создаётся и не индексируется: это только поиск конфигурации.
     Создание нового корпуса — отдельное решение владельца (команда `ensure`).
     """
-    from .catalog import Catalog
     from . import ensure as ensure_mod
+    from .catalog import Catalog
 
     cwd = Path.cwd()
     try:

@@ -50,8 +50,9 @@ import pathlib
 import platform
 import socket
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from . import paths, signing, util
 
@@ -62,7 +63,7 @@ INSTALL_SCHEMA = 1
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 BASELINE_FILE = BASE_DIR / "edition_baseline.json"
-def license_file() -> Path:
+def license_file() -> pathlib.Path:
     """Лицензия: в каталоге СОСТОЯНИЯ, а не рядом с кодом.
 
     На установке `REPO` — это `<venv>/lib/python3.13`. Лицензия, положенная
@@ -72,7 +73,7 @@ def license_file() -> Path:
     return paths.state_file("edition.license")
 
 
-def pubkey_file() -> Path:
+def pubkey_file() -> pathlib.Path:
     """Открытый ключ проверки лицензии: там же, где лицензия."""
     return paths.state_file("edition.pub")
 

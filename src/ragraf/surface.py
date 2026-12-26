@@ -87,12 +87,12 @@ def _params(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[dict[str, Any]]:
         args = args[1:]
     defaults = [None] * (len(args) - len(fn.args.defaults)) + list(fn.args.defaults)
     out: list[dict[str, Any]] = []
-    for arg, default in zip(args, defaults):
+    for arg, default in zip(args, defaults, strict=False):
         item: dict[str, Any] = {"name": arg.arg, "type": _annotation(arg.annotation)}
         if default is not None:
             item["default"] = _unparse(default)
         out.append(item)
-    for arg, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults):
+    for arg, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=False):
         item = {"name": arg.arg, "type": _annotation(arg.annotation), "keyword": True}
         if default is not None:
             item["default"] = _unparse(default)
@@ -335,7 +335,7 @@ def features_of(root: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
             "status": str(feature.get("status") or ""),
             "operations": sorted(str(op) for op in feature.get("operations") or []),
         })
-    counts = {}
+    counts: dict[str, int] = {}
     shipped = [item for item in items if item["status"] == "shipped"]
     for level in order:
         limit = rank[level]

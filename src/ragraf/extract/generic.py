@@ -43,28 +43,24 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .. import semkey, textdec, util
 from .php_ast import (
-    ChunkRec,
-    EdgeRec,
-    FileExtraction,
-    build_parser,
-    SymbolRec,
-    TextRec,
-    _collapse,
-    _collapse_signature,
     EXT_PREFIX,
     SQL_RE,
     SQL_TABLE_RE,
     TABLE_PREFIX,
+    ChunkRec,
+    EdgeRec,
+    FileExtraction,
+    SymbolRec,
+    _collapse,
     _sql_access,
-    looks_like_sql_statement,
+    build_parser,
     file_ref_edges,
+    looks_like_sql_statement,
     route_edges,
     routes_from_text,
 )
-from .. import textdec, util
-from .. import semkey
-
 
 # ---------------------------------------------------------------------------
 # C# 15: `closed` и `union` — новые контекстные ключевые слова, которых ещё
@@ -1065,7 +1061,7 @@ class GenericExtractor:
         или выдавать догадку за факт.
         """
         res = self._res
-        for container, callee, line, kind, prov in self._pending:
+        for container, callee, line, kind, _prov in self._pending:
             short = callee.rsplit(":", 1)[-1].rsplit(".", 1)[-1].strip()
             target = self._declared.get(short) or self._declared.get(callee)
             if target:

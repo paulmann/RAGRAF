@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import re
 
+from .. import textdec, util
 from .php_ast import (
     FILE_PREFIX,
     INCLUDE_ATTR_RE,
@@ -53,7 +54,6 @@ from .php_ast import (
     route_edges,
     routes_from_text,
 )
-from .. import textdec, util
 
 # Виды узлов.
 CLASS_KIND = "css_class"
@@ -79,16 +79,11 @@ AT_RULE_RE = re.compile(r"@(?:media|supports|container|layer)\b[^{]*", re.IGNORE
 CLASS_NAME_RE = re.compile(r"-?[A-Za-z_][A-Za-z0-9_-]*")
 
 
-class LineIndex:
-    """Номер строки по смещению — общий для проекта (`util.LineIndex`).
-
-    Почему не своя копия. Тот же счётчик строк был и в `php_ast`; две копии
-    разошлись бы по семантике молча. Замер и разбор причины — в `util.LineIndex`
-    (на файле 17,6 МБ разбор занимал 477,4 с).
-    """
-
-    def __new__(cls, text: str) -> "util.LineIndex":
-        return util.LineIndex(text)
+# Номер строки по смещению — общий для проекта (`util.LineIndex`).
+# Почему не своя копия. Тот же счётчик строк был и в `php_ast`; две копии
+# разошлись бы по семантике молча. Замер и разбор причины — в `util.LineIndex`
+# (на файле 17,6 МБ разбор занимал 477,4 с).
+LineIndex = util.LineIndex
 
 
 def class_node_id(name: str) -> str:

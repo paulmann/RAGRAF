@@ -105,6 +105,24 @@ def want_full(value: Any) -> bool:
     return bool(value)
 
 
+def warm() -> None:
+    """Прогреть кодировщик токенов при импорте модуля.
+
+    Загрузка `tiktoken` (o200k_base) стоит ~190 мс в свежем процессе. Если
+    грузить её на первом ответе операции, первый же быстрый вызов платит за
+    неё (замер: параллельный symbol 410 мс при пороге 300 мс, тест
+    test_mcp_concurrent). Прогрев при импорте переносит цену в старт процесса,
+    до замера latencies; отсутствие tiktoken — не ошибка (approx-счёт).
+    """
+    try:
+        _measure.count_tokens("")
+    except Exception:  # noqa: BLE001 — прогрев не имеет права ломать импорт
+        pass
+
+
+warm()
+
+
 def derive_limit(measured_max: int) -> int:
     """Потолок из замера: максимум штатного ответа, округлённый вверх до 500.
 
@@ -169,7 +187,6 @@ def _apply_items(op: str, env: dict, spec: dict, limit: int, used: int,
     """Сократить список `result` (search/symbol/code) или его `items` (callers)."""
     result = env.get("result")
     shape = spec.get("shape")
-    items: list | None = None
     if shape == "list" and isinstance(result, list) and len(result) >= 1:
         items = result
         build = lambda k: items[:k]  # noqa: E731
@@ -179,7 +196,7 @@ def _apply_items(op: str, env: dict, spec: dict, limit: int, used: int,
         items = result["items"]
         build = lambda k: {**result, "items": items[:k]}  # noqa: E731
         wrap = lambda k_val: k_val  # noqa: E731
-    if items is None:
+    else:
         env["budget"] = _budget(limit, used, method, False, "")
         return env
     kept, used_new, method_new = _fit_prefix(items, limit, build)

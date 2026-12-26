@@ -54,11 +54,14 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
 from ragraf import access as access_mod  # noqa: E402
-from ragraf import paths as paths_mod  # noqa: E402
-from ragraf import client_setup  # noqa: E402
 from ragraf import catalog as catalog_mod  # noqa: E402
+from ragraf import (  # noqa: E402
+    client_setup,  # noqa: E402
+    store,
+    util,
+)
+from ragraf import paths as paths_mod  # noqa: E402
 from ragraf import settings as settings_mod  # noqa: E402
-from ragraf import store, util  # noqa: E402
 from ragraf.config import load as load_config  # noqa: E402
 
 # ---------------------------------------------------------------- доступ
@@ -742,7 +745,6 @@ def reindex_project(category: str) -> dict[str, Any]:
     Разрешение спрашивается ДО работы: выключенная галочкой разработка не
     должна пересобираться даже косвенно — иначе запрет ничего не значит.
     """
-    catalog = catalog_mod.Catalog()
     cfg, entry, why = config_for(category)
     if cfg is None:
         return {"category": category, "ok": False, "error": why or "config not found (server)"}
@@ -1025,12 +1027,13 @@ def collect_sources() -> dict[str, Any]:
             gm = GlobalMap()
             try:
                 gm.sync_sources(registry)
-                payload["map"] = gm.status()
+                map_status = gm.status()
+                payload["map"] = map_status
                 # Счётчики живут в карте, а состав прав — в реестре. Таблица
                 # обязана показывать и то и другое: иначе после удачного скана
                 # колонки «файлов/секретов» остались бы пустыми и скан выглядел
                 # бы несделанным.
-                by_id = {int(row["id"]): row for row in payload["map"]["sources"]}
+                by_id = {int(row["id"]): row for row in map_status["sources"]}
                 for src in payload["sources"]:
                     row = by_id.get(int(src.get("id") or 0)) or {}
                     for key in ("files", "secrets", "last_scan_at", "scan_status",
@@ -1235,7 +1238,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args: Any) -> None:
         """Логи пишутся только в stderr: в консоли полезно видеть запросы."""
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+        sys.stderr.write(f"{self.address_string()} - {fmt % args}\n")
 
     def parse_request(self) -> bool:  # noqa: N802
         """Граница доверия: `Host` и `Origin` проверяются ДО разбора пути.
@@ -2002,13 +2005,13 @@ class Handler(BaseHTTPRequestHandler):
                                  "error_key": "development not found: {name}",
                                  "error_args": {"name": category}}, 404)
                 return
-            result: dict[str, Any] = {
+            patch_result: dict[str, Any] = {
                 "ok": True, "category": category,
                 "index_enabled": bool(entry.index_enabled),
             }
             if not enabled and bool(payload.get("clear")):
                 # Очистка идёт в фоне: у крупной разработки это гигабайты.
-                result["clear"] = start_clear(category)
+                patch_result["clear"] = start_clear(category)
             # Снимок сбрасывается: состояние разработки изменилось, и старое
             # «требуется реиндексация» показывалось бы как действующее.
             _CACHE.clear()
@@ -2016,7 +2019,7 @@ class Handler(BaseHTTPRequestHandler):
                        principal=principal,
                        detail=f"{category}: индексация "
                               f"{'разрешена' if enabled else 'запрещена'}")
-            self._send_json(result)
+            self._send_json(patch_result)
             return
         if path == "/api/index/clear":
             if not principal:
@@ -2267,7 +2270,6 @@ def db_collect_now(payload: dict | None = None) -> dict:
     """
     from . import db_access as access_mod
     from . import db_collect as collect_mod
-    from . import db_index as index_mod
     from . import db_writer as writer_mod
     from .embeddings import Embedder
     from .lexvec import LexVecStore

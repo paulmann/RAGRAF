@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Astro: символы и вызовы из frontmatter и `<script>` — деревом TypeScript.
 
 Зачем отдельный извлекатель. `.astro` — не язык с собственной грамматикой в
@@ -17,9 +16,9 @@ from __future__ import annotations
 
 import re
 
+from .. import textdec, util
 from .generic import PROFILES, GenericExtractor
 from .php_ast import FileExtraction
-from .. import textdec, util
 
 _FRONTMATTER = re.compile(r"\A\ufeff?(?:<!--.*?-->\s*)?---\s*\n(.*?)\n---\s*\n",
                           re.S)

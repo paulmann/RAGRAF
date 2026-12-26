@@ -23,7 +23,7 @@ SKIP_BINARY_EXT = {
     ".woff", ".woff2", ".ttf", ".eot", ".otf",
     ".zip", ".gz", ".br", ".7z", ".rar", ".tar", ".phar",
     ".pdf", ".docx", ".xlsx", ".pptx", ".mo", ".so", ".dll", ".exe",
-    ".lock", ".mo", ".pyc",
+    ".lock", ".pyc",
 }
 
 # Текстовые форматы, которые легко весят сотни мегабайт (журналы, выгрузки).
@@ -220,7 +220,6 @@ def scan(cfg: ProjectConfig, *, digest: bool = True) -> CorpusScan:
     result = CorpusScan()
     # Корень и его «длинная» форма: сравнение должно идти по одной форме пути.
     root_real = _real_dir(cfg.root)
-    root = root_real
     exclude = list(cfg.exclude)
     secrets = list(cfg.secrets_exclude)
     include = list(cfg.include)

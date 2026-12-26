@@ -36,17 +36,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import db_access as access_mod
-from . import util
 
 # Разделители машинного вывода. Управляющие символы выбраны так, чтобы их не
 # содержали имена объектов и комментарии.
@@ -629,7 +626,7 @@ def _pg_indexes(access: access_mod.DbAccess, client: str,
     )
     out, _err, _code = _run_cli(_base_command(access, client, database) + ["-c", sql],
                                 _cli_env(access), access.timeout_seconds)
-    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
     for row in _parse_rows(out):
         if len(row) < 7:
             continue
@@ -948,7 +945,7 @@ def _structure_changes(cfg, rev_id: str, result: IntrospectionResult,
         if (database, table) in gone:
             changes.append(
                 f"добавлена колонка {database}.{table}.{column} {data_type}")
-    for database, table, column, data_type in sorted(
+    for database, table, column, _data_type in sorted(
             stored_columns - current_columns):
         if (database, table) in gone:
             changes.append(

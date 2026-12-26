@@ -485,7 +485,8 @@ def _zip_names(path: Path) -> list[str]:
 
 def _read_xml(path: Path, member: str):
     import zipfile
-    from xml.etree import ElementTree as ET
+
+    from defusedxml import ElementTree as ET
 
     with zipfile.ZipFile(path) as archive:
         return ET.fromstring(archive.read(member))
@@ -503,7 +504,7 @@ def _ooxml_word(path: Path, kind: str = "docx") -> Extracted:
             if not candidates:
                 return Extracted("unavailable", kind,
                                  reason="в контейнере нет word/document.xml")
-            from xml.etree import ElementTree as ET
+            from defusedxml import ElementTree as ET
 
             root = ET.fromstring(archive.read(sorted(candidates)[0]))
     except Exception as exc:  # noqa: BLE001
@@ -555,7 +556,7 @@ def _ooxml_sheet(path: Path, kind: str = "xlsx") -> Extracted:
             names = archive.namelist()
             shared: list[str] = []
             if "xl/sharedStrings.xml" in names:
-                from xml.etree import ElementTree as ET
+                from defusedxml import ElementTree as ET
 
                 root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
                 for item in root.iter(f"{ns}si"):
@@ -568,7 +569,7 @@ def _ooxml_sheet(path: Path, kind: str = "xlsx") -> Extracted:
             if not sheets:
                 return Extracted("unavailable", kind,
                                  reason="в контейнере нет листов xl/worksheets")
-            from xml.etree import ElementTree as ET
+            from defusedxml import ElementTree as ET
 
             parts: list[str] = [f"--- document: {path.name} ---"]
             rows_total = 0
@@ -625,7 +626,7 @@ def _ooxml_slides(path: Path, kind: str = "pptx") -> Extracted:
             if not names:
                 return Extracted("unavailable", kind,
                                  reason="в контейнере нет слайдов ppt/slides")
-            from xml.etree import ElementTree as ET
+            from defusedxml import ElementTree as ET
 
             parts: list[str] = [f"--- document: {path.name} ---"]
             for index, member in enumerate(names[:MAX_SLIDES], start=1):
@@ -679,7 +680,7 @@ def _epub(path: Path) -> Extracted:
                 return Extracted("unavailable", "epub",
                                  reason="в контейнере нет пути к OPF")
             opf_path = match.group(1)
-            from xml.etree import ElementTree as ET
+            from defusedxml import ElementTree as ET
 
             opf = ET.fromstring(archive.read(opf_path))
             base = opf_path.rsplit("/", 1)[0] + "/" if "/" in opf_path else ""
@@ -688,9 +689,10 @@ def _epub(path: Path) -> Extracted:
                 manifest[item.get("id")] = item.get("href") or ""
             order = [ref.get("idref") for ref in opf.iter(f"{OPF}itemref")]
             files = [manifest.get(ref or "") for ref in order]
-            files = [f for f in files if f] or list(manifest.values())
+            files = [str(f) for f in files if f] or list(manifest.values())
             parts: list[str] = [f"--- document: {path.name} ---"]
             for member in files[:MAX_SLIDES]:
+                member = str(member or "")
                 full = base + member if not member.startswith("/") else member.lstrip("/")
                 try:
                     markup = archive.read(full).decode("utf-8", "replace")

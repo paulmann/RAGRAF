@@ -84,7 +84,7 @@ CORE = [
     "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_visual_crop.py",
     # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
     # фасада. Набор герметичен (только чистая функция).
-    "test_routing.py",
+    "test_routing.py", "test_graph_gate.py", "test_search_code_fetch.py",
     # Провенанс факта (fact-provenance): вид источника, отказ без ссылки,
     # аддитивная миграция. Набор герметичен (sqlite в памяти).
     "test_fact_provenance.py",
@@ -107,7 +107,7 @@ CORE = [
     "test_fact_recall_ranking.py",
     # Классы срока жизни факта (fact-ttl-classes): TTL_CLASSES, явный ttl_days
     # переопределяет, истечение только скрывает. Набор герметичен.
-    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_ab_journal_v2.py", "test_ab_metrics.py", "test_dead_code_candidates.py", "test_symbol_multi_hit.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py",
+    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_fact_observations.py", "test_ab_journal_v2.py", "test_ab_metrics.py", "test_dead_code_candidates.py", "test_symbol_multi_hit.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py", "test_input_source_journal.py",
     # Входы корпуса «код»/«документы» (code-docs-split): суммы входов по
     # формату, doc-only правка — быстрый режим без CPG даже при пустом журнале
     # расхождений. Набор на временном корпусе, реестр подменён.

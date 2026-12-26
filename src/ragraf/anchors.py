@@ -46,6 +46,8 @@ CONTRACT_KEYS = ("INPUTS", "OUTPUTS", "SIDE_EFFECTS")
 MAX_ANCHOR_FILES = 500
 
 _COMMENT = r"(?://|#|/\*+|\*+|--|;|<!--)?\s*"
+#: Символы, которыми размечен список в блоке MODULE_MAP (пробел, `*`, `/`, `#`).
+_MAP_MARK_CHARS = " */#"
 _START_MODULE = re.compile(rf"^\s*{_COMMENT}START_MODULE_CONTRACT\s*$")
 _END_MODULE = re.compile(rf"^\s*{_COMMENT}END_MODULE_CONTRACT\s*$")
 _START_CONTRACT = re.compile(
@@ -211,7 +213,7 @@ def parse_text(rel: str, text: str) -> dict[str, Any]:
                 map_state = None
             continue
         if map_state is not None:
-            map_state["names"].extend(_split_list(line.strip(" */*#")))
+            map_state["names"].extend(_split_list(line.strip(_MAP_MARK_CHARS)))
             continue
         inline_map = _MAP_INLINE.match(line)
         if inline_map:

@@ -32,8 +32,6 @@
 
 from __future__ import annotations
 
-import io
-import json
 import os
 import re
 import shutil
@@ -300,7 +298,7 @@ def harness_apply(transport: str = "stdio") -> dict[str, Any]:
         DSH_PATCH.parent.mkdir(parents=True, exist_ok=True)
         if DSH_PATCH.is_file():
             shutil.copy2(DSH_PATCH, backup)
-        io.open(DSH_PATCH, "w", encoding="utf-8", newline="\n").write(new_text)
+        open(DSH_PATCH, "w", encoding="utf-8", newline="\n").write(new_text)
     except Exception as exc:
         return {"ok": False, "error": f"запись не удалась: {type(exc).__name__}",
                 "action": "проверьте права на каталог профиля"}
@@ -427,7 +425,7 @@ def _verify_patch() -> dict[str, Any]:
                       text, re.S)
         if not m:
             return {"ok": False, "reason": "блок не найден в профиле"}
-        io.open(tmp, "w", encoding="utf-8", newline="\n").write(m.group(1))
+        open(tmp, "w", encoding="utf-8", newline="\n").write(m.group(1))
         proc = subprocess.run(
             [str(dsh), "--profile", "headless", "--patch", str(tmp), "--dump-config"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",

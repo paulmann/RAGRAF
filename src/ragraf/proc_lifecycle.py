@@ -128,7 +128,7 @@ class JobObject:
     pids: list[int] = field(default_factory=list)
 
     @classmethod
-    def create(cls) -> "JobObject | None":
+    def create(cls) -> JobObject | None:
         if not IS_WINDOWS:
             return None
         try:
@@ -681,7 +681,7 @@ def process_stats(pid: int, *, include_children: bool = True) -> dict:
         if str(names.get(target, "")).lower() in ("java.exe", "javaw.exe"):
             jvms += 1
     try:
-        for target, _ppid, name in _snapshot():
+        for target, _ppid, _name in _snapshot():
             if target in seen:
                 threads += int(_thread_count(target))
     except Exception:  # noqa: BLE001

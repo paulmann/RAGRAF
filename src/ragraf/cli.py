@@ -9,13 +9,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
 
 from . import __version__, util
-from .config import ConfigError, ProjectConfig, load as load_config
+from .config import ConfigError, ProjectConfig
+from .config import load as load_config
+
 # Перечни значений параметров живут в фасаде: оболочка берёт их оттуда, чтобы
 # перечень не разошёлся с проверкой (одно свойство — одна точка).
 from .facade import OP_CHOICES, IndexNotBuilt
@@ -59,7 +60,8 @@ OPS = [
     # P2: сравнение ревизий и память о решениях.
     "diff", "note", "notes",
     # Память фактов (уровень pro): версии, история замещений, срок жизни.
-    "fact_store", "fact_recall", "fact_replace", "fact_forget", "fact_history",
+    "fact_store", "fact_recall", "fact_replace", "fact_observe", "fact_forget",
+    "fact_history",
     "fact_asof", "fact_timeline", "fact_supersede", "fact_contradictions",
     "fact_export", "fact_erase",
     # Каталог навыков (уровень pro): что есть и что читать по требованию.
@@ -453,7 +455,7 @@ def _print_human(data: dict) -> None:
               f"stated={res.get('stated')} derived={res.get('derived')}")
         ev = res.get("evidence") or {}
         if ev.get("total"):
-            print(f"  доказательство: " + ", ".join(
+            print("  доказательство: " + ", ".join(
                 f"{c['evidence_kind']}={c['count']}" for c in (ev.get("counts") or [])[:5])
                 + f"; выведено {ev.get('derived', 0)} из {ev.get('total', 0)} "
                   f"({(ev.get('derived_share') or 0) * 100:.1f} %)")
@@ -539,6 +541,14 @@ def _print_human(data: dict) -> None:
         print(f"режим: {res.get('mode')} (search: {res.get('search_mode')}), "
               f"уверенность {res.get('confidence')}")
         print("план: " + " → ".join((res or {}).get("plan") or []))
+        _g = (res or {}).get("graph") or {}
+        if _g:
+            print(f"тип вопроса: {(res or {}).get('question_kind')}; графовый канал: "
+                  f"{_g.get('decision')} — {_g.get('reason', '')}")
+        _w = _g.get("walk") or {}
+        if _w.get("found"):
+            print(f"обход графа: {_w.get('direction')}, длина пути {_w.get('path_length')}, "
+                  f"узлов {_w.get('count')}")
         low = ((res or {}).get("keys") or {}).get("low") or []
         high = ((res or {}).get("keys") or {}).get("high") or []
         if low:
@@ -628,14 +638,13 @@ def _print_human(data: dict) -> None:
 
 def cmd_index(args: argparse.Namespace, cfg: ProjectConfig) -> int:
     from .catalog import Catalog
-    from .indexer import Indexer
-    from .watch import category_for
 
     # Место индекса задано корнем проекта, и перенести его нельзя: от него
     # считаются контрольная сумма корпуса и самоисключение `**/.ragraf/**`.
     # Если корень защищён от записи, об этом надо сказать прямо, а не отдавать
     # «control.sqlite не существует» из недр sqlite.
     from .util import dir_blocker
+    from .watch import category_for
 
     blocker = dir_blocker(cfg.ragraf_dir)
     if blocker:
@@ -1573,7 +1582,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             claims=str(getattr(args, "claims", "") or ""),
         )
     if op == "route_question":
-        return fc.op_route_question(args.text or "")
+        return fc.op_route_question(args.text or "",
+                                    entity=str(getattr(args, "entity", "") or ""))
     if op == "answer":
         wanted = str(getattr(args, "mode", "") or "")
         return fc.op_answer(
@@ -1710,7 +1720,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             namespace=(getattr(args, "namespace", "") or "default"),
             confidence=1.0 if confidence is None else float(confidence),
             ttl_days=(None if getattr(args, "ttl_days", None) is None
-                      else int(getattr(args, "ttl_days"))),
+                      else int(args.ttl_days)),
             ttl_class=getattr(args, "ttl_class", "") or "",
             tags=getattr(args, "tags", "") or "",
             path=getattr(args, "path", None) or "",
@@ -1745,6 +1755,16 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
             importance=getattr(args, "importance", None),
             valid_to=str(getattr(args, "valid_to", "") or ""),
+        )
+    if op == "fact_observe":
+        return fc.op_fact_observe(
+            fact_id=getattr(args, "fact_id", "") or "",
+            source_kind=getattr(args, "fact_source_kind", "") or "",
+            source_ref=getattr(args, "fact_source_ref", "") or "",
+            stated_at=float(getattr(args, "fact_stated_at", None) or 0.0),
+            author=getattr(args, "fact_author", "") or "",
+            note=getattr(args, "note", None) or getattr(args, "reason", "") or "",
+            expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
         )
     if op == "fact_forget":
         return fc.op_fact_forget(
@@ -2115,8 +2135,8 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
                 good = row.get('ok', 0)
                 bad = row.get('failed', 0)
                 facts = row.get('facts', 0)
-                print("  %-24s %7d %10d %11d %8d"
-                      % (label[:24], calls, good, bad, facts))
+                print(f"  {label[:24]:<24} {calls:7d} {good:10d} "
+                      f"{bad:11d} {facts:8d}")
 
         by_kind = summary.get("by_agent_kind") or []
         if by_kind:
@@ -2208,7 +2228,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"  секретных файлов по шаблонам: {len(scan.secret_patterns)}")
     print()
     print("Дальше — проверить список include/exclude в файле, затем зарегистрировать")
-    print(f"и проиндексировать:")
+    print("и проиндексировать:")
     print(f"  python tools/ragraf.py -p {util.to_posix(path)} register")
     print(f"  python tools/ragraf.py -p {util.to_posix(path)} index")
     return EXIT_OK
@@ -2320,7 +2340,6 @@ def cmd_check(args: argparse.Namespace, cfg: ProjectConfig) -> int:
 def cmd_catalog(args: argparse.Namespace, cfg: ProjectConfig | None = None) -> int:
     """Показать реестр разработок: раздельный учёт и состояние сумм."""
     from . import catalog as catalog_mod
-    from .config import load as load_config
 
     try:
         summary = catalog_mod.Catalog().summary()
@@ -2390,8 +2409,8 @@ def _lock_progress_line(row: dict) -> str:
     if not config:
         return ""
     try:
-        from .config import load as load_config
         from . import util as _util
+        from .config import load as load_config
 
         cfg = load_config(config)
         data = _util.loads((cfg.index_dir / "progress.json").read_text(encoding="utf-8"))
@@ -3564,6 +3583,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="минимум файлов в сообществе (0 — 1)")
     pq.add_argument("--action", default=None,
                     help="policy_trace: имя действия, решение о котором нужно проследить")
+    pq.add_argument("--entity", default="",
+                    help="route_question: стартовый узел обхода графа для цепочки "
+                         "(fqn или имя); без него обход не выполняется")
     pq.add_argument("--direction", default="back",
                     choices=list(OP_CHOICES[("slice", "direction")]))
     pq.add_argument("--style", default="compact",
@@ -4405,7 +4427,7 @@ def main(argv: list[str] | None = None) -> int:
                   "  python tools/ragraf.py init <каталог проекта>",
                   file=sys.stderr)
         return EXIT_USAGE
-    except (TypeError, OSError) as exc:
+    except (TypeError, OSError):
         # Аргумент --project не указан: load_config получает None и падает
         # внутри. Это должно быть ПОНЯТНОЙ подсказкой, а не трассировкой:
         # агент видит трассировку как поломку инструмента и отказывается
@@ -4517,7 +4539,6 @@ def _run_docgraph_themes(cfg: ProjectConfig, *, summaries: bool = False,
     возможностью `doc-graph`. Разница только в цене: кластеры считаются без
     модели и без сети, поэтому их можно пересобирать сколько нужно.
     """
-    from . import docgraph as docgraph_mod
     from . import llm as llm_mod
     from . import settings as settings_mod
     from . import store

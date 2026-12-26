@@ -97,7 +97,7 @@ def ensure_key(path: str | pathlib.Path | None = None) -> pathlib.Path:
     return target
 
 
-def _private(key_file: str | pathlib.Path | None) -> "_nacl_signing.SigningKey":
+def _private(key_file: str | pathlib.Path | None) -> _nacl_signing.SigningKey:
     if not NACL_AVAILABLE:
         raise SigningUnavailable(NACL_REASON)
     path = key_path(key_file)

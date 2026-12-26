@@ -329,7 +329,7 @@ class CorpusState:
 _CACHE: dict[str, tuple[float, Freshness]] = {}
 
 
-def current_state(cfg: ProjectConfig) -> "CorpusState":
+def current_state(cfg: ProjectConfig) -> CorpusState:
     """Одна сверка корпуса: контрольная сумма, карта файлов И отпечаток входа.
 
     Зачем одна функция на три величины. Раньше `ensure` считал сумму трижды за
@@ -1117,7 +1117,7 @@ def ensure_state_dir(cfg: ProjectConfig) -> str:
 def run_reindex(
     cfg: ProjectConfig, category: str, *, trigger: str = "guard", mode: str = "full",
     budget_seconds: float | None = None,
-    state: "CorpusState | None" = None,
+    state: CorpusState | None = None,
     recorded: dict[str, Any] | None = None,
     with_vectors: bool = True,
     lock_wait_sec: float | None = None,
@@ -1293,7 +1293,7 @@ def run_reindex(
         # Берётся из УЖЕ СДЕЛАННОГО скана, если таковой передан и вход за время
         # прогона не изменился: дешёвый отпечаток после прогона доказывает это
         # за 0,18 с вместо 1,20 с на корпусе 944 файла (замер 01.11.2026).
-        now_fp, now_files, now_bytes = corpus.stat_fingerprint(cfg)
+        now_fp, _now_files, now_bytes = corpus.stat_fingerprint(cfg)
         rescan = False
         if state is not None and state.fingerprint and now_fp == state.fingerprint:
             corpus_hash = state.corpus_hash

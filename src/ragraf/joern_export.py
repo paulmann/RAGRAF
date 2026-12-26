@@ -19,9 +19,9 @@ neo4jcsv отдаёт данные потоково: **отдельный CSV н
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator
 
 # Колонки экспорта → наши имена полей.
 PROP_MAP = {
@@ -133,7 +133,7 @@ def load_export(path: str | Path) -> JoernGraph:
 
 
 def _read_header(path: Path) -> list[str]:
-    with open(path, "r", encoding="utf-8", errors="replace", newline="") as fh:
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
         for row in csv.reader(fh):
             if row:
                 return [c for c in row]
@@ -171,7 +171,7 @@ def _iter_pairs(header: list[str], data_file: Path) -> Iterator[tuple[str, str]]
     """
     _ensure_csv_limit()
     normalized = [_strip(h) for h in header]
-    with open(data_file, "r", encoding="utf-8", errors="replace", newline="") as fh:
+    with open(data_file, encoding="utf-8", errors="replace", newline="") as fh:
         reader = csv.reader(fh)
         for row in reader:
             if not row:
@@ -231,7 +231,7 @@ def _load_edges(header_file: Path, data_file: Path, edge_type: str, graph: Joern
         # Запасной вариант: порядок start, end, type.
         idx_start, idx_end = 0, 1
 
-    with open(data_file, "r", encoding="utf-8", errors="replace", newline="") as fh:
+    with open(data_file, encoding="utf-8", errors="replace", newline="") as fh:
         reader = csv.reader(fh)
         for row in reader:
             if len(row) <= max(idx_start, idx_end):

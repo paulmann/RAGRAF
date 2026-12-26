@@ -60,10 +60,11 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 #: Сколько строк вывода держать в памяти для итогового дайджеста.
 KEEP_LINES = 4000
@@ -203,7 +204,7 @@ class CpgTelemetry:
 
     # --- жизненный цикл ---------------------------------------------------
 
-    def start(self) -> "CpgTelemetry":
+    def start(self) -> CpgTelemetry:
         """Открыть журнал и записать шапку. Ошибки не выходят наружу."""
         self._started = time.monotonic()
         self._last_output = self._started
@@ -574,7 +575,7 @@ class CpgTelemetry:
         return line
 
     @staticmethod
-    def _call_hook(hook: Callable[[Any], None] | None, value) -> None:
+    def _call_hook(hook: Callable[..., None] | None, value) -> None:
         if hook is None:
             return
         try:

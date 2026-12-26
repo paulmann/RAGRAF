@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 119,
-    "tools": 126,
+    "ops": 120,
+    "tools": 127,
     "cli": 28,
     "tree": 29,
     "text": 41,
@@ -1439,6 +1439,48 @@
       "returns_from": "variable"
     },
     {
+      "name": "fact_observe",
+      "params": [
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "source_kind",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "source_ref",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "stated_at",
+          "type": "float",
+          "default": "0.0"
+        },
+        {
+          "name": "author",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "note",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "expected_version",
+          "type": "int | None",
+          "default": "None"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
       "name": "fact_recall",
       "params": [
         {
@@ -2538,14 +2580,21 @@
         {
           "name": "question",
           "type": "str"
+        },
+        {
+          "name": "entity",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [
         "confidence",
         "docs",
+        "graph",
         "keys",
         "mode",
         "plan",
+        "question_kind",
         "reasons",
         "search_mode"
       ],
@@ -3370,6 +3419,7 @@
     "ragraf_fact_export",
     "ragraf_fact_forget",
     "ragraf_fact_history",
+    "ragraf_fact_observe",
     "ragraf_fact_recall",
     "ragraf_fact_replace",
     "ragraf_fact_store",
@@ -3728,6 +3778,7 @@
         "fact_export",
         "fact_forget",
         "fact_history",
+        "fact_observe",
         "fact_recall",
         "fact_replace",
         "fact_store",
@@ -3855,13 +3906,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "ef63997a1f166653ef775cfdd205255ffcd34dc34e6a8b53f99063133de23d10",
+  "digest": "67323cb169aeb7f20f60c044155412168c98367ef2757e2767988050a0738883",
   "revision": {
-    "rev_id": "rev-2135",
-    "files": 1192,
-    "nodes": 9493,
-    "edges": 148953,
-    "sealed_at": "2026-12-26T02:57:03+03:00",
+    "rev_id": "rev-2158",
+    "files": 1203,
+    "nodes": 9547,
+    "edges": 149614,
+    "sealed_at": "2026-12-26T09:58:24+03:00",
     "source": "graph",
     "notes": []
   }

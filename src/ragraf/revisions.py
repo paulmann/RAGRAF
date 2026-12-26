@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass
-from pathlib import Path
+from datetime import UTC
 
 from . import store, util
 from .config import ProjectConfig
@@ -153,10 +153,10 @@ class ControlStore:
         `rowcount` не дают двум процессам закрыть одну запись дважды и не дают
         закрыть ту, что успела запечататься между чтением и записью.
         """
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime
 
         limit = float(idle_seconds)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         rows = self.conn.execute(
             "SELECT rev_id, created_at, heartbeat_at FROM rev_history WHERE state = 'building'"
         ).fetchall()
@@ -168,7 +168,7 @@ class ControlStore:
             except ValueError:
                 continue
             if moment.tzinfo is None:
-                moment = moment.replace(tzinfo=timezone.utc)
+                moment = moment.replace(tzinfo=UTC)
             idle = (now - moment).total_seconds()
             if idle < limit:
                 continue

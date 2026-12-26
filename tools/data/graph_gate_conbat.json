@@ -1,0 +1,74 @@
+{
+  "name": "CONBAT BSL WIZARD 1.91 — 10 вопросов трёх типов (набор graph-justification-gate)",
+  "source": "вопросы — из tools/data/token_economy_conbat.json; цепочки и узлы — из графа вызовов CONBAT (rev-0024), замер 26.12.2026",
+  "config": "config/conbat_bsl_wizard_1_91.yaml",
+  "note": "Три типа вопросов: single_fact (один факт — плоский поиск, граф не зовётся), chain (цепочка — обход рёбер с длиной пути и узлами), summary (сводка по корпусу — канал сообществ и карты). Ожидание для single_fact — путь в первой выдаче search; для chain — fqn, который обход обязан достичь (и за сколько хопов); для summary — названный канал.",
+  "questions": [
+    {
+      "id": "F1",
+      "type": "single_fact",
+      "question": "где политика разряда",
+      "expect_path": "Source.15/DischargePolicy.cs"
+    },
+    {
+      "id": "F2",
+      "type": "single_fact",
+      "question": "где пределы измерений",
+      "expect_path": "Source.15/ComLimitPolicy.cs"
+    },
+    {
+      "id": "F3",
+      "type": "single_fact",
+      "question": "где транспозиция",
+      "expect_path": "Source.15/Transposition.cs"
+    },
+    {
+      "id": "F4",
+      "type": "single_fact",
+      "question": "где проверка лицензии",
+      "expect_path": "Source.15/LicencePolicy.cs"
+    },
+    {
+      "id": "C1",
+      "type": "chain",
+      "question": "Кто вызывает Decrypt и кто вызывает его вызывающих",
+      "entity": "Source.15/Devices/BslFileCodec.cs:Decrypt",
+      "expect_fqn": "Source.15/Devices/BslContainer.cs:Classify",
+      "expect_path": "BslFileCodec"
+    },
+    {
+      "id": "C2",
+      "type": "chain",
+      "question": "Кто вызывает WriteShortcut и кто вызывает его вызывающих",
+      "entity": "Source.15/Shell/ShortcutService.cs:WriteShortcut",
+      "expect_fqn": "Source.15/Shell/ShortcutService.cs:Create",
+      "expect_path": "ShortcutService"
+    },
+    {
+      "id": "C3",
+      "type": "chain",
+      "question": "Кто вызывает Decrypt в BslContainer и кто вызывает его вызывающих",
+      "entity": "Source.15/Devices/BslContainer.cs:Decrypt",
+      "expect_fqn": "Source.15/Devices/BslContainer.cs:Classify",
+      "expect_path": "BslContainer"
+    },
+    {
+      "id": "S1",
+      "type": "summary",
+      "question": "Из чего состоит корпус: какие подсистемы и модули",
+      "expect_channel": "communities"
+    },
+    {
+      "id": "S2",
+      "type": "summary",
+      "question": "Обзор архитектуры прибора по корпусу",
+      "expect_channel": "communities"
+    },
+    {
+      "id": "S3",
+      "type": "summary",
+      "question": "Сводка по модулям корпуса",
+      "expect_channel": "communities"
+    }
+  ]
+}
