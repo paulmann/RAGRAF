@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 118,
-    "tools": 125,
+    "ops": 119,
+    "tools": 126,
     "cli": 28,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 33,
+    "caps": 34,
     "caps_pro": 19,
-    "caps_enterprise": 33
+    "caps_enterprise": 34
   },
   "ops": [
     {
@@ -336,6 +336,11 @@
           "name": "min_confidence",
           "type": "float | None",
           "default": "None"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "default": "False"
         }
       ],
       "returns": [],
@@ -425,6 +430,11 @@
         },
         {
           "name": "include_containers",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "full",
           "type": "bool",
           "default": "False"
         }
@@ -870,6 +880,44 @@
       ],
       "returns": [],
       "returns_from": "variable"
+    },
+    {
+      "name": "doc_crop",
+      "params": [
+        {
+          "name": "locator",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "quote",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "dpi",
+          "type": "int",
+          "default": "110"
+        },
+        {
+          "name": "inline",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "returns": [
+        "bbox_px",
+        "crop",
+        "kind",
+        "layout",
+        "locator",
+        "matches",
+        "page_size_px",
+        "path",
+        "renderer",
+        "unit"
+      ],
+      "returns_from": "literal"
     },
     {
       "name": "doc_get",
@@ -2062,6 +2110,11 @@
           "name": "end",
           "type": "int | None",
           "default": "None"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "default": "False"
         }
       ],
       "returns": [
@@ -2568,6 +2621,11 @@
           "name": "mode",
           "type": "str",
           "default": "'auto'"
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "default": "False"
         }
       ],
       "returns": [],
@@ -3289,6 +3347,7 @@
     "ragraf_dependents",
     "ragraf_diff",
     "ragraf_doc_asof",
+    "ragraf_doc_crop",
     "ragraf_doc_get",
     "ragraf_doc_ocr",
     "ragraf_doc_relations",
@@ -3772,6 +3831,14 @@
       ]
     },
     {
+      "name": "visual-evidence",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "doc_crop"
+      ]
+    },
+    {
       "name": "coordination-audit",
       "edition": "pro",
       "status": "declared",
@@ -3788,13 +3855,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "d755c035b7dafe474177730542ef5470e4791bd9a06a723a86242853ccc96403",
+  "digest": "ef63997a1f166653ef775cfdd205255ffcd34dc34e6a8b53f99063133de23d10",
   "revision": {
-    "rev_id": "rev-2101",
-    "files": 1177,
-    "nodes": 9316,
-    "edges": 142477,
-    "sealed_at": "2026-12-24T05:18:59+03:00",
+    "rev_id": "rev-2135",
+    "files": 1192,
+    "nodes": 9493,
+    "edges": 148953,
+    "sealed_at": "2026-12-26T02:57:03+03:00",
     "source": "graph",
     "notes": []
   }

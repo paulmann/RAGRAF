@@ -1,0 +1,43 @@
+{
+  "name": "CONBAT BSL WIZARD 1.91 — 7 вопросов с опознаваемым символом (набор answer-budget)",
+  "source": "вопросы и символы из tools/data/token_economy_conbat.json (замер токен-экономии, 30.11.2026)",
+  "config": "config/conbat_bsl_wizard_1_91.yaml",
+  "note": "Второй корпус для замера бюджета ответа: те же операции чтения, штатные параметры; путь для live_read берётся из первого совпадения символа.",
+  "items": [
+    {
+      "id": "C1",
+      "query": "Где политика разряда",
+      "symbol": "DischargePolicy"
+    },
+    {
+      "id": "C2",
+      "query": "Как читается заголовок файла bsl",
+      "symbol": "BslFileCodec"
+    },
+    {
+      "id": "C3",
+      "query": "Как кодируется команда включения",
+      "symbol": "StartCommand"
+    },
+    {
+      "id": "C4",
+      "query": "Как выбирается COM-порт",
+      "symbol": "COM"
+    },
+    {
+      "id": "C5",
+      "query": "Где собирается текст отчёта по устройству",
+      "symbol": "OTHET_RIH"
+    },
+    {
+      "id": "C6",
+      "query": "Где собирается список измеренных напряжений",
+      "symbol": "SPIS_YSTR_MEGARON"
+    },
+    {
+      "id": "C7",
+      "query": "Как команда уходит на прибор по проводу",
+      "symbol": "WRITE_COMMAND"
+    }
+  ]
+}

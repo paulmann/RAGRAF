@@ -127,6 +127,11 @@ class Entry:
     # на её индекс. Значение по умолчанию `True` — отсутствие поля в старом
     # файле реестра читается как «разрешено», а не как «запрещено».
     index_enabled: bool = True
+    # Сверка учёта с фактическим индексом (registry-index-consistency):
+    # `catalog_mismatch` — запись реестра разошлась с активной ревизией графа,
+    # `ok` — совпала; пусто — старые записи и ещё не проверенные.
+    catalog_status: str = ""
+    catalog_note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -813,6 +818,13 @@ class Catalog:
         out = []
         for name, raw in sorted(self.entries().items()):
             entry = Entry.from_dict(raw)
+            last = entry.runs[0] if entry.runs else None
+            if isinstance(last, dict):
+                last_at = str(last.get("indexed_at") or "")
+                last_trigger = str(last.get("trigger") or "")
+            else:
+                last_at = str(getattr(last, "indexed_at", "") or "")
+                last_trigger = str(getattr(last, "trigger", "") or "")
             out.append({
                 "category": entry.category,
                 "project": entry.project,
@@ -828,6 +840,10 @@ class Catalog:
                 "edges": entry.edge_count,
                 "embedding_model": entry.embedding_model,
                 "runs": len(entry.runs),
+                "last_run_at": last_at,
+                "last_trigger": last_trigger,
+                "catalog_status": str(getattr(entry, "catalog_status", "") or ""),
+                "catalog_note": str(getattr(entry, "catalog_note", "") or ""),
                 "state": entry.state or ("indexed" if entry.rev_id else "registered"),
                 "index_enabled": bool(entry.index_enabled),
             })

@@ -77,6 +77,13 @@ documents = [
     "openpyxl>=3.1,<4",
     "python-pptx>=1.0,<2",
 ]
+# Визуальное доказательство (идея visual-evidence-crop): растеризация страницы
+# PDF (PyMuPDF) и раскладка листа/слайда/таблицы в PNG (Pillow). Без набора
+# операция doc_crop отвечает отказом с причиной, а не падает: как у documents.
+visual = [
+    "pymupdf>=1.24",
+    "pillow>=10",
+]
 
 [project.urls]
 Homepage = "https://github.com/paulmann/RAGRAF"

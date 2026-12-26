@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import analysis, db_marks, edition as edition_mod, evidence as evidence_mod
+from . import analysis, budget as budget_mod, db_marks, edition as edition_mod
+from . import evidence as evidence_mod
 from . import formats as formats_mod
 from . import pathclass as pathclass_mod
 from . import store, util
@@ -1049,7 +1050,8 @@ class Facade:
                  task: str = "", token_id: str = "",
                  token_label: str = "",
                  reindex_on_read: bool | None = None,
-                 measure_phase: str = "", measure_query: str = "") -> None:
+                 measure_phase: str = "", measure_query: str = "",
+                 budget: bool = True) -> None:
         """Фасад операций чтения.
 
         Параметры `tool` и `agent` РАЗНЫЕ и не заменяют друг друга:
@@ -1179,6 +1181,11 @@ class Facade:
         # Сторож на каждый вызов ставится ВСЕГДА, независимо от журнала: это
         # разные обязанности. Свежесть — гарантия ответа, журнал — статистика.
         self._install_guard()
+        # Бюджет ответа — после сторожа и ДО гейта изданий: отказ издания не
+        # режется и не считается, а сторож успевает пересобрать индекс до ответа.
+        self.budget_enabled = bool(budget)
+        if self.budget_enabled:
+            self._install_budget()
         # Гейт издания ставится ПОСЛЕДНИМ, то есть оказывается самой внешней
         # обёрткой: операция вне издания не должна ни сверять свежесть, ни
         # попадать в журнал как выполненная.
@@ -1462,6 +1469,51 @@ class Facade:
         state = edition_mod.resolve(operations=self.operation_names())
         self._edition_cache = state
         return state
+
+    def _install_budget(self) -> None:
+        """Бюджет ответа: объявленный потолок токенов и видимый расход (answer-budget).
+
+        Обёртка только у пяти операций чтения (`budget.BUDGET_OPS`) и только
+        вокруг ответа: она не меняет работу операции, а смотрит на готовый
+        конверт. Ошибка учёта токенов не отнимает ответ — причина ложится в
+        `limits`, а ответ остаётся целым (деградация с причиной).
+        """
+        for op in budget_mod.BUDGET_OPS:
+            name = f"op_{op}"
+            method = getattr(self, name, None)
+            if not callable(method):
+                continue
+            setattr(self, name, self._wrap_budget(name, method))
+
+    def _wrap_budget(self, name: str, method):
+        """Обёртка одной операции чтения: поле `budget` и сокращение по рангу."""
+        op = name[3:]
+
+        def wrapped(*args, **kwargs):
+            data = method(*args, **kwargs)
+            try:
+                full = bool(kwargs.get("full", False))
+                if not full:
+                    original = getattr(type(self), name, None)
+                    if original is not None:
+                        import inspect
+
+                        try:
+                            bound = inspect.signature(original).bind_partial(*args, **kwargs)
+                            full = bool(bound.arguments.get("full", False))
+                        except Exception:  # noqa: BLE001 — не привязалось — считаем по kwargs
+                            full = bool(kwargs.get("full", False))
+                return budget_mod.apply(op, data, full=full)
+            except Exception as exc:  # noqa: BLE001 — бюджет не отнимает ответ
+                try:
+                    limits = data.setdefault("limits", [])
+                    if isinstance(limits, list):
+                        limits.append(f"бюджет ответа не посчитан: {type(exc).__name__}: {exc}")
+                except Exception:  # noqa: BLE001
+                    pass
+                return data
+
+        return wrapped
 
     def _install_edition_gate(self) -> None:
         """Обернуть ВСЕ операции проверкой издания.
@@ -4923,12 +4975,14 @@ class Facade:
 
     def op_callers(self, fqn: str, depth: int = 1, hard_only: bool = False,
                    limit: int = 200, answer: bool = False,
-                   min_confidence: float | None = None) -> dict:
+                   min_confidence: float | None = None,
+                   full: bool = False) -> dict:
         """4. Кто вызывает.
 
         `min_confidence` — порог достоверности связей на этот вызов (этап 10).
         Не задан — действует значение по умолчанию, и ответ его называет.
         """
+        full = budget_mod.want_full(full)
         return self._graph_walk(fqn, depth, hard_only, "callers", limit,
                                 answer=answer, min_confidence=min_confidence)
 
@@ -5299,7 +5353,7 @@ class Facade:
                 style: str = "compact", limit: int = 5,
                 entry_ids: str | None = None, start: int | None = None,
                 end: int | None = None, source: str = "auto",
-                include_containers: bool = False) -> dict:
+                include_containers: bool = False, full: bool = False) -> dict:
         """8. Тела символов — только по явному запросу.
 
         Изменения по итогам замеров rev-0030 (каждое закрывает измеренный дефект):
@@ -5336,6 +5390,7 @@ class Facade:
           сколько из них реально дали текст, а found=True без единого символа
           текста невозможен: ответ отказывает и называет границы числами.
         """
+        full = budget_mod.want_full(full)
         env = self.make_env("code", provenance="live")
         if not _require_choice(env, "code", "style", style):
             return env.to_dict()
@@ -5854,7 +5909,8 @@ class Facade:
 
     def op_search(self, query: str, limit: int = 20, kinds: list[str] | None = None,
                   with_text: bool = False, text_width: int = 160,
-                  answer: bool = False, mode: str = "auto") -> dict:
+                  answer: bool = False, mode: str = "auto",
+                  full: bool = False) -> dict:
         """1. Гибридный поиск: лексика + вектор (RRF), каждый хит с провенансом.
 
         `with_text=True` добавляет к каждому хиту поле `snippet` — начало сырого
@@ -5867,6 +5923,7 @@ class Facade:
         появляется вовсе, а число таких хитов названо в `limits` — отсутствие
         текста видно, а не замаскировано пустой строкой.
         """
+        full = budget_mod.want_full(full)
         env = self.make_env("search")
         if not _require_choice(env, "search", "kinds", kinds, many=True):
             return env.to_dict()
@@ -8131,8 +8188,94 @@ class Facade:
                 state["reason"] if state["status"] != "ready"
                 else "изображение будет распознано локальным движком"
             )
-        if state["status"] != "ready":
-            env.limits.append(state["reason"])
+    def op_doc_crop(self, locator: str = "", quote: str = "",
+                    dpi: int = 110, inline: bool = False) -> dict:
+        """Кроп визуального доказательства документа по адресу документного слоя.
+
+        Ссылка `file:line` для таблицы, слайда или скана почти бесполезна:
+        значение видно только на картинке. Операция отдаёт PNG-кроп того места
+        по тому же адресу, что и `doc_get`: страница PDF (`path:page=N`, с
+        `quote` — вокруг найденной цитаты), лист Excel с диапазоном
+        (`path:sheet=Имя[!A1:C5]`), слайд и таблица PowerPoint
+        (`path:slide=N`, `path:slide=N#table=M`), таблица Word (`path:table=N`),
+        изображение (`path:image`). Координаты — из рендера: он записывает
+        границы ячеек/фигур, кроп идёт по записанным границам.
+
+        Возможность `visual-evidence` объявлена изданием enterprise, поэтому на
+        других изданиях вызов получает отказ обёртки изданий с причиной ДО
+        рендера. Кроп пишется в `<ragraf_dir>/crops/` (вне corpus_hash);
+        повторный вызов с тем же входом возвращает тот же файл и байты.
+        """
+        env = self.make_env("doc_crop")
+        from . import docnode as docnode_mod
+        from . import docvisual
+
+        text = str(locator or "").strip()
+        if not text:
+            env.found = False
+            env.error = ("не задан локатор: укажите адрес документа "
+                         "(path:page=N, path:sheet=Имя[!A1:C5], path:slide=N, "
+                         "path:table=N, path:image)")
+            env.extra["suggest"] = ["doc_get", "doc_search"]
+            return env.to_dict()
+        rel = docnode_mod.path_of(text)
+        if not rel:
+            env.found = False
+            env.error = f"локатор не разобран: {text[:120]!r}"
+            env.extra["suggest"] = ["doc_get", "doc_search"]
+            return env.to_dict()
+        abs_path = Path(str(self.cfg.root)) / rel
+        try:
+            dpi_int = int(dpi if dpi not in (None, "") else docvisual.DEFAULT_DPI)
+        except (TypeError, ValueError):
+            dpi_int = docvisual.DEFAULT_DPI
+        try:
+            body = docvisual.render(rel, abs_path, text,
+                                    quote=str(quote or ""), dpi=dpi_int)
+        except docvisual.VisualError as exc:
+            env.found = False
+            env.error = f"{exc.code}: {exc.message}"
+            env.extra["reason_code"] = exc.code
+            if exc.detail:
+                env.extra["detail"] = exc.detail
+            env.extra["suggest"] = ["doc_get", "doc_search"]
+            return env.to_dict()
+        except Exception as exc:  # noqa: BLE001 — отказ рендера не роняет фасад
+            env.found = False
+            env.error = f"render_failed: {type(exc).__name__}: {exc}"
+            env.extra["suggest"] = ["doc_get"]
+            return env.to_dict()
+        try:
+            saved = docvisual.save_crop(self.cfg, rel, text, str(quote or ""),
+                                        dpi_int, body)
+        except Exception as exc:  # noqa: BLE001 — запись кропа не роняет ответ
+            env.found = False
+            env.error = f"crop_write_failed: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        crop = dict(saved)
+        if inline:
+            import base64 as _base64
+
+            raw = Path(str(saved.get("file") or "")).read_bytes()
+            crop["data_uri"] = ("data:image/png;base64,"
+                                + _base64.b64encode(raw).decode("ascii"))
+        env.found = True
+        env.result = {
+            "locator": text,
+            "path": rel,
+            "kind": body.get("kind"),
+            "unit": body.get("unit"),
+            "renderer": body.get("renderer"),
+            "crop": crop,
+            "bbox_px": body.get("bbox_px"),
+            "page_size_px": body.get("page_size_px"),
+            "matches": body.get("matches", 0),
+            "layout": body.get("layout"),
+        }
+        for note in body.get("limits") or []:
+            env.limits.append(str(note))
+        env.extra["source"] = "render"
+        env.extra["renderer_version"] = docvisual.RENDERER_VERSION
         return env.to_dict()
 
     def op_doc_search(self, query: str, limit: int = 20, kind: str | None = None,
@@ -8455,6 +8598,14 @@ class Facade:
                              "применяется; доказательство здесь — адрес чанка и "
                              "`provenance` разбора, источник назван в `source`"),
                 }
+                try:
+                    from . import docvisual as _docvisual
+
+                    _hint_path = str(first.get("path") or docnode.path_of(locator) or "")
+                    env.extra["visual_evidence"] = _docvisual.locator_support(
+                        _hint_path, locator)
+                except Exception:  # noqa: BLE001 — подсказка не обязательна
+                    pass
                 return env.to_dict()
         path = docnode.path_of(locator)
         if not path:
@@ -8490,6 +8641,12 @@ class Facade:
             "адреса нет в активной ревизии — текст разрешён по диску тем же "
             "читателем, поэтому номера строк могли сдвинуться"
         )
+        try:
+            from . import docvisual as _docvisual
+
+            env.extra["visual_evidence"] = _docvisual.locator_support(path, locator)
+        except Exception:  # noqa: BLE001 — подсказка не обязательна
+            pass
         return env.to_dict()
 
     def op_doc_status(self, doc_id: str | None = None) -> dict:
@@ -8537,7 +8694,7 @@ class Facade:
         return env.to_dict()
 
     def op_live_read(self, path: str, start: int | None = None,
-                     end: int | None = None) -> dict:
+                     end: int | None = None, full: bool = False) -> dict:
         """16. Чтение актуального файла с выделением отличий от индекса (ФТ-31).
 
         Построчного сравнения с индексом здесь нет и быть не может: в индексе
@@ -8547,6 +8704,7 @@ class Facade:
         замер 28.10.2026 нашёл его единственной пустышкой среди 54 операций;
         удалён, чтобы объявление не обещало несделанного.
         """
+        full = budget_mod.want_full(full)
         env = self.make_env("live_read", provenance="live")
         rev = self.current_rev()
         # Пустой путь раньше превращался в корень корпуса: `root / ""` — это
@@ -11321,6 +11479,47 @@ class Facade:
             env.found = False
             env.error = "пустой вопрос: нужен текст вопроса"
             return env.to_dict()
+        # answer-cache-rev-bound: кэш ответа, ключ (op, args, rev_id,
+        # code_fingerprint сборки); попадание — только на том же состоянии,
+        # возвращается сохранённый конверт (отличается только поле cache).
+        rev = self.current_rev()
+        code_fp = ""
+        try:
+            from .mcp_server import build_fingerprint
+
+            code_fp = build_fingerprint()
+        except Exception:  # noqa: BLE001 — без отпечатка ключ всё равно свой
+            code_fp = ""
+        cache_key, cache_exact = module.answer_cache_key(
+            text_question, mode=mode or "auto", limit=max(1, int(limit or 5)),
+            max_passages=max(1, int(max_passages or 8)), rev_id=rev,
+            code_fingerprint=code_fp)
+        cache_info: dict = {"hit": False, "key_rev": rev, "age_s": None,
+                            "exact_only": bool(cache_exact)}
+        env.extra["cache"] = cache_info
+        cache_conn = getattr(self.control, "conn", None)
+        cached = None
+        if cache_conn is not None:
+            try:
+                cached = module.answer_cache_get(cache_conn, cache_key)
+            except Exception:  # noqa: BLE001 — кэш вспомогательный
+                cached = None
+        if cached is not None:
+            data = cached.get("response") or {}
+            env.result = data.get("result")
+            env.found = bool(data.get("found"))
+            env.error = str(data.get("error") or "")
+            env.limits = list(data.get("limits") or [])
+            env.stale_warnings = list(data.get("stale_warnings") or [])
+            env.provenance = str(data.get("provenance") or env.provenance)
+            for name, value in data.items():
+                if name not in module.ANSWER_CACHE_RESERVED:
+                    env.extra[name] = value
+            env.extra["cache"] = {
+                "hit": True, "key_rev": str(cached.get("key_rev") or rev),
+                "age_s": float(cached.get("age_s") or 0.0),
+                "exact_only": bool(cache_exact)}
+            return env.to_dict()
         found = self.op_search(text_question, limit=max(1, int(limit or 5)),
                                mode=mode or "auto")
         hits = [item for item in (found.get("result") or [])
@@ -11384,6 +11583,22 @@ class Facade:
         env.limits.append(
             f"цитаты сверены с выдачей: {len(result.get('citations') or [])} подтверждено, "
             "придуманных 0; ревизия индекса в конверте")
+        # В кэш — только принятый ответ (ok и found); отказ не кэшируется.
+        if env.found and isinstance(env.result, dict) and env.result.get("answer"):
+            if cache_conn is not None:
+                stored = env.to_dict()
+                stored.pop("cache", None)
+                try:
+                    ok_put = module.answer_cache_put(
+                        cache_conn, cache_key, rev_id=rev,
+                        code_fingerprint=code_fp, response=stored)
+                except Exception:  # noqa: BLE001 — кэш не ломает ответ
+                    ok_put = False
+                if not ok_put:
+                    cache_info["error"] = "запись в кэш не удалась"
+            else:
+                cache_info["error"] = "нет соединения состояния: кэш не записан"
+            env.extra["cache"] = cache_info
         return env.to_dict()
 
     def op_communities(self, mode: str = "paths", level: int = 0, limit: int = 20,

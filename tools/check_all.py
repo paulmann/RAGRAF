@@ -81,7 +81,7 @@ CORE = [
     "test_resolve_external_nodes.py",
     # Слой ответа (answer-generation): промпт из пассажей, проверка цитат,
     # отказ без опоры и без модели. Набор герметичен (клиент-заглушка).
-    "test_generate.py",
+    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_visual_crop.py",
     # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
     # фасада. Набор герметичен (только чистая функция).
     "test_routing.py",
@@ -364,6 +364,8 @@ CORE = [
     "test_flaky_classification.py",
     # 23.12.2026: ensure после исчезновения .ragraf не говорит «индекс актуален».
     "test_ensure_missing_index.py",
+    # 25.12.2026: реестр сверяется с фактическим индексом (catalog_mismatch).
+    "test_registry_index_consistency.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).

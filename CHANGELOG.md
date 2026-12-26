@@ -5,6 +5,80 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-26
+
+### Added
+
+- **Answer budget: a declared token ceiling and visible spend for read
+  operations (`answer-budget`).** Five read operations (`search`, `symbol`,
+  `code`, `callers`, `live_read`) now declare a token ceiling (tiktoken
+  `o200k_base`) and return `budget {limit, used, truncated, reason}` with the
+  result: `used` is the token count of the JSON `result` the agent receives,
+  the method of counting is always named (`tiktoken:o200k_base`, or
+  `approx:chars/4` without tiktoken). Over the ceiling the answer is cut
+  deterministically by rank — a prefix of the list (`search`/`symbol`/`code`,
+  `items` of `callers`, leading lines of `live_read` text); no element is ever
+  cut in the middle; `kept`, `omitted`, `omitted_unit` and `rest` name how much
+  was dropped and how to get the rest. `full=true` / CLI `--full` lifts the
+  ceiling (`truncated=false`); an `answer_mode` answer is never cut; a refusal
+  carries `used=0`; a counting error does not take the answer — it is named in
+  `limits`. Ceilings come from measurement, not by eye:
+  `tools/measure_answer_budget.py` over the fixed set
+  `tools/data/answer_budget_ragraf.json` (10 questions, RAGRAF corpus) and
+  `tools/data/answer_budget_conbat.json` (7 questions, CONBAT corpus) gives the
+  maximum normal answer per operation and the ceiling is that maximum rounded
+  up to 500 — search 5500, symbol 3000, code 20000, callers 3500, live_read
+  6000 — so normal calls stay intact and only abnormal output is trimmed.
+  `--check` verifies the declared ceilings against the measurement.
+  The parameter `full` was added to the four operations' signatures and MCP
+  schemas; surface: 119 operations, 126 tools, 34 capabilities, fingerprint
+  `ef63997a1f16`. Check — `tests/test_answer_budget.py` (74 properties).
+  Document — `docs/03_implementation/ANSWER-BUDGET.md`.
+
+- **Visual-evidence crop of a document: page, sheet range, slide, table
+  (`doc_crop`).** A `file:line` address is checkable for code and nearly
+  useless for a table, slide or scan where the value is visible only on the
+  image. Operation `doc_crop` (tool `ragraf_doc_crop`, capability
+  `visual-evidence`, Enterprise, importance 8) returns a PNG crop at the same
+  document-layer locator as `doc_get`: a PDF page (`path:page=N`; with `quote`
+  a crop around the rectangle found by `search_for`, otherwise the whole page
+  with a reason when the quote is missing or the page has no text layer), an
+  Excel sheet range (`path:sheet=Name[!A1:C5]`; a Pillow layout over the cell
+  values records every cell box and crops by the recorded bounds — named as
+  not being the Excel engine), a PowerPoint slide or slide table
+  (`path:slide=N`, `path:slide=N#table=M`; geometry of the shapes), a Word
+  table (`path:table=N`; grid over the rows), an image (`path:image`). The
+  crop lands in `.ragraf/crops/<sha20>.png` (state dir, outside `corpus_hash`);
+  the key is deterministic, a repeated call returns the same file and bytes;
+  `inline=true` adds `data:image/png;base64,...`. `doc_get` hints
+  `visual_evidence` for croppable addresses. Absent renderer library,
+  unsupported form or missing unit answer with a machine code and reason; on
+  non-Enterprise editions — `EditionRefusal`. New dependencies are optional:
+  `visual = [pymupdf>=1.24, pillow>=10]`. Surface: 119 operations, 126 MCP
+  tools, 34 capabilities, fingerprint `3cb8055c3f28`. Check —
+  `tests/test_visual_crop.py` (77 properties). Document —
+  `docs/03_implementation/VISUAL-EVIDENCE.md`.
+
+- **Answer cache bound to the index revision and the build.** `answer`
+  now consults an `answer_cache` table in `control.sqlite` keyed by
+  `sha256({op:"answer", args:{question, mode, limit, max_passages}, rev_id,
+  code_fingerprint, exact_only})`; `code_fingerprint` is
+  `mcp_server.build_fingerprint()`. A hit returns the stored envelope
+  (`result`, `found`, `limits`, `stale_warnings`, `provenance`, extras such as
+  `served_context`, `faithfulness`, `llm`) without search or model call —
+  byte-identical to the miss path except the `cache {hit, key_rev, age_s,
+  exact_only}` field; only accepted answers (`found` and `result.ok`) are
+  cached, refusals are not. `answer_cache_put` deletes rows of other
+  revisions (a reindex invalidates the whole cache) and keeps at most 200
+  rows; a broken cache row or a cache I/O error is a miss (the full path
+  runs) and never breaks the answer. Questions with an identifier or literal
+  are marked `exact_only=true`; there is no semantic matching (named limit).
+  Check — `tests/test_answer_cache.py` (50 properties); `answer` params and
+  `returns` unchanged, surface fingerprint `d755c035b7da`. Details —
+  `docs/03_implementation/ANSWER-CACHE.md`.
+
+- **Registry is checked against the actual index (catalog_mismatch).** After a run, `ensure` compares the registry entry with the latest ready graph revision (`rev_id`, `corpus_hash`, `file_count`, `node_count`, `edge_count`, `capability`). A mismatch sets `status=catalog_mismatch` with the named fields, marks the registry entry `catalog_status=catalog_mismatch` + `catalog_note`, and never cancels the indexing; `catalog.summary()`/`ragraf catalog` show the last run date and trigger and the accounting line; `ragraf_context` reports registry-vs-disk revision in `catalog_consistency` with a stale warning. Check — `tests/test_registry_index_consistency.py` (26 properties).
+
 ## [0.34.0] — 2026-12-25
 
 ### Added

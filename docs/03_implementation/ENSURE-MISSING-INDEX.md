@@ -56,3 +56,37 @@
 Границы: `storage_gap` проверяет наличие файлов и завершённую ревизию в
 графе, но не целостность всех таблиц внутри — это уровень `check`/`index`.
 Ревизии `building` индексом не считаются (правило активной ревизии прежнее).
+
+## 4. Сверка реестра с индексом (25.12.2026, идея `registry-index-consistency`)
+
+После прогона `ensure` сверяет запись реестра с фактической последней
+завершённой ревизией графа (`state='ready'`, `ORDER BY rev_id DESC`):
+`rev_id`, `corpus_hash`, `file_count`, `node_count`, `edge_count`,
+`capability` (`ensure.registry_problems(category, cfg)`). Пустой список —
+учёт совпадает; иначе каждый признак назван строкой
+«поле: реестр X ≠ индекс Y».
+
+- `EnsureOutcome` получил `catalog_status` (`ok` | `catalog_mismatch`) и
+  `catalog_problems`; при расхождении `status = "catalog_mismatch"`, исходная
+  причина сохраняется с добавкой «учёт разошёлся с индексом: …», проблемы — в
+  `notes`. **Индексация при этом не отменяется** — сверка идёт после прогона и
+  только делает расхождение видимым. `error`/`not_a_project` не меняются.
+- Запись реестра (`Entry`) получила аддитивные поля `catalog_status` и
+  `catalog_note`: при расхождении `ensure` пишет
+  `catalog_status="catalog_mismatch"` и `catalog_note` (первые 4 проблемы), при
+  совпадении — `ok` (если поле не было `ok`); ошибка записи — только note.
+- `catalog.summary()` отдаёт `last_run_at`, `last_trigger`,
+  `catalog_status`, `catalog_note`; `ragraf catalog` печатает «последний
+  прогон: <дата> триггер=<…>» и при расхождении строку «учёт: catalog_mismatch
+  — …».
+- `ragraf_context` (`McpServer._op_context`) сверяет ревизию записи реестра с
+  диском: поле `catalog_consistency = {catalog_rev, disk_rev, mismatch,
+  reason}`; при расхождении — предупреждение в `stale_warnings` с советом
+  `ragraf_ensure`, при совпадении `mismatch=false`.
+
+Замер 25.12.2026: `tests/test_registry_index_consistency.py` 26/26 (создание →
+`ok`; порча `node_count`/`rev_id`/`capability`/`corpus_hash`/`file_count` →
+`catalog_mismatch` с названным полем и пометкой в реестре, поиск при этом
+работает; восстановление → `ok`; context mismatch и warning; `not_a_project`
+не превращается в `catalog_mismatch`). Схема БД не менялась, поверхность
+операций — 118/125/33.

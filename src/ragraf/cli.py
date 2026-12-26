@@ -128,6 +128,10 @@ OPS = [
     "quality_trace",
     # Документный слой (этап «документы», фаза A): адрес, структура, статус.
     "doc_search", "doc_get", "doc_status", "doc_validate", "doc_ocr",
+    # Визуальное доказательство (идея visual-evidence-crop): кроп страницы PDF,
+    # листа Excel с диапазоном, слайда и таблицы. Возможность `visual-evidence`
+    # объявлена в издании enterprise, поэтому на других — отказ с причиной.
+    "doc_crop",
     # Провенанс документов и выводов (X1): редакция на дату и зависимые факты.
     # Обе объявлены возможностью `provenance` (издание Pro), поэтому на Community
     # отвечают отказом с названием издания, а не отсутствуют.
@@ -1182,7 +1186,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
                             kinds=([str(args.kind)] if getattr(args, "kind", None) else None),
                             with_text=bool(getattr(args, "with_text", False)),
                             text_width=int(getattr(args, "text_width", 160)),
-                            answer=answer, mode=resolve_mode(op, args.mode))
+                            answer=answer, mode=resolve_mode(op, args.mode),
+                            full=bool(getattr(args, "full", False)))
     if op == "corpora_map":
         return fc.op_corpora_map(
             context=str(getattr(args, "context", "") or ""),
@@ -1250,6 +1255,11 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
     if op == "doc_ocr":
         return fc.op_doc_ocr(getattr(args, "path", None)
                              or getattr(args, "doc", None) or "")
+    if op == "doc_crop":
+        return fc.op_doc_crop(getattr(args, "locator", None) or args.text or "",
+                              quote=getattr(args, "quote", "") or "",
+                              dpi=int(getattr(args, "dpi", None) or 110),
+                              inline=bool(getattr(args, "inline", False)))
     if op == "entity_card":
         return fc.op_entity_card(getattr(args, "name", None) or args.text or "",
                                   limit=int(args.limit or 20))
@@ -1292,7 +1302,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         return fc.op_callers(args.fqn or args.name or args.text or "",
                              depth=int(args.depth or 1),
                              hard_only=args.hard, limit=args.limit, answer=answer,
-                             min_confidence=getattr(args, "min_confidence", None))
+                             min_confidence=getattr(args, "min_confidence", None),
+                             full=bool(getattr(args, "full", False)))
     if op == "callees":
         return fc.op_callees(args.fqn or args.name or args.text or "",
                              depth=int(args.depth or 1),
@@ -1317,7 +1328,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
                           start=getattr(args, "start", None),
                           end=getattr(args, "end", None),
                           source=getattr(args, "source", "auto"),
-                          include_containers=bool(getattr(args, "include_containers", False)))
+                          include_containers=bool(getattr(args, "include_containers", False)),
+                          full=bool(getattr(args, "full", False)))
     if op == "repo_map":
         return fc.op_repo_map(scope=args.scope, budget_tokens=args.budget, detail=args.detail)
     if op == "schema":
@@ -1429,7 +1441,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         ids = [int(x) for x in (args.entry_ids or "").split(",") if x.strip().isdigit()]
         return fc.op_drift_ack(ids, note=args.note)
     if op == "live_read":
-        return fc.op_live_read(args.path or "", start=args.start, end=args.end)
+        return fc.op_live_read(args.path or "", start=args.start, end=args.end,
+                               full=bool(getattr(args, "full", False)))
     if op == "calibrate":
         return fc.op_calibrate(kind=args.kind or "confidence")
     # Эти две операции были объявлены в OPS, реализованы в фасаде и доступны
@@ -2348,6 +2361,11 @@ def cmd_catalog(args: argparse.Namespace, cfg: ProjectConfig | None = None) -> i
         if row.get("config_matches") is False:
             print("    конфигурация изменилась: ревизия несопоставима")
         print(f"    прогонов записано: {row['runs']}")
+        if row.get("last_run_at") or row.get("last_trigger"):
+            print(f"    последний прогон: {row.get('last_run_at') or '(нет)'}  "
+                  f"триггер={row.get('last_trigger') or '—'}")
+        if row.get("catalog_status") == "catalog_mismatch":
+            print(f"    учёт: catalog_mismatch — {row.get('catalog_note') or 'реестр разошёлся с индексом'}")
     return 0
 
 
@@ -2810,6 +2828,7 @@ def cmd_ensure(args: argparse.Namespace) -> int:
         "actual": "индекс актуален",
         "reindexed": "индекс отставал и пересобран",
         "created": "корпус создан и проиндексирован",
+        "catalog_mismatch": "индекс построен, но учёт разошёлся с индексом",
         "not_a_project": "каталог не является проектом: корпус не создавался",
         "error": "ОШИБКА",
     }
@@ -3499,7 +3518,13 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--doc", default=None,
                     help="doc_status/doc_validate: документ (путь или doc_id)")
     pq.add_argument("--locator", default=None,
-                    help="doc_get: адрес чанка документа (path:12, path#anchor, …)")
+                    help="doc_get/doc_crop: адрес чанка документа (path:12, path:page=1, …)")
+    pq.add_argument("--quote", default="",
+                    help="doc_crop: цитата, вокруг которой вырезать кроп (PDF/слайд)")
+    pq.add_argument("--dpi", type=int, default=110,
+                    help="doc_crop: плотность рендера PDF (по умолчанию 110)")
+    pq.add_argument("--inline", action="store_true",
+                    help="doc_crop: вернуть картинку data-URI внутри ответа")
     pq.add_argument("--table")
     pq.add_argument("--manifest", default=None,
                     help="contract_drift: путь к YAML-манифесту замысла "
@@ -3558,7 +3583,8 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--full", action="store_true",
                     help="symbol/dead_code: полные записи всех попаданий "
                          "(по умолчанию при многих совпадениях — компактный "
-                         "список name — kind — path:line)")
+                         "список name — kind — path:line); search/code/callers/"
+                         "live_read: снять потолок бюджета ответа (budget.truncated=false)")
     pq.add_argument("--since", type=int, default=None)
     pq.add_argument("--since-rev", default=None,
                     help="diff: ревизия, с которой сравнивать (по умолчанию предыдущая)")

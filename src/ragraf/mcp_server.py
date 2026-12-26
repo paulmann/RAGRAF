@@ -380,6 +380,34 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_doc_crop",
+        "description": (
+            "Кроп визуального доказательства документа по адресу документного слоя: "
+            "страница PDF (path:page=N; с quote — вокруг найденной цитаты), лист "
+            "Excel с диапазоном (path:sheet=Имя[!A1:C5]), слайд и таблица PowerPoint "
+            "(path:slide=N, path:slide=N#table=M), таблица Word (path:table=N), "
+            "изображение (path:image). PNG пишется в .ragraf/crops/ (вне корпуса), "
+            "координаты и границы взяты из рендера. Возможность visual-evidence — "
+            "Enterprise."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "locator": {"type": "string",
+                            "description": "адрес документа: path:page=N, path:sheet=Имя[!A1:C5], path:slide=N, path:table=N, path:image"},
+                "quote": {"type": "string", "default": "",
+                          "description": "цитата для кропа: на PDF ищется на странице, на слайде — среди фигур"},
+                "dpi": {"type": "integer", "default": 110,
+                        "description": "плотность растеризации PDF (48..300)"},
+                "inline": {"type": "boolean", "default": False,
+                           "description": "вернуть картинку data-URI (base64 PNG) внутри ответа"},
+            },
+            "required": ["locator"],
+            "additionalProperties": False,
+        },
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
+    {
         "name": "ragraf_doc_validate",
         "description": (
             "Проверка целостности чанкинга документов: адрес у каждого чанка, "
@@ -1342,6 +1370,11 @@ TOOLS: list[dict[str, Any]] = [
                                     "только код; docs — dual-level (уровень «тема» из "
                                     "документного графа, издание pro); themes — темы"),
                 },
+                "full": {
+                    "type": "boolean", "default": False,
+                    "description": ("снять потолок бюджета ответа (answer-budget): "
+                                    "вернуть результат целиком, budget.truncated=false"),
+                },
             },
             "required": ["query"],
             "additionalProperties": False,
@@ -1681,6 +1714,11 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "boolean", "default": False,
                     "description": "вернуть сформулированный ответ со ссылками (P2-2)",
                 },
+                "full": {
+                    "type": "boolean", "default": False,
+                    "description": ("снять потолок бюджета ответа (answer-budget): "
+                                    "вернуть результат целиком, budget.truncated=false"),
+                },
             },
             "required": ["fqn"],
             "additionalProperties": False,
@@ -1804,6 +1842,11 @@ TOOLS: list[dict[str, Any]] = [
                 "source": {"type": "string", "enum": ["auto", "index", "disk"], "default": "auto"},
                 "include_containers": {"type": "boolean", "default": False},
                 "limit": {"type": "integer", "default": 5},
+                "full": {
+                    "type": "boolean", "default": False,
+                    "description": ("снять потолок бюджета ответа (answer-budget): "
+                                    "вернуть результат целиком, budget.truncated=false"),
+                },
             },
             "additionalProperties": False,
         },
@@ -2169,6 +2212,11 @@ TOOLS: list[dict[str, Any]] = [
                 "path": {"type": "string"},
                 "start": {"type": "integer"},
                 "end": {"type": "integer"},
+                "full": {
+                    "type": "boolean", "default": False,
+                    "description": ("снять потолок бюджета ответа (answer-budget): "
+                                    "вернуть результат целиком, budget.truncated=false"),
+                },
             },
             "required": ["path"],
             "additionalProperties": False,
@@ -3031,6 +3079,10 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     },
     "ragraf_doc_ocr": {
         "title": "Состояние OCR: включено ли, есть ли движок",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+    },
+    "ragraf_doc_crop": {
+        "title": "Кроп визуального доказательства: страница PDF, лист Excel, слайд, таблица",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
     },
     "ragraf_doc_validate": {
@@ -5061,6 +5113,10 @@ class McpServer:
             "ragraf_doc_status": lambda a: f().op_doc_status(a.get("doc")),
             "ragraf_doc_validate": lambda a: f().op_doc_validate(a.get("doc")),
             "ragraf_doc_ocr": lambda a: f().op_doc_ocr(a.get("path", "")),
+            "ragraf_doc_crop": lambda a: f().op_doc_crop(
+                a.get("locator", ""), quote=a.get("quote", ""),
+                dpi=int(a.get("dpi") or 110), inline=bool(a.get("inline", False)),
+            ),
             # Офлайн-лицензия и аттестация (ПРОМТ-И8): возможности издания
             # enterprise, поэтому на Community отвечает причиной издания.
             "ragraf_license_offline": lambda a: f().op_license_offline(
@@ -5229,6 +5285,7 @@ class McpServer:
                 text_width=int(a.get("text_width", 160)),
                 answer=bool(a.get("answer")),
                 mode=str(a.get("mode") or "auto"),
+                full=bool(a.get("full")),
             ),
             # Поиск «одним ответом» и структура корпуса (P1-1, P1-2).
             "ragraf_search_multi": lambda a: f().op_search_multi(
@@ -5294,6 +5351,7 @@ class McpServer:
                 hard_only=bool(a.get("hard_only")), limit=a.get("limit", 100),
                 answer=bool(a.get("answer")),
                 min_confidence=a.get("min_confidence"),
+                full=bool(a.get("full")),
             ),
             "ragraf_callees": lambda a: f().op_callees(
                 a.get("fqn", ""), depth=a.get("depth", 1),
@@ -5321,6 +5379,7 @@ class McpServer:
                 start=a.get("start"), end=a.get("end"),
                 source=a.get("source", "auto"),
                 include_containers=bool(a.get("include_containers")),
+                full=bool(a.get("full")),
             ),
             "ragraf_repo_map": lambda a: f().op_repo_map(
                 scope=a.get("scope"), budget_tokens=a.get("budget_tokens", 2000),
@@ -5411,7 +5470,8 @@ class McpServer:
             "ragraf_use_project": lambda a: self._op_use_project(a),
             "ragraf_ensure": lambda a: self._op_ensure(a),
             "ragraf_live_read": lambda a: f().op_live_read(
-                a.get("path", ""), start=a.get("start"), end=a.get("end")
+                a.get("path", ""), start=a.get("start"), end=a.get("end"),
+                full=bool(a.get("full")),
             ),
             "ragraf_drift_ack": lambda a: f().op_drift_ack(
                 [int(x) for x in (a.get("entry_ids") or [])], note=a.get("note")
@@ -5813,6 +5873,31 @@ class McpServer:
             "vector_available": res.get("vector_available"),
             "embedding_model": res.get("embedding_model"),
         }
+        # Ревизия, заявленная реестром, против диска (registry-index-consistency).
+        # Расхождение видно полем catalog_consistency и предупреждением, а не
+        # тихой разницей двух ответов.
+        try:
+            from .catalog import Catalog
+
+            cat_name = str((payload.get("corpus") or {}).get("category") or "")
+            entry = Catalog().get(cat_name) if cat_name else None
+            disk_rev = str((res.get("rev") or {}).get("rev_id")
+                           or payload.get("index_rev") or "")
+            claimed = str(entry.rev_id or "") if entry is not None else ""
+            mismatch = bool(entry is not None and claimed != disk_rev)
+            reason = ("" if not mismatch else
+                      f"реестр называет ревизию {claimed or '(пусто)'}, "
+                      f"диск — {disk_rev or '(пусто)'}: расхождение учёта")
+            payload["catalog_consistency"] = {
+                "catalog_rev": claimed, "disk_rev": disk_rev,
+                "mismatch": mismatch, "reason": reason,
+            }
+            if mismatch:
+                payload["stale_warnings"].append({
+                    "path": "", "reason": reason, "suggest": "ragraf_ensure"})
+        except Exception as exc:  # noqa: BLE001 — контекст обязан ответить всегда
+            payload["catalog_consistency"] = {
+                "mismatch": None, "reason": f"сверка не выполнена: {type(exc).__name__}"}
         if probe:
             try:
                 fresh = self.facade().op_freshness(force=bool(args.get("force")))

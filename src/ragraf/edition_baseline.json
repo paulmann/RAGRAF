@@ -438,6 +438,16 @@
       ]
     },
     {
+      "name": "visual-evidence",
+      "title": "визуальное доказательство документа: кроп страницы PDF (вокруг найденной цитаты или страницы целиком), лист Excel с диапазоном, слайд и таблица — PNG с записанными границами рендера",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 8,
+      "operations": [
+        "doc_crop"
+      ]
+    },
+    {
       "name": "coordination-audit",
       "title": "аудит координации: claims_admin, журнал takeover, reap --mark-only",
       "edition": "pro",

@@ -1,0 +1,68 @@
+{
+  "name": "RAGRAF corpus — 10 вопросов о собственных подсистемах (набор answer-budget)",
+  "source": "вопросы профиля корпуса RAGRAF (те же 10 вопросов, что в bench-наборе); символы взяты из ожидаемого файла вопроса",
+  "config": "config/ragraf.yaml",
+  "note": "Числа потолков бюджета ответа (src/ragraf/budget.py, ANSWER-BUDGET.md) считаются из этого набора: каждая операция чтения вызвана со ШТАТНЫМИ параметрами; used — токены JSON результата (tiktoken o200k_base).",
+  "items": [
+    {
+      "id": "R01",
+      "query": "контрольная сумма корпуса сканирование файлов",
+      "symbol": "fingerprint_of",
+      "path": "src/ragraf/corpus.py"
+    },
+    {
+      "id": "R02",
+      "query": "активная ревизия выбор последняя завершённая",
+      "symbol": "active_revision",
+      "path": "src/ragraf/store.py"
+    },
+    {
+      "id": "R03",
+      "query": "проверка свежести отпечаток входа быстрый путь",
+      "symbol": "quick_check",
+      "path": "src/ragraf/watch.py"
+    },
+    {
+      "id": "R04",
+      "query": "словарь терминов глоссарий перевод русских слов",
+      "symbol": "Glossary",
+      "path": "src/ragraf/glossary.py"
+    },
+    {
+      "id": "R05",
+      "query": "главная копия файла канон детерминированный выбор",
+      "symbol": "canon_order",
+      "path": "src/ragraf/canon.py"
+    },
+    {
+      "id": "R06",
+      "query": "хранилище секретов шифрование записей доступ",
+      "symbol": "actor_from_env",
+      "path": "src/ragraf/vault.py"
+    },
+    {
+      "id": "R07",
+      "query": "бандл навыков экспорт подпись проверка",
+      "symbol": "content_digest",
+      "path": "src/ragraf/skillx.py"
+    },
+    {
+      "id": "R08",
+      "query": "порог доказательства пассаж релевантность",
+      "symbol": "judge",
+      "path": "src/ragraf/evidence.py"
+    },
+    {
+      "id": "R09",
+      "query": "прогресс индексации стадия процент",
+      "symbol": "cpg_disabled_decision",
+      "path": "src/ragraf/indexer.py"
+    },
+    {
+      "id": "R10",
+      "query": "поверхность операций инструментов отпечаток состава",
+      "symbol": "digest_of",
+      "path": "src/ragraf/surface.py"
+    }
+  ]
+}

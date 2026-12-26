@@ -137,6 +137,9 @@ class EnsureOutcome:
     parse_warning: str = ""
     parse_reasons: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # Сверка учёта с фактическим индексом (registry-index-consistency).
+    catalog_status: str = ""
+    catalog_problems: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,6 +155,8 @@ class EnsureOutcome:
             "reindex_seconds": round(self.reindex_seconds, 3),
             "parse_warning": self.parse_warning,
             "parse_reasons": list(self.parse_reasons),
+            "catalog_status": self.catalog_status,
+            "catalog_problems": list(self.catalog_problems),
             "notes": list(self.notes),
         }
 
@@ -402,8 +407,112 @@ def ensure(root: Path, *, create: bool = True, index: bool = True,
         outcome = _ensure_new(catalog, resolved, start, create=create, index=index,
                               budget_seconds=budget_seconds, max_files=max_files,
                               with_vectors=with_vectors)
+    _check_registry_consistency(outcome, catalog)
     _forget_gate_freshness(outcome)
     return outcome
+
+
+def registry_problems(category: str, cfg) -> list[str]:
+    """Расхождение записи реестра с фактической ревизией графа.
+
+    Сверяются rev_id, corpus_hash, file_count, node_count, edge_count,
+    capability последней завершённой ревизии (state='ready', ORDER BY rev_id
+    DESC) с записью реестра. Пусто — учёт совпадает или сверять нечего.
+    """
+    from . import store
+    from .catalog import Catalog
+
+    entry = Catalog().get(category)
+    if entry is None:
+        return ["запись реестра отсутствует"]
+    try:
+        conn = store.connect(cfg.graph_db, readonly=True)
+        try:
+            row = conn.execute(
+                "SELECT rev_id, corpus_hash, file_count, node_count, edge_count,"
+                " capability FROM rev WHERE state = 'ready'"
+                " ORDER BY rev_id DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 — причина называется
+        return [f"граф индекса не читается: {type(exc).__name__}: {exc}"]
+    if row is None:
+        return ["в графе нет завершённой ревизии"]
+    pairs = (
+        ("rev_id", str(entry.rev_id or ""), str(row["rev_id"] or "")),
+        ("file_count", int(entry.file_count or 0), int(row["file_count"] or 0)),
+        ("node_count", int(entry.node_count or 0), int(row["node_count"] or 0)),
+        ("edge_count", int(entry.edge_count or 0), int(row["edge_count"] or 0)),
+        ("capability", str(entry.capability or ""), str(row["capability"] or "")),
+        ("corpus_hash", str(entry.corpus_hash or ""), str(row["corpus_hash"] or "")),
+    )
+    return [f"{name}: реестр {have!r} ≠ индекс {want!r}"
+            for name, have, want in pairs if have != want]
+
+
+def _check_registry_consistency(outcome: EnsureOutcome, catalog) -> None:
+    """Выставить catalog_status/status по сверке учёта с индексом.
+
+    Индексация не отменяется: сверка идёт после прогона и только меняет
+    видимый статус (catalog_mismatch) и пишет пометку в реестр.
+    """
+    # Свежий экземпляр реестра: внешний catalog создан до регистрации нового
+    # корпуса и его кэш записей не видит только что заведённую разработку.
+    from .catalog import Catalog
+
+    catalog = Catalog()
+    if outcome.status in ("error", "not_a_project", "catalog_mismatch"):
+        return
+    indexed = outcome.status in ("actual", "reindexed", "partial") or (
+        outcome.status == "created" and bool(outcome.rev_id))
+    if not indexed or not outcome.config:
+        return
+    category = str(outcome.category or "")
+    if not category and outcome.root:
+        try:
+            candidate = Path(outcome.root)
+            category = str(catalog.category_for_root(candidate) or "")
+            if not category:
+                category = str(catalog.category_for_root(candidate.resolve()) or "")
+        except Exception:  # noqa: BLE001 — сверка не роняет ensure
+            category = ""
+    if not category:
+        return
+    if not outcome.category:
+        outcome.category = category
+    from .config import load as load_config
+
+    try:
+        cfg = load_config(outcome.config)
+    except Exception as exc:  # noqa: BLE001 — сверка не имеет права ронять ensure
+        outcome.notes.append(f"сверка реестра не выполнена: {type(exc).__name__}")
+        return
+    problems = registry_problems(str(category), cfg)
+    outcome.catalog_problems = list(problems)
+    outcome.catalog_status = "catalog_mismatch" if problems else "ok"
+    entry = catalog.get(category)
+    if problems:
+        base = str(outcome.reason or "")
+        outcome.status = "catalog_mismatch"
+        outcome.reason = ((base + " | ") if base else "") + (
+            "учёт разошёлся с индексом: " + "; ".join(problems[:4]))
+        outcome.notes.append("catalog_mismatch: " + "; ".join(problems))
+        if entry is not None:
+            try:
+                entry.catalog_status = "catalog_mismatch"
+                entry.catalog_note = "; ".join(problems[:4])
+                catalog.put(entry)
+            except Exception as exc:  # noqa: BLE001 — учёт не отменяет индекс
+                outcome.notes.append(
+                    f"catalog_mismatch не записан в реестр: {type(exc).__name__}")
+    elif entry is not None and str(getattr(entry, "catalog_status", "") or "") != "ok":
+        try:
+            entry.catalog_status = "ok"
+            entry.catalog_note = ""
+            catalog.put(entry)
+        except Exception as exc:  # noqa: BLE001
+            outcome.notes.append(f"статус учёта не сброшен: {type(exc).__name__}")
+
 
 
 def _forget_gate_freshness(outcome: EnsureOutcome) -> None:
