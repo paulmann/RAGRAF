@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-27
+
+### Added
+
+- **Paired sign test on flipped questions (`paired-sign-test-ranks`).**
+  `bench.paired_sign_test(rows_a, rows_b, level=0.05, split="all",
+  by_fact=True)` reports how many units went up, down or unchanged between two
+  runs, excludes ties from the denominator (`n_effective = up + down`), and
+  computes the exact two-sided binomial p-value (no normal approximation:
+  5 up / 0 down is still noise at p=0.0625, 6 / 0 is significant at
+  p=0.03125). The unit is a question (repeats averaged, `unknown` excluded);
+  paraphrases of one fact (same `kind` and recorded `expected`) collapse into
+  one unit before comparison (`unit="fact"`). `compare_runs` now carries
+  `sign_test` next to `same_set`/`rev` inside `bootstrap`, so
+  `bench_run --baseline` delivers it without new operations. Checks —
+  `tests/test_bench_harness.py`, 98 properties (17 new: 6/6, 5/5, downward
+  symmetry, 4/1, ties out, fact variants, unknown/empty, level, split,
+  compare_runs, determinism).
+
 ## [0.36.0] — 2026-12-26
 
 ### Added
