@@ -5,6 +5,219 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-28
+
+### Added
+
+- **Embedding backend parity: backend fingerprint in `vec_meta` and a mixing
+  gate.** `compute.backend_fingerprint(kind, device)` gives a deterministic
+  fingerprint (`onnx|device=cpu|onnxruntime=1.30.0`,
+  `torch|device=cuda:0|torch=2.11.0+cu128|cuda=12.8|gpu=…`);
+  `Embedder.last_backend_fingerprint` records the backend of the last encode.
+  `vec_meta.backend` (DDL + catch-up migration) stores the fingerprint for new
+  vectors, copies inherit the source's, reused rows keep their previous one,
+  old rows stay NULL. `compute.parity_compare` measures min cosine, max
+  coordinate diff and top-1/top-6 neighbour mismatches on the same texts;
+  `embedding_parity` in `control.sqlite` stores confirmed pairs;
+  `compute.parity_allows` (threshold `PARITY_MIN_COSINE = 0.999`) gates
+  mixing: `op_search`/`op_doc_search_levels`/`op_doc_search` drop the query
+  vector with a named reason when the query backend differs from the index
+  backend without a confirmed parity record (lexical search still answers),
+  and `indexer._build_lexvec` refuses to create new vectors with another
+  backend without parity (reason in `notes`). Tool
+  `tools/bench_embedding_parity.py` measures ONNX CPU, torch CPU and CUDA on
+  the same texts, names llama.cpp/Vulkan as unavailable in RAGRAF and
+  `--record` stores the pairs. Check — `tests/test_embedding_parity.py`
+  (43 properties). Details — `docs/03_implementation/EMBEDDING-PARITY.md`.
+
+- **Two inlet revisions and two write locks (`code-docs-split`, slice 5).**
+  Per-inlet write locks: `Catalog.corpus_lock_path(category, inlet=...)` gives
+  `locks/<corpus>.code.lock` / `locks/<corpus>.docs.lock` (without an inlet
+  the old single lock stays); `acquire_corpus_lock`, `release_corpus_lock`,
+  `touch_corpus_lock`, `corpus_lock_info` and the `inlet` field in
+  `lock_report`; `corpus_lock(category, inlets=...)` takes the inlets' locks
+  in order and releases already held ones when a later one is busy.
+  `watch.run_reindex(..., inlets=...)` holds only the rebuilt inlet's lock
+  (`watch.check` picks it from `inlets_changed`), CLI index/reindex, ensure
+  and the panel take both. Per-inlet revisions: `rev_history.inlet`
+  (`code|docs|all`; migrated in `store.init_control`), `rev.json` map
+  `inlets: {code: rev-N, docs: rev-M}` (`ControlStore.inlet_revs`),
+  `index_status.inlets.<inlet>.rev` (status snapshot 7 → 8);
+  `ControlStore.reserve_rev` reserves the revision number atomically so
+  concurrent code and docs rebuilds never share a `rev-NNNN`; a code-only
+  rebuild carries the docs inlet (`Indexer._reuse_source` gives
+  `("code", donor)`, docs files are not parsed, `_carry_code_rows(...,
+  inlet="docs")` and `_carry_docs_layer` copy document tables). Also:
+  `Indexer.beat()` refreshes both the corpus lock and
+  `rev_history.heartbeat_at`, and `_progress` calls it, so a long CPG merge
+  stage (measured 1724 s) no longer lets another process close the live
+  revision as abandoned and take over the silent lock. Checks —
+  `tests/test_inlet_revisions.py`, 41 properties.
+
+- **Doc-only reindex without the code AST pass (`code-docs-split`, slice 4).**
+  When only the docs inlet changed since the active revision
+  (`inlets.changed_inlets` gives exactly `["docs"]`, donor `ready`, equal
+  `config_hash` and `extractor_versions`), `Indexer.run` takes code rows from
+  the donor (`_code_reuse_source`, `_carry_code_rows`: file/node/edge/
+  text_chunk/web_route; `_carry_code_chunks`: code `ChunkRec` from the donor
+  lexvec for `_build_lexvec`) and skips parsing the code-inlet files and the
+  `resolve` block; resolve counters come from the donor coverage. Live check:
+  rev-2198 (usual fast) 31.8 s, ast 8.412 s → rev-2199 (doc-only) 24.6 s, ast
+  2.960 s, resolve 0 s, graph counters equal (1229/9792/153480). Checks —
+  `tests/test_doc_only_reuse.py`, 23 properties.
+
+- **Channel weights per inlet (`channel-weights-per-inlet`).** Fusion channel
+  weights (lexical, vector, terms, symbol name) are now set per inlet
+  (`lexvec.INLET_CHANNEL_WEIGHTS`, `inlet_channel_weight`,
+  `override_channel_weights`, `search_hybrid(..., channel_weights=...)`); the
+  defaults repeat the previous shared values (lex 1.0, vec 1.0, terms 0.8,
+  name 1.0), so behavior is unchanged. Tool
+  `tools/measure_channel_weights.py` (declared in `tools/release/manifest.toml`,
+  `oneoff_shipped_now` 367) measured `lex` 0 / 0.4 / 1.0 per inlet on the golden
+  sets (rev-2194, k=5): code — hit@5 0.8125 at 1.0 vs 0.5625 at 0.4/0.0 (lexical
+  channel is essential); docs — hit@5 1.0 in all variants, MRR 0.50 → 0.75 →
+  0.87 as lexical weight falls to 0. Defaults are not changed; numbers are in
+  `docs/03_implementation/CHANNEL-WEIGHTS.md`. Checks —
+  `tests/test_channel_weights.py`, 39 properties.
+
+- **Doc chunk budget measurement (`doc-chunk-vector-budget`).**
+  `src/ragraf/docbudget.py`: `budgets(max_tokens)` (temporary uniform budget
+  maximum, state restored in `finally`), `summarize` (`chunks`,
+  `vector_partial`, share, chars, `vector_chars`, `max_chunk_chars`, by kind),
+  `rechunk` from stored `document_node`, `compare_variants`. Tool
+  `tools/measure_doc_chunk_budget.py` (declared in `tools/release/manifest.toml`,
+  `oneoff_shipped_now` 366): on rev-2193 the live index has 5936 doc chunks and
+  9 `vector_partial` (0.15 %); node-path re-chunk gives 1200 → 36 partial,
+  950 → 0, 800 → 0 (+13 / +27 chunks). Outline chunks (Markdown/JSON) use
+  `BUDGETS["section"][0] = 500` (2100 chars), so the maximum 1200→950 does not
+  change them. Checks — `tests/test_doc_chunk_budget.py`, 14 properties.
+
+- **Named document boost (`named-doc-boost`).** A file name in the query
+  (`README.md`, `manifest.toml`, `src/ragraf/facade.py`) is stripped from the
+  vector query (`docname.extract`) while the lexical query keeps it, and chunks
+  of the named file get their `score` multiplied (`docname.boost`, factor 1.5,
+  re-sorted, `why` marked «имя документа»). It never filters: a wrong file
+  name boosts nothing and the result stays the same (0 boosted, order and
+  composition unchanged). `extra.named_doc_vector_without` /
+  `extra.named_doc_boost` report the fact; a boost error only adds a `limits`
+  note. Number-like tokens (`1.2`, `v1.2.3`) and `README.md.bak` are traps.
+  Checks — `tests/test_named_doc_boost.py`, 24 properties.
+
+- **Read position in `bench_run` (`rank-buckets-and-read-position`).** The
+  `bench_run` operation now accepts `read_position` (CLI `--read-position`,
+  MCP parameter `read_position`, default 1): the value is passed to `bench.run`
+  and recorded in `config.read_position`, so a run with another read position
+  is visible in the response and reproducible; `read_position <= 0` normalises
+  to 1. Closes the boundary «read position is fixed at 1 in the bench_run
+  response». Checks — `tests/test_bench_harness.py`, 140 properties
+  (`summarise`/`run` read_position already covered; 140/140).
+
+- **Embedding output contract: pooling, role labels, window, baseline
+  (`embedding-pooling-contract`).** `embedding_contract` operation (enterprise
+  feature `embedding-contract`, importance 8): on a three-text control set it
+  measures `dimension`, `normalization` (L2 norm 0.99..1.01), `determinism`
+  (two calls, cos ≥ 0.999999), `role_labels` (`[Q]`/`[D]` as ordinary text —
+  the contract is NOT to add prefixes) and `window` (a text longer than 4000
+  chars and its 4000-char truncation give one vector); the baseline (rounded
+  vectors + sha256) lives in `control.sqlite.meta` (`embedding_contract`) and
+  `action=check` compares cosine against it (`ok` / `changed` / `no_baseline`),
+  `action=record` overwrites it. CLI `query embedding_contract --action
+  check|record [--threshold 0.999]`, MCP `ragraf_embedding_contract`. Checks —
+  `tests/test_embedding_contract.py`, 18 properties (traps: foreign dimension,
+  unnormalised vector, non-deterministic embedder, baseline length, broken
+  meta).
+
+- **GGUF/llama.cpp embedder manifest and build compatibility
+  (`gguf-embedder-manifest`).** `embedder_manifest` operation (enterprise
+  feature `gguf-embedder`, importance 9): a closed manifest schema
+  (`ragraf.gguf-embedder-manifest/1`) — `gguf_sha256`, `projection_sha256`,
+  `llama_build`, `tokenizer`, `special_tokens`, `role_labels` ([Q]/[D]),
+  `pooling_query`/`pooling_doc`, `projection`, `window`, `dim`, `quant`;
+  `validate()` names every problem, `fingerprint()` is sha256 of the canonical
+  required fields, `compatible()` compares an index manifest with a query one
+  and `refusal()` returns a named mixing refusal; the saved manifest lives in
+  `control.sqlite.meta` (`gguf_manifest`), `save=true` stores a valid one.
+  CLI `query embedder_manifest --manifest <file|JSON> [--save]`, MCP tool
+  `ragraf_embedder_manifest`. Checks — `tests/test_gguf_embedder_manifest.py`,
+  43 properties (traps: missing field, foreign schema, bad sha, empty quant,
+  pooling outside the list, dim<=0/bool, empty tokens, role doc missing,
+  different quant/build/pooling/sha/dim/labels, non-object, JSON array).
+
+- **Embedding drift probe and build passport (`embedding-drift-probe`).**
+  `embedding_drift` operation (enterprise feature `embedding-drift`, importance
+  9): samples chunks of the active revision (`sample` 1..200, `seed`), recomputes
+  their embedding text with the current embedder and compares cosine against the
+  stored vector; verdict `ok` / `drift` / `empty` / `unavailable`, minimum and
+  mean cosine, per-chunk rows. The build passport — model, `model_version`
+  (SHA-256 of the model artifact, short prefix; also filled into
+  `vec_meta.model_version`), `artifact_sha256`, pooling, window, backend — and
+  the last probe are stored in `control.sqlite.meta`; `index_status` (live part)
+  shows `embedding.vector_state` = `ok` / `degraded` / `stale` / `unknown`.
+  `lexvec` now stores the actually-embedded text in `vec_embed_text`
+  (`semkey.embedding_key`), so a symbol chunk is probed by its semantic key, not
+  its body; a legacy index without that table skips symbols instead of raising
+  a false drift. A query longer than the 4000-char embedder window is named in
+  `limits` instead of being cut silently. Checks —
+  `tests/test_embedding_drift.py`, 33 properties (traps: wrong build, wrong
+  dimension, legacy index, foreign revision, broken meta).
+
+- **Question groups: authentic phrasings reported separately
+  (`authentic-phrasing-eval-group`).** An optional `group` field on a question
+  (slug `[a-z0-9][a-z0-9_-]{0,31}`, default `synthetic` when absent) marks
+  questions written the way a user writes them — kept verbatim (only an outer
+  strip in `normalise`). `rows[].group` carries the group, `summary.groups`
+  and `summary.by_group` report `n`/`judged`/`unknown`/`hit`/`partial`/`miss`/
+  `hit_share` per group so clean canned questions cannot hide rough ones;
+  `paired_bootstrap`, `paired_sign_test` and `compare_runs` accept `group=…`
+  and filter before counting. A question without the field gets no key, so
+  `set_sha256` of existing sets does not move (`bench/eval.yaml` stays
+  `50e63e7e4704…`). Checks — `tests/test_bench_harness.py`, 120 properties
+  (22 new).
+
+- **Rank buckets and precision at the read position
+  (`rank-buckets-and-read-position`).** `bench.rank_bucket(rank)` maps a rank to
+  `1` / `2-3` / `4-10` / `miss` (None, 0, >10, non-number are `miss`) and
+  `bench.rank_buckets` histograms them; the summary carries
+  `by_kind.definition.file_rank_buckets`, `by_kind.feature.rank_buckets` and
+  the combined `rank_buckets`. `judge_passage` now records
+  `metrics.answer_at_chunk` — the smallest prefix of hits that already contains
+  the answer (or None) — and `summarise(rows, k, read_position=1)` reports
+  `precision_at_read_position` per kind (definition/file_rank, feature/rank,
+  passage/answer_at_chunk; callpath has no position) and overall; old passage
+  rows without the field are skipped, not counted as misses. `run(...,
+  read_position=…)` passes the position through; the `bench_run` operation
+  signature is unchanged (position 1 in the response). Live run on
+  `bench/eval.yaml`: rank_buckets {1: 3, 2-3: 4, 4-10: 2, miss: 5, total: 14},
+  precision at position 1 — definition 28.6 %, feature 14.3 %, overall 21.4 %.
+  Checks — `tests/test_bench_harness.py`, 140 properties (20 new).
+
+- **Source drift signal for facts (`stale-model-drift-signal`).** A fact now
+  reports whether the source it was stated from has changed since
+  `stated_at`: `stale=true` when the file referenced by `provenance.source_ref`
+  has mtime later than `stated_at` (reason names the change) or no longer
+  exists, `stale=false` when the file is present and not newer (actually
+  checked), and `stale=null` with a reason when it cannot be checked (external
+  URL, empty reference, missing `stated_at`, unknown corpus root). A
+  `:line`/`:start-end` suffix on the reference is stripped before the check.
+  Computed in `FactStore._row_to_fact` for both recall paths; additive fields
+  `stale`/`stale_reason`, no new operations. Checks —
+  `tests/test_fact_source_stale.py`, 13 properties.
+
+- **Memory telemetry fields (`memory-telemetry-fields`).** The call journal
+  (`usage_call`) gains two additive columns: `mem_expired_hidden` (expired facts
+  hidden in a memory answer, NULL when not measured) and `mem_refused_code`
+  (machine refusal code as its own field, from `refused.code` or
+  `FactError: <code>:`; fact values and secrets are never written). `usage`
+  summary gains a `memory` block: recall calls/answered/empty/empty_rate,
+  nearest-rank p95, refused counts by code, expired-hidden total, `extracted`
+  (successful `fact_store`) and `confirmed` (successful `fact_observe`) as two
+  different numbers, top-10 recall arguments with hit rate, active-fact TTL
+  class distribution (`fact.ttl_class` now persisted), confirmed facts
+  (`observations >= 2`), and `not_recorded` naming `review_state`/`scope` as
+  fields not yet in the fact model. `usage` prints the block; `usage --json`
+  carries it under the new key. Checks —
+  `tests/test_memory_telemetry_fields.py`, 28 properties.
+
 ## [0.37.0] — 2026-12-27
 
 ### Added

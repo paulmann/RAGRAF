@@ -565,6 +565,9 @@ CREATE TABLE IF NOT EXISTS vec_meta (
   rev_id TEXT NOT NULL, chunk_id TEXT NOT NULL,
   model TEXT NOT NULL, model_version TEXT, chunk_sha256 TEXT NOT NULL,
   text_hash TEXT NOT NULL,
+  -- embedding-backend-parity: отпечаток бэкенда, которым собран вектор
+  -- (NULL — не записывалось: старые строки/переиспользование без метаданных).
+  backend TEXT,
   PRIMARY KEY (rev_id, chunk_id)
 );
 CREATE INDEX IF NOT EXISTS idx_vecmeta_hash ON vec_meta(text_hash);
@@ -595,6 +598,15 @@ CREATE TABLE IF NOT EXISTS chunk_text (
   PRIMARY KEY (rev_id, chunk_id)
 );
 CREATE INDEX IF NOT EXISTS idx_chunktext_path ON chunk_text(rev_id, path);
+
+-- Текст, который РЕАЛЬНО уходил в модель эмбеддингов (`semkey.embedding_key`):
+-- у чанка-символа это смысловой ключ, а не тело. Нужен пробе дрейфа
+-- (`embeddrift.probe`), иначе пересчитать эмбеддинг символа неоткуда.
+-- Идентификатор чанка адресует содержимое, поэтому ключ — chunk_id.
+CREATE TABLE IF NOT EXISTS vec_embed_text (
+  chunk_id TEXT PRIMARY KEY,
+  text TEXT NOT NULL
+);
 
 -- Выученные пары «русское слово → слово идентификатора» (`termlearn.py`).
 --
@@ -631,6 +643,7 @@ CREATE TABLE IF NOT EXISTS rev_history (
   cpg_disabled_reason TEXT NOT NULL DEFAULT '',  -- почему CPG не собиралась в этом прогоне
   cpg_initiator TEXT NOT NULL DEFAULT '',        -- кто выключил: watch|indexer|config|joern
   cpg_downgrade_reason TEXT NOT NULL DEFAULT '', -- почему покрытие CPG понизилось относительно предыдущей ревизии
+  inlet TEXT NOT NULL DEFAULT '',                -- какой вход пересобран: code|docs|all ('' — до разделения)
   schema_version INTEGER NOT NULL DEFAULT {SCHEMA_VERSION}
 );
 
@@ -856,6 +869,14 @@ def init_control(conn: sqlite3.Connection) -> None:
     rev_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(rev_history)")}
     if rev_cols and "heartbeat_at" not in rev_cols:
         conn.execute("ALTER TABLE rev_history ADD COLUMN heartbeat_at TEXT")
+    # Вход, пересобранный ревизией (code-docs-split, срез 5): у «кода» и
+    # «документов» свои ревизии. Прежние записи читаются как пустая строка —
+    # «пересобирался весь корпус», то есть покрывают оба входа.
+    if rev_cols and "inlet" not in rev_cols:
+        try:
+            conn.execute("ALTER TABLE rev_history ADD COLUMN inlet TEXT NOT NULL DEFAULT ''")
+        except sqlite3.Error:
+            pass
     # capability-degraded-reason: причина и инициатор отключения CPG. Прежние
     # журналы читаются как «причина не записывалась» (пустая строка), а не
     # «CPG собиралась» — это различают cpg_disabled_reason/cpg_downgrade_reason.

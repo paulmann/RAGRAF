@@ -34,7 +34,7 @@ from .config import ProjectConfig
 from .embeddings import Embedder
 from .lexvec import LexVecStore
 from .revisions import ControlStore
-from .telemetry import CallRecord, Telemetry, normalize_arg
+from .telemetry import CallRecord, Telemetry, memory_fields, normalize_arg
 
 
 class IndexNotBuilt(sqlite3.OperationalError):
@@ -115,7 +115,9 @@ MIN_EDGE_CONFIDENCE = 0.5
 #: отключения, причина понижения покрытия); старый снимок без него не отдаётся.
 #: Версия 7 (24.12.2026): добавлен блок `counter_check` (сверка счётчиков
 #: ревизии: coverage, edge_kinds, таблицы и rev_history).
-STATUS_SNAPSHOT_VERSION = 7
+#: Версия 8 (27.12.2026): в `inlets.<вход>` добавлена ревизия входа `rev`
+#: (code-docs-split, срез 5: две ревизии входа); старый снимок не отдаётся.
+STATUS_SNAPSHOT_VERSION = 8
 
 # Срок жизни кэша ответа `catalog` (шаг 0.4 плана). Измерено 23.10.2026:
 # полный ответ стоил 242 255 мс, потому что пересчитывал контрольные суммы
@@ -1822,6 +1824,15 @@ class Facade:
                         data, str(data.get("index_rev") or "") or None)
                 except Exception:  # noqa: BLE001
                     input_source = ""
+            # memory-telemetry-fields: поля памяти в журнал вызова —
+            # сколько истёкших фактов скрыто и машинный код отказа отдельным
+            # полем (значения фактов не пишутся). Считается ДО записи, чтобы
+            # запись несла их даже тогда, когда data не словарь.
+            try:
+                mem_hidden, mem_code = memory_fields(
+                    name, data if isinstance(data, dict) else None, error)
+            except Exception:  # noqa: BLE001 — журнал не ломает вызов
+                mem_hidden, mem_code = None, ""
             self.telemetry.record(
                 CallRecord(
                     op=name[3:] if name.startswith("op_") else name,
@@ -1848,6 +1859,8 @@ class Facade:
                     accepted=1 if (bool(data.get("found")) and not error) else 0,
                     hits=result_hits(data),
                     exit_code=1 if error else 0,
+                    mem_expired_hidden=mem_hidden,
+                    mem_refused_code=mem_code,
                 )
             )
             if observed:
@@ -3796,9 +3809,16 @@ class Facade:
             for path, _digest in pairs:
                 counts[inlets_mod.inlet_of(path)] = (
                     counts.get(inlets_mod.inlet_of(path), 0) + 1)
-            out = {name: {"files": counts.get(name, 0), "hash": hashes.get(name, "")}
+            # Две ревизии входа (code-docs-split, срез 5): у каждого входа своя
+            # последняя ревизия — `rev.json.inlets` (карта пишется при
+            # запечатывании). Нет карты (ревизия до разделения) — оба входа
+            # названы самой ревизией.
+            inlet_revs = (self.rev_info() or {}).get("inlets") or {}
+            out = {name: {"files": counts.get(name, 0), "hash": hashes.get(name, ""),
+                          "rev": str(inlet_revs.get(name) or rev or "")}
                    for name in inlets_mod.INLETS}
-            out["all"] = {"files": len(pairs), "hash": hashes.get("all", "")}
+            out["all"] = {"files": len(pairs), "hash": hashes.get("all", ""),
+                          "rev": str(rev or "")}
             return out
         except Exception as exc:  # noqa: BLE001 — блок не имеет права ронять статус
             return {"error": f"{type(exc).__name__}: {exc}"}
@@ -3921,6 +3941,9 @@ class Facade:
             # Входы корпуса: файлы и суммы «код»/«документы» активной ревизии —
             # свежесть каждого входа видна отдельно (code-docs-split).
             "inlets": self._inlet_state(rev),
+            # Паспорт сборки эмбеддера и вердикт последней пробы дрейфа
+            # (embedding-drift-probe): vector_state = ok|degraded|stale|unknown.
+            "embedding": self._embedding_state(),
         }
         env.extra["counts"] = {
             "files": int(row["file_count"]) if row else 0,
@@ -4132,10 +4155,12 @@ class Facade:
             (graph_bytes + lex_bytes + control_bytes + cpg_bytes
              + tmp_mb * 1_048_576) / 1_048_576, 1)
         result["storage"] = storage
+        result["embedding"] = self._embedding_state()
         out["result"] = result
         # Что именно обновлено — часть контракта ответа, а не отладка: читатель
         # должен видеть, что перед ним снимок с живой частью, а не полный расчёт.
-        out["live"] = ["drift", "quality.journal", "storage.stores.control"]
+        out["live"] = ["drift", "quality.journal", "storage.stores.control",
+                       "embedding"]
         return out
 
     # ---------------- хранилище: объём и хвосты ротации (этап 9) ----------------
@@ -6014,6 +6039,35 @@ class Facade:
             return [], report
         return self.lexvec.hits_for_nodes(rev, weights), report
 
+    def _vector_after_embed(self, rev: str, vector, env) -> Any:
+        """embedding-backend-parity: можно ли применить вектор запроса к индексу.
+
+        Не смешивать индекс и запросы с разными бэкендами без проверки: если в
+        vec_meta ревизии записаны отпечатки бэкендов, а бэкенд запроса им не
+        совпадает и паритет пары не подтверждён записью выше порога
+        (`compute.parity_allows`), вектор не применяется — причина в limits,
+        лексический канал работает как раньше. Ошибка проверки не роняет поиск.
+        """
+        if vector is None:
+            return None
+        try:
+            from . import compute as compute_mod
+
+            backends = self.lexvec.vec_backends(rev)
+            known = [b for b in backends if b]
+            query_fp = self.embedder.backend_fingerprint()
+            records = compute_mod.parity_records(
+                self.control.conn, self.cfg.embedding.model)
+            allowed, note = compute_mod.parity_allows(query_fp, known, records)
+        except Exception:  # noqa: BLE001 — проверка не имеет права ронять поиск
+            return vector
+        if not allowed:
+            env.limits.append(note)
+            return None
+        if note:
+            env.limits.append(note)
+        return vector
+
     def op_search(self, query: str, limit: int = 20, kinds: list[str] | None = None,
                   with_text: bool = False, text_width: int = 160,
                   answer: bool = False, mode: str = "auto",
@@ -6132,6 +6186,16 @@ class Facade:
                                       + self.lexvec.term_error)
             except Exception as exc:  # noqa: BLE001 — термины необязательны
                 env.limits.append(f"расширение терминов не выполнено: {type(exc).__name__}")
+        # ИМЯ ФАЙЛА В ЗАПРОСЕ (идея named-doc-boost): имя документа вырезается из
+        # векторного запроса (не забивает смысл) и поднимает чанки названного
+        # файла бустом — без фильтра; при ошибочном имени выдача не обнуляется.
+        doc_named = None
+        try:
+            from . import docname as docname_mod
+
+            doc_named = docname_mod.extract(query)
+        except Exception:  # noqa: BLE001 — имя файла не имеет права ронять поиск
+            doc_named = None
         vector = None
         if self.embedder.available():
             # ВЕКТОРНЫЙ ЗАПРОС ПЕРЕВОДИТСЯ СЛОВАРЁМ (замер 09.12.2026).
@@ -6141,11 +6205,24 @@ class Facade:
             # из глоссария в том же запросе — заметно лучше. Это не второй
             # канал и не добавка к лексике (то, что ухудшало ранг): меняется
             # только текст, который уходит в модель.
-            vector_text = _vector_text(query, glossary_words)
+            vector_query = query
+            if doc_named and str(doc_named.get("without") or "").strip():
+                vector_query = str(doc_named["without"])
+                env.extra["named_doc_vector_without"] = doc_named.get("name") or ""
+            vector_text = _vector_text(vector_query, glossary_words)
+            # Длинный запрос не обрезается молча: модель видит только начало
+            # (окно эмбеддера 4000 символов, см. embeddings.truncate_for_embedding).
+            # Пометка в limits называет факт и длину, а не молчит.
+            if len(vector_text) > 4000:
+                env.limits.append(
+                    f"векторный запрос {len(vector_text)} символов длиннее окна "
+                    "эмбеддера 4000: модель видит только начало, хвост запроса "
+                    "в вектор не входит")
             if glossary_words:
                 env.extra["vector_query_expanded"] = True
             try:
-                vector = self.embedder.embed_one(vector_text)
+                vector = self._vector_after_embed(
+                    rev, self.embedder.embed_one(vector_text), env)
             except Exception:
                 vector = None
         # Фильтр по виду чанка применяется ДО обрезки лимитом. Иначе
@@ -6296,6 +6373,19 @@ class Facade:
             if h.path in stale:
                 item["stale"] = True
             out.append(item)
+        # NAMED-DOC BOOST (идея named-doc-boost): имя документа в запросе
+        # поднимает чанки названного файла и НЕ фильтрует выдачу — при ошибочном
+        # имени буст никого не находит, и состав выдачи остаётся прежним.
+        if doc_named and out:
+            try:
+                from . import docname as docname_mod
+
+                raised = docname_mod.boost(out, str(doc_named.get("name") or ""))
+                if raised:
+                    env.extra["named_doc_boost"] = {
+                        "name": doc_named.get("name") or "", "hits": raised}
+            except Exception as exc:  # noqa: BLE001 — буст не роняет поиск
+                env.limits.append(f"буст имени документа не применён: {type(exc).__name__}")
         if mode == "code":
             # Материал хитов уже посчитан выше; фильтр стоит ДО обрезки ответом,
             # иначе `limit` съедался бы документами, а код не попадал вовсе.
@@ -6646,7 +6736,8 @@ class Facade:
         vector = None
         if self.embedder.available():
             try:
-                vector = self.embedder.embed_one(query)
+                vector = self._vector_after_embed(
+                    rev, self.embedder.embed_one(query), env)
             except Exception:  # noqa: BLE001 — без вектора работает лексика
                 vector = None
         hits = self.lexvec.search_hybrid(rev, query, vector,
@@ -8473,7 +8564,8 @@ class Facade:
         vector = None
         if self.embedder.available():
             try:
-                vector = self.embedder.embed_one(query)
+                vector = self._vector_after_embed(
+                    rev, self.embedder.embed_one(query), env)
             except Exception:  # noqa: BLE001 — без вектора работает лексика
                 vector = None
         fetch = max(int(limit) * 20, 200)
@@ -12026,7 +12118,8 @@ class Facade:
 
     def op_bench_run(self, path: str = "", k: int = 5, limit: int = 0,
                      include_context: bool = False, baseline: str = "",
-                     split: str = "dev", seed: int = 0) -> dict:
+                     split: str = "dev", seed: int = 0,
+                     read_position: int = 1) -> dict:
         """88. Оценочный прогон: размеченный набор вопросов против текущего индекса.
 
         Зачем операция, а не ещё один разовый инструмент. «Поиск стал лучше» —
@@ -12108,7 +12201,8 @@ class Facade:
         try:
             result = bench.run(self, questions, k=k,
                                include_context=bool(include_context),
-                               root=self.cfg.root, split="all")
+                               root=self.cfg.root, split="all",
+                               read_position=int(read_position or 1))
         except Exception as exc:  # noqa: BLE001 — причина названа, не трассировка
             result = {"ok": False,
                       "reason": f"прогон не выполнен: {type(exc).__name__}: {exc}"}
@@ -12124,6 +12218,7 @@ class Facade:
             "rev": rev, "k": k, "limit": int(limit or 0),
             "include_context": bool(include_context), "split": split,
             "seed": int(seed or bench.BOOTSTRAP_SEED),
+            "read_position": int(read_position or 1),
         }
         if str(baseline or ""):
             try:
@@ -14159,6 +14254,234 @@ class Facade:
         env.extra["coverage"] = data
         if not env.found:
             env.error = str(data.get("reason") or "покрытие не посчитано")
+        return env.to_dict()
+
+    def _embedding_state(self) -> dict:
+        """Паспорт сборки эмбеддера и последняя проба дрейфа (из control.sqlite).
+
+        Читается живьём: проба пишет в `control.sqlite.meta`, а снимок статуса
+        признаётся годным по mtime хранилищ графа и лексики — без живого чтения
+        вердикт пробы не был бы виден до переиндексации.
+        """
+        try:
+            from . import embeddrift
+        except ImportError:
+            return {"known": False, "reason": "модуля embeddrift.py нет в этой сборке"}
+        manifest = embeddrift.read_meta(self.control.conn, embeddrift.MANIFEST_KEY)
+        probe_data = embeddrift.read_meta(self.control.conn, embeddrift.PROBE_KEY)
+        rev = self.current_rev() or ""
+        fresh = bool(probe_data) and str(probe_data.get("rev") or "") == rev
+        state = str(probe_data.get("verdict") or "")
+        if not probe_data:
+            vector_state = "unknown"
+        elif not fresh:
+            vector_state = "stale"
+        elif state == "drift":
+            vector_state = "degraded"
+        elif state == "ok":
+            vector_state = "ok"
+        else:
+            vector_state = "unknown"
+        return {
+            "known": bool(manifest) or bool(probe_data),
+            "manifest": manifest,
+            "probe": probe_data,
+            "probe_fresh": fresh,
+            "vector_state": vector_state,
+        }
+
+    def op_embedding_drift(self, sample: int = 50, seed: int = 0,
+                           threshold: float | None = None) -> dict:
+        """Дрейф индекса и сборки эмбеддера: выборка чанков, пересчёт, косинус.
+
+        Зачем. Индекс хранит векторы прошлой сборки модели: размерность та же,
+        поиск «что-то находит», а ответы тихо хуже. Проба берёт случайные чанки
+        активной ревизии, пересчитывает их текст текущей моделью, считает
+        минимальный косинус против сохранённого вектора и выносит вердикт:
+        `ok` (минимум не ниже порога), `drift` (векторный слой помечен
+        `degraded` — нужна переиндексация), `empty`/`unavailable` — с причиной.
+        Паспорт сборки (модель, версия, SHA-256 артефакта, pooling, окно,
+        backend) и вердикт пишутся в `control.sqlite.meta`. Возможность изданий
+        enterprise (`embedding-drift`).
+        """
+        env = self.make_env("embedding_drift")
+        module, refusal = self._feature_module(
+            "embedding_drift", "embeddrift", "embedding-drift")
+        if refusal is not None:
+            return refusal
+        rev = self.current_rev()
+        if not rev:
+            return self._no_index(env)
+        try:
+            sample_n = int(sample)
+            seed_n = int(seed)
+        except (TypeError, ValueError):
+            env.found = False
+            env.error = "sample и seed — целые числа"
+            return env.to_dict()
+        if not 1 <= sample_n <= module.SAMPLE_MAX:
+            env.found = False
+            env.error = f"sample={sample}: нужно 1..{module.SAMPLE_MAX}"
+            return env.to_dict()
+        thr = module.DRIFT_THRESHOLD if threshold is None else float(threshold)
+        if not 0.0 < thr <= 1.0:
+            env.found = False
+            env.error = f"threshold={thr}: нужно 0 < threshold <= 1"
+            return env.to_dict()
+        manifest = module.fingerprint(self.cfg, self.embedder)
+        # `vec_meta.model_version` раньше оставался NULL: проба знает SHA-256
+        # артефакта и проставляет короткую версию сборки для своей ревизии.
+        if manifest.get("model_version"):
+            try:
+                self.lexvec.conn.execute(
+                    "UPDATE vec_meta SET model_version = ? WHERE model = ? AND"
+                    " rev_id = ? AND (model_version IS NULL OR model_version = '')",
+                    (manifest["model_version"], manifest["model"], rev))
+                self.lexvec.conn.commit()
+            except Exception:  # noqa: BLE001 — запись версии не предмет пробы
+                env.limits.append(
+                    "vec_meta.model_version не обновлён: запись версии недоступна")
+        result = module.probe(self.lexvec.conn, self.embedder, rev,
+                              manifest["model"], sample_n, seed_n, thr)
+        module.save_manifest(self.control.conn, manifest)
+        module.save_probe(self.control.conn, result, self.embedder)
+        env.result = {"manifest": manifest, "probe": result}
+        verdict = str(result.get("verdict") or "")
+        env.found = verdict in ("ok", "drift")
+        if verdict == "drift":
+            env.extra["vector_state"] = "degraded"
+            env.limits.append(str(result.get("reason") or "векторный слой дрейфует"))
+        elif verdict in ("empty", "unavailable"):
+            env.error = str(result.get("reason") or "проба не состоялась")
+        return env.to_dict()
+
+    def op_embedder_manifest(self, manifest: str = "", save: bool = False) -> dict:
+        """Контракт GGUF/llama.cpp эмбеддера: манифест, отпечаток, совместимость.
+
+        Манифест артефакта (`ggufmanifest.validate`): SHA-256 GGUF и отдельной
+        projection head, сборка llama.cpp, токенизатор, special tokens,
+        роль-метки [Q]/[D], pooling (запрос/документ), проекция, окно,
+        размерность, квант. Манифест передаётся JSON-строкой или путём к файлу;
+        пусто — читается сохранённый в `control.sqlite.meta` (`gguf_manifest`).
+        Валидный манифест получает отпечаток (sha256 канонической записи);
+        с сохранённым сравнивается `compatible()`: расхождение сборок —
+        отказ смешивать (в `limits`), а не тихие чужие векторы. `save=True`
+        сохраняет манифест. Возможность изданий enterprise (`gguf-embedder`).
+        """
+        env = self.make_env("embedder_manifest")
+        module, refusal = self._feature_module(
+            "embedder_manifest", "ggufmanifest", "gguf-embedder")
+        if refusal is not None:
+            return refusal
+        stored = module.read_meta(self.control.conn)
+        raw = str(manifest or "").strip()
+        if not raw:
+            if stored:
+                problems = module.validate(stored)
+                env.result = {
+                    "manifest": stored,
+                    "fingerprint": module.fingerprint(stored),
+                    "valid": not problems,
+                    "problems": problems,
+                    "stored": True,
+                }
+                env.found = not problems
+                if problems:
+                    env.error = "сохранённый манифест нарушает контракт: " + "; ".join(problems[:6])
+            else:
+                env.found = False
+                env.error = ("манифест не передан и не сохранён: укажите "
+                             "--manifest <файл|JSON-строка>")
+            return env.to_dict()
+        data, why = module.load_manifest(raw)
+        if data is None:
+            env.found = False
+            env.error = why
+            return env.to_dict()
+        problems = module.validate(data)
+        env.result = {"manifest": data, "valid": not problems, "problems": problems}
+        if problems:
+            env.found = False
+            env.error = "манифест не прошёл контракт: " + "; ".join(problems[:6])
+            return env.to_dict()
+        fp = module.fingerprint(data)
+        env.result["fingerprint"] = fp
+        env.result["stored_fingerprint"] = module.fingerprint(stored) if stored else ""
+        if stored:
+            compat = module.compatible(stored, data)
+            env.result["compatibility"] = compat
+            if not compat.get("compatible"):
+                env.limits.append(module.refusal(compat))
+        if save:
+            module.save_meta(self.control.conn, data)
+            env.result["saved"] = True
+        env.found = True
+        return env.to_dict()
+
+    def op_embedding_contract(self, action: str = "check",
+                              threshold: float | None = None) -> dict:
+        """Контракт вывода эмбеддера: pooling, роль-метки, окно, эталон.
+
+        На контрольном наборе проверяется: размерность, норма (0.99..1.01),
+        детерминизм (cos двух вызовов), роль-метки [Q]/[D] как обычный текст
+        (контракт: НЕ добавлять метки), окно 4000 символов (длинный текст и
+        он же, обрезанный до окна, дают один вектор). Эталон (округлённые
+        векторы + sha256) хранится в `control.sqlite.meta` (`embedding_contract`):
+        `check` сверяет косинус с эталоном (`ok`/`changed`/`no_baseline`),
+        `record` перезаписывает эталон. Возможность изданий enterprise
+        (`embedding-contract`).
+        """
+        env = self.make_env("embedding_contract")
+        module, refusal = self._feature_module(
+            "embedding_contract", "embedcontract", "embedding-contract")
+        if refusal is not None:
+            return refusal
+        act = str(action or "check").strip().lower()
+        if act not in ("check", "record"):
+            env.found = False
+            env.error = f"action={action!r}: допустимо check или record"
+            return env.to_dict()
+        thr: float | None = None
+        if threshold is not None:
+            try:
+                thr = float(threshold)
+            except (TypeError, ValueError):
+                env.found = False
+                env.error = "threshold — число"
+                return env.to_dict()
+            if not 0.0 < thr <= 1.0:
+                env.found = False
+                env.error = f"threshold={thr}: нужно 0 < threshold <= 1"
+                return env.to_dict()
+        try:
+            report = module.build_report(
+                self.embedder, int(self.cfg.embedding.dim),
+                str(self.cfg.embedding.model))
+        except Exception as exc:  # noqa: BLE001 — недоступность модели это вердикт
+            env.found = False
+            env.error = f"эмбеддер недоступен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        baseline = module.read_meta(self.control.conn)
+        comparison = module.compare(report, baseline, thr)
+        env.result = {
+            "contract": report["contract"],
+            "checks": report["checks"],
+            "probe_hash": report["probe_hash"],
+            "baseline": comparison,
+        }
+        verdict = str(comparison.get("verdict") or "")
+        env.found = verdict in ("ok", "no_baseline") or act == "record"
+        if act == "record":
+            module.save_meta(self.control.conn, module.baseline_record(report))
+            env.result["recorded"] = True
+        if verdict == "changed":
+            env.limits.append(
+                "контракт вывода эмбеддера разошёлся: min cos "
+                f"{comparison.get('min_cosine')} ниже порога {comparison.get('threshold')} — "
+                "проверьте pooling/префиксы; после проверки перезапишите эталон: action=record")
+        elif verdict == "no_baseline" and act != "record":
+            env.limits.append("эталон контракта не записан: выполните action=record, "
+                              "чтобы следующие проверки сравнивали косинус с ним")
         return env.to_dict()
 
     def op_ranking(self, seeds: str = "", limit: int = 20,

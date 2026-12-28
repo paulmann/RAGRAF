@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 120,
-    "tools": 127,
+    "ops": 123,
+    "tools": 130,
     "cli": 28,
     "tree": 29,
     "text": 41,
     "formats": 87,
-    "caps": 34,
+    "caps": 37,
     "caps_pro": 19,
-    "caps_enterprise": 34
+    "caps_enterprise": 37
   },
   "ops": [
     {
@@ -181,6 +181,11 @@
           "name": "seed",
           "type": "int",
           "default": "0"
+        },
+        {
+          "name": "read_position",
+          "type": "int",
+          "default": "1"
         }
       ],
       "returns": [
@@ -1185,6 +1190,76 @@
       "returns_from": "literal"
     },
     {
+      "name": "embedder_manifest",
+      "params": [
+        {
+          "name": "manifest",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "save",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "returns": [
+        "fingerprint",
+        "manifest",
+        "problems",
+        "stored",
+        "valid"
+      ],
+      "returns_from": "literal"
+    },
+    {
+      "name": "embedding_contract",
+      "params": [
+        {
+          "name": "action",
+          "type": "str",
+          "default": "'check'"
+        },
+        {
+          "name": "threshold",
+          "type": "float | None",
+          "default": "None"
+        }
+      ],
+      "returns": [
+        "baseline",
+        "checks",
+        "contract",
+        "probe_hash"
+      ],
+      "returns_from": "literal"
+    },
+    {
+      "name": "embedding_drift",
+      "params": [
+        {
+          "name": "sample",
+          "type": "int",
+          "default": "50"
+        },
+        {
+          "name": "seed",
+          "type": "int",
+          "default": "0"
+        },
+        {
+          "name": "threshold",
+          "type": "float | None",
+          "default": "None"
+        }
+      ],
+      "returns": [
+        "manifest",
+        "probe"
+      ],
+      "returns_from": "literal"
+    },
+    {
       "name": "entity_card",
       "params": [
         {
@@ -1894,6 +1969,7 @@
         "cpg",
         "drift",
         "edge_kinds",
+        "embedding",
         "embedding_model",
         "graph_compute",
         "inlets",
@@ -3408,6 +3484,9 @@
     "ragraf_drift_report",
     "ragraf_duplicates",
     "ragraf_edge_evidence",
+    "ragraf_embedder_manifest",
+    "ragraf_embedding_contract",
+    "ragraf_embedding_drift",
     "ragraf_ensure",
     "ragraf_entity_card",
     "ragraf_entity_neighbors",
@@ -3882,6 +3961,30 @@
       ]
     },
     {
+      "name": "embedding-drift",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "embedding_drift"
+      ]
+    },
+    {
+      "name": "gguf-embedder",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "embedder_manifest"
+      ]
+    },
+    {
+      "name": "embedding-contract",
+      "edition": "enterprise",
+      "status": "shipped",
+      "operations": [
+        "embedding_contract"
+      ]
+    },
+    {
       "name": "visual-evidence",
       "edition": "enterprise",
       "status": "shipped",
@@ -3906,13 +4009,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "67323cb169aeb7f20f60c044155412168c98367ef2757e2767988050a0738883",
+  "digest": "9cf93289d4620fdc806aaf7ac426826c0c1c55cb1d89f450f81691928dff3be2",
   "revision": {
-    "rev_id": "rev-2158",
-    "files": 1203,
-    "nodes": 9547,
-    "edges": 149614,
-    "sealed_at": "2026-12-26T09:58:24+03:00",
+    "rev_id": "rev-2191",
+    "files": 1217,
+    "nodes": 9697,
+    "edges": 152445,
+    "sealed_at": "2026-12-27T21:15:23+03:00",
     "source": "graph",
     "notes": []
   }

@@ -1007,11 +1007,27 @@ def check(
         return fresh
 
     recorded: dict[str, Any] = {}
+    # Какой замок входа взять: изменился один вход — только его замок; входы
+    # неизвестны или изменились оба — оба (пересборка идёт по обоим входам).
+    lock_inlets: tuple[str, ...] | None = None
+    try:
+        from . import inlets as inlets_mod
+
+        _changed = None if index_changed else list(fresh.inlets_changed or [])
+        if _changed == [inlets_mod.INLET_DOCS]:
+            lock_inlets = (inlets_mod.INLET_DOCS,)
+        elif _changed == [inlets_mod.INLET_CODE]:
+            lock_inlets = (inlets_mod.INLET_CODE,)
+        else:
+            lock_inlets = tuple(inlets_mod.INLETS)
+    except Exception:  # noqa: BLE001 — без списка входов остаётся прежний замок
+        lock_inlets = None
     ok, rev, seconds, note = run_reindex(cfg, cat, trigger="guard", mode=mode,
                                      budget_seconds=budget_seconds,
                                      state=state, recorded=recorded,
                                      with_vectors=with_vectors,
-                                     lock_wait_sec=lock_wait_sec)
+                                     lock_wait_sec=lock_wait_sec,
+                                     inlets=lock_inlets)
     fresh.reindexed = ok
     fresh.reindex_rev = rev
     fresh.reindex_seconds = seconds
@@ -1121,6 +1137,7 @@ def run_reindex(
     recorded: dict[str, Any] | None = None,
     with_vectors: bool = True,
     lock_wait_sec: float | None = None,
+    inlets: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[bool, str, float, str]:
     """Выполнить индексацию и записать результат в реестр.
 
@@ -1161,10 +1178,41 @@ def run_reindex(
     if state_problem:
         return False, "", 0.0, state_problem
     lock_wait = 120.0 if lock_wait_sec is None else max(0.05, float(lock_wait_sec))
-    if not catalog.acquire_corpus_lock(category, timeout_sec=lock_wait):
+    # Замки записи по входам (code-docs-split, срез 5): прогон, который
+    # пересобирает один вход, держит только его замок и не ждёт другой вход.
+    # Без `inlets` — прежний общий замок корпуса.
+    lock_inlets = tuple(inlets) if inlets else None
+    held_locks: list[str | None] = []
+    failed_inlet: str | None = None
+    if lock_inlets:
+        for _name in lock_inlets:
+            if not catalog.acquire_corpus_lock(
+                    category, timeout_sec=lock_wait, inlet=_name):
+                failed_inlet = _name
+                break
+            held_locks.append(_name)
+        acquired = len(held_locks) == len(lock_inlets)
+    else:
+        acquired = catalog.acquire_corpus_lock(category, timeout_sec=lock_wait)
+        if acquired:
+            held_locks.append(None)
+
+    def _release_locks() -> None:
+        for _name in reversed(held_locks):
+            catalog.release_corpus_lock(category, inlet=_name)
+        held_locks.clear()
+
+    if not acquired:
+        _release_locks()
         busy = "индексация уже выполняется другим процессом"
         try:
-            holder = catalog.corpus_lock_info(category) or {}
+            probe = failed_inlet if lock_inlets else None
+            holder = catalog.corpus_lock_info(category, inlet=probe) or {}
+            if not holder and lock_inlets:
+                for _name in lock_inlets:
+                    holder = catalog.corpus_lock_info(category, inlet=_name) or {}
+                    if holder:
+                        break
         except Exception:  # noqa: BLE001 — сведения о держателе необязательны
             holder = {}
         if holder.get("pid"):
@@ -1185,9 +1233,9 @@ def run_reindex(
     if foreign:
         trace_registry("reindex_foreign_state", category=category, trigger=trigger,
                        mode=mode, catalog_path=str(catalog.path), owner=registry_owner(cfg))
-        # Замок снимается ЗДЕСЬ: выход идёт до `try`, и его `finally` не выполнится.
+        # Замки снимаются ЗДЕСЬ: выход идёт до `try`, и его `finally` не выполнится.
         # Забыть это — значит оставить замок корпуса висеть до пятнадцати минут.
-        catalog.release_corpus_lock(category)
+        _release_locks()
         return False, "", 0.0, foreign
     # Режим Joern задаётся на время прогона и возвращается назад: конфигурация
     # читается из файла, и её нельзя менять навсегда из кода.
@@ -1202,11 +1250,15 @@ def run_reindex(
             else getattr(cfg.index, "budget_seconds", None)
         )
 
+        def _beat() -> bool:
+            if lock_inlets:
+                return catalog.touch_corpus_locks(category, lock_inlets)
+            return catalog.touch_corpus_lock(category)
+
         def _index(use_mode: str):
             """Один прогон индексатора в заданном режиме."""
             cfg.index.joern_enabled = False if use_mode == "fast" else joern_before
-            indexer = Indexer(cfg, mode=use_mode,
-                              heartbeat=lambda: catalog.touch_corpus_lock(category))
+            indexer = Indexer(cfg, mode=use_mode, heartbeat=_beat)
             try:
                 return indexer.run(budget_seconds=effective_budget,
                                     with_vectors=with_vectors)
@@ -1372,7 +1424,7 @@ def run_reindex(
         # Режим Joern восстанавливается даже при ошибке: иначе один сбойный
         # прогон отключил бы построение CPG для всего процесса.
         cfg.index.joern_enabled = joern_before
-        catalog.release_corpus_lock(category)
+        _release_locks()
 
 
 def category_for(cfg: ProjectConfig) -> str:

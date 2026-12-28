@@ -13,9 +13,10 @@ import math
 import re
 import sqlite3
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
 
-from . import evidence, semkey, store, util
+from . import evidence, inlets, semkey, store, util
 from .config import ProjectConfig
 from .extract.php_ast import ChunkRec
 
@@ -23,6 +24,68 @@ from .extract.php_ast import ChunkRec
 #: являются. Штраф — в `_fuse`: иначе `bench/eval.yaml` и `manifest.toml`
 #: выходили первыми на вопросы о коде (замер 12.12.2026, R05/R06).
 DATA_SUFFIXES = frozenset({"yaml", "yml", "toml", "json", "jsonl", "ini", "cfg", "csv"})
+
+#: Каналы слияния, у которых вес можно задать отдельно по входу (code/docs).
+CHANNEL_NAMES: tuple[str, ...] = ("lex", "vec", "terms", "name")
+
+#: Веса каналов по умолчанию — прежние общие значения `search_hybrid`:
+#: лексика 1.0, вектор 1.0, термины 0.8, имя символа 1.0 (множитель его score).
+DEFAULT_CHANNEL_WEIGHTS: dict[str, float] = {
+    "lex": 1.0,
+    "vec": 1.0,
+    "terms": 0.8,
+    "name": 1.0,
+}
+
+#: Веса лексики, вектора, терминов и имени ПО ВХОДАМ (`inlets.inlet_of`):
+#: вход «код» и вход «документы» меряются и настраиваются раздельно — вывод
+#: «BM25 мешает» не переносится между доменами (docs/03_implementation/
+#: CHANNEL-WEIGHTS.md, замер — tools/measure_channel_weights.py).
+#: Значения совпадают с прежними общими: поведение поиска не меняется, пока
+#: владелец не решит по числам. Ключа может не быть — тогда действует
+#: `DEFAULT_CHANNEL_WEIGHTS`/переданный запас.
+INLET_CHANNEL_WEIGHTS: dict[str, dict[str, float]] = {
+    inlets.INLET_CODE: dict(DEFAULT_CHANNEL_WEIGHTS),
+    inlets.INLET_DOCS: dict(DEFAULT_CHANNEL_WEIGHTS),
+}
+
+
+def inlet_channel_weight(path: str, channel: str,
+                         table: dict[str, dict[str, float]] | None = None,
+                         fallback: float | None = None) -> float:
+    """Вес канала для файла: строка его входа (`code`/`docs`) или запас.
+
+    Неизвестный путь, отсутствующий вход или отсутствующее имя канала дают
+    запас (`fallback`, иначе `DEFAULT_CHANNEL_WEIGHTS[channel]`): поиск не падает
+    из-за настройки весов, а называет причину значением по умолчанию.
+    """
+    source = INLET_CHANNEL_WEIGHTS if table is None else table
+    try:
+        inlet = inlets.inlet_of(str(path or ""))
+    except Exception:  # noqa: BLE001 — вес не должен ронять поиск
+        inlet = ""
+    row = source.get(inlet) if isinstance(source, dict) else None
+    value = row.get(channel) if isinstance(row, dict) else None
+    if value is not None:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            pass
+    if fallback is not None:
+        return float(fallback)
+    return float(DEFAULT_CHANNEL_WEIGHTS.get(channel, 1.0))
+
+
+@contextmanager
+def override_channel_weights(weights: dict[str, dict[str, float]]):
+    """Временно подменить `INLET_CHANNEL_WEIGHTS` (замер, проверка); вернуть в finally."""
+    global INLET_CHANNEL_WEIGHTS
+    saved = INLET_CHANNEL_WEIGHTS
+    INLET_CHANNEL_WEIGHTS = weights
+    try:
+        yield
+    finally:
+        INLET_CHANNEL_WEIGHTS = saved
 
 # Токенизация: идентификаторы кода и SQL разбиваются, чтобы «OutgoingLetters»
 # находился и по «Outgoing», и по «Letters» (лексика обязательна для точных имён).
@@ -235,6 +298,17 @@ class LexVecStore:
                     "ALTER TABLE chunk_map ADD COLUMN importance REAL")
             except sqlite3.Error:
                 pass
+        # embedding-backend-parity: отпечаток бэкенда в vec_meta (NULL — не
+        # записывалось). Догоняющая миграция для существующих журналов.
+        try:
+            vcols = {
+                str(r["name"])
+                for r in self.conn.execute("PRAGMA table_info(vec_meta)").fetchall()
+            }
+            if vcols and "backend" not in vcols:
+                self.conn.execute("ALTER TABLE vec_meta ADD COLUMN backend TEXT")
+        except sqlite3.Error:
+            pass
 
     # ---------------- запись ----------------
 
@@ -315,7 +389,8 @@ class LexVecStore:
     def add_chunks(self, rev_id: str, chunks: list[ChunkRec],
                    vectors: dict[str, list[float]] | None = None,
                    *, present: set[str] | None = None,
-                   copies: dict[str, str] | None = None) -> int:
+                   copies: dict[str, str] | None = None,
+                   backend: str = "") -> int:
         """Записать чанки в FTS5, chunk_map, vec_meta и (при наличии) vec0.
 
         `present` — chunk_id, у которых вектор уже лежит в vec0 по текущей
@@ -333,10 +408,33 @@ class LexVecStore:
         meta_rows = []
         vec_rows = []
         text_rows = []
+        embed_rows = []
         # Роль документа считается один раз на файл: чанков из одного файла
         # бывает много, а роль у них одна. Разбор заголовка — тоже на файл,
         # и читается он только если имя файла роль не дало.
         doc_roles: dict[str, str] = {}
+        # embedding-backend-parity: прежние отпечатки бэкенда по chunk_id —
+        # для переиспользованных и скопированных векторов (новые получат
+        # текущий `backend`). Ошибка старой схемы — пустой словарь (NULL).
+        old_backends: dict[str, str] = {}
+        try:
+            wanted_ids = {c.chunk_id for c in chunks}
+            for src in (copies or {}).values():
+                wanted_ids.add(str(src))
+            ids = sorted(wanted_ids)
+            for start in range(0, len(ids), 400):
+                part = ids[start:start + 400]
+                marks = ",".join("?" * len(part))
+                for row in self.conn.execute(
+                        f"SELECT chunk_id, backend FROM vec_meta WHERE chunk_id IN ({marks})"
+                        " AND backend IS NOT NULL AND backend <> '' ORDER BY rev_id DESC",
+                        part).fetchall():
+                    cid = str(row[0])
+                    if cid not in old_backends:
+                        old_backends[cid] = str(row[1] or "")
+        except sqlite3.Error:
+            old_backends = {}
+        present_set = set(present or ())
         for ch in chunks:
             import math
 
@@ -391,6 +489,14 @@ class LexVecStore:
                     getattr(ch, "importance", None),
                 )
             )
+            _meta_backend: str | None = None
+            _vkey = util.sha256_text(semkey.embedding_key(ch))
+            if vectors and _vkey in vectors and ch.chunk_id not in present_set:
+                _meta_backend = str(backend or "") or None
+            elif copies and ch.chunk_id in copies:
+                _meta_backend = old_backends.get(str(copies[ch.chunk_id])) or None
+            else:
+                _meta_backend = old_backends.get(ch.chunk_id) or None
             meta_rows.append(
                 (
                     rev_id,
@@ -402,12 +508,15 @@ class LexVecStore:
                     # текста чанка: по нему ищется вектор для переиспользования.
                     # Одинаковый ключ — одинаковый вектор, и наоборот.
                     util.sha256_text(semkey.embedding_key(ch)),
+                    _meta_backend,
                 )
             )
             # Сырой текст чанка: то, что поиск отдаёт агенту фрагментом.
             # Пишется в отдельную таблицу — FTS-индекс должен остаться
             # неизменным (обоснование — store.LEXVEC_DDL_CHUNK_TEXT).
             text_rows.append((rev_id, ch.chunk_id, ch.path, ch.text))
+            # Текст, ушедший в модель: проба дрейфа пересчитывает именно его.
+            embed_rows.append((ch.chunk_id, semkey.embedding_key(ch)))
             if vectors and self.vec_ok:
                 vkey = util.sha256_text(semkey.embedding_key(ch))
                 if vkey in vectors:
@@ -431,7 +540,7 @@ class LexVecStore:
         store.executemany_chunked(
             self.conn,
             "INSERT OR REPLACE INTO vec_meta(rev_id, chunk_id, model, model_version,"
-            " chunk_sha256, text_hash) VALUES(?,?,?,?,?,?)",
+            " chunk_sha256, text_hash, backend) VALUES(?,?,?,?,?,?,?)",
             meta_rows,
             batch=self.cfg.index.batch_size,
         )
@@ -440,6 +549,14 @@ class LexVecStore:
             "INSERT OR REPLACE INTO chunk_text(rev_id, chunk_id, path, text)"
             " VALUES(?,?,?,?)",
             text_rows,
+            batch=self.cfg.index.batch_size,
+        )
+        # Текст, реально ушедший в модель (semkey.embedding_key): проба дрейфа
+        # (`embeddrift.probe`) пересчитывает ровно его, а не тело чанка.
+        store.executemany_chunked(
+            self.conn,
+            "INSERT OR REPLACE INTO vec_embed_text(chunk_id, text) VALUES(?,?)",
+            embed_rows,
             batch=self.cfg.index.batch_size,
         )
         # Запись векторов. Замер 31.10.2026 на корпусе ragraf: из 21 272 чанков
@@ -490,6 +607,20 @@ class LexVecStore:
                 self.vec_error = f"запись в vec0 не удалась: {type(exc).__name__}: {exc}"
         self.conn.commit()
         return len(chunks)
+
+    def vec_backends(self, rev_id: str) -> dict[str, int]:
+        """Отпечатки бэкендов, которыми собраны векторы ревизии: {fp: строк}.
+
+        Пустая строка в ключе — старые векторы без записи (NULL); ошибка схемы
+        (таблицы/колонки нет) — пустой словарь: подтверждений нет.
+        """
+        try:
+            rows = self.conn.execute(
+                "SELECT COALESCE(backend, '') AS b, COUNT(*) AS n FROM vec_meta"
+                " WHERE rev_id = ? GROUP BY b", (str(rev_id),)).fetchall()
+        except sqlite3.Error:
+            return {}
+        return {str(r[0] or ""): int(r[1] or 0) for r in rows}
 
     # ---------------- поиск ----------------
 
@@ -687,6 +818,7 @@ class LexVecStore:
         name_hits: list[SearchHit] | None = None, name_offset: int = 2,
         question: str = "", evidence_share: float = 0.0,
         evidence_floor: float = 0.0, evidence_terms: list[str] | None = None,
+        channel_weights: dict[str, dict[str, float]] | None = None,
     ) -> list[SearchHit]:
         """Взвешенное RRF-слияние лексики и вектора.
 
@@ -807,25 +939,34 @@ class LexVecStore:
         why: dict[str, list[str]] = {}
         payload: dict[str, SearchHit] = {}
 
+        # ВЕСА КАНАЛОВ ПО ВХОДАМ (channel-weights-per-inlet, 27.12.2026):
+        # каждый вклад берёт вес строки своего входа (`inlets.inlet_of`);
+        # без явной таблицы действует `INLET_CHANNEL_WEIGHTS`, чьи значения
+        # повторяют прежние общие (поведение по умолчанию не меняется).
         for rank, hit in enumerate(lex):
-            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + lex_weight / (k + rank + 1)
+            weight = inlet_channel_weight(hit.path, "lex", channel_weights, lex_weight)
+            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + weight / (k + rank + 1)
             why.setdefault(hit.chunk_id, []).append("лексика")
             payload[hit.chunk_id] = hit
         for rank, hit in enumerate(vec):
-            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + vec_weight / (k + rank + 1)
+            weight = inlet_channel_weight(hit.path, "vec", channel_weights, vec_weight)
+            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + weight / (k + rank + 1)
             why.setdefault(hit.chunk_id, []).append("вектор")
             payload.setdefault(hit.chunk_id, hit)
         for rank, hit in enumerate(extra):
-            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + extra_weight / (k + rank + 1)
+            weight = inlet_channel_weight(hit.path, "terms", channel_weights, extra_weight)
+            fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + weight / (k + rank + 1)
             why.setdefault(hit.chunk_id, []).append("термины")
             payload.setdefault(hit.chunk_id, hit)
         # КАНАЛ ИМЁН (09.12.2026). Замер: два из десяти вопросов промахивались
         # только в `search`, хотя `symbol`/`entity_card` отдавали тот же файл
         # первым. Причина — слияние шло ВНУТРИ текстовых каналов, а канал имён
         # в него не входил. Вес берётся из поля `score`: его считает фасад по
-        # редкости слова в именах (`limit` — одно имя, `current` — двадцать).
+        # редкости слова в именах (`limit` — одно имя, `current` — двадцать);
+        # множитель входа (`name`) применяется к нему.
         for rank, hit in enumerate(name_hits or []):
-            weight = float(hit.score or 1.0)
+            weight = float(hit.score or 1.0) * inlet_channel_weight(
+                hit.path, "name", channel_weights, 1.0)
             fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + weight / (k + rank + name_offset + 1)
             why.setdefault(hit.chunk_id, []).append("имя символа")
             payload.setdefault(hit.chunk_id, hit)

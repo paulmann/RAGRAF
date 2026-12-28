@@ -358,8 +358,8 @@ Get-ChildItem "$env:APPDATA\AutoClaw-oversea-official\accounts" -Directory | For
 источников и карта метаданных (`sources`, `map`, страница `/sources`), документы
 PDF/DOCX/XLSX/PPTX/EML/ODT/RTF в языке `document`, локальная польза
 (`feedback`, `analytics`, страница `/value`). Числа сверяются с кодом
-(`Test-DocumentedNumbers`): сервер отдаёт **127 инструментов**, фасад —
-120 операций, CLI — 28 подкоманд.
+(`Test-DocumentedNumbers`): сервер отдаёт **130 инструментов**, фасад —
+123 операции, CLI — 28 подкоманд.
 
 Полная настройка обоих агентов и каталог возможностей —
 `docs/03_implementation/AGENTS_SETUP_AND_CAPABILITIES.md`.

@@ -377,3 +377,88 @@ summary, κ 0.5/1.0/pe=1, сверка с выборкой, пересчёт с�
 `tests/test_bench_harness.py` (98 свойств; новые — 17: 6/6 и 5/5, симметрия
 вниз, 4/1, ничьи исключены, варианты одного факта, `unknown`/пусто, `level`,
 `split`, `compare_runs` несёт `sign_test`, детерминизм).
+
+## 10. Группы вопросов: аутентичные формулировки дословно (27.12.2026)
+
+Идея очереди `authentic-phrasing-eval-group`. Canned-набор, написанный из
+корпуса, говорит словами документа, а пользователь пишет коротко и с ошибками.
+Чтобы 30 чистых вопросов не прятали грязные, формулировки пользователя
+заводятся ОТДЕЛЬНОЙ группой и отчитываются по отдельности.
+
+- **Поле `group`** у вопроса — необязательное, slug `[a-z0-9][a-z0-9_-]{0,31}`
+  (нижний регистр, strip); чужое значение — проблема схемы `group=…`. Нет
+  поля — группа `synthetic` (умолчание). Аутентичные вопросы — например
+  `group: authentic`, текст вопроса БРАТЬ ДОСЛОВНО: `normalise` делает только
+  внешний `strip`, внутренние пробелы, опечатки и пунктуация сохраняются как
+  написаны.
+- **Совместимость:** без поля `group` нормализованный вопрос ПОЛЯ НЕ ПОЛУЧАЕТ,
+  поэтому `set_sha256` старого набора не меняется (`bench/eval.yaml` —
+  `50e63e7e4704…`) и сравнение с сохранённым baseline не даёт ложного
+  `same_set=false`.
+- **Строка и сводка:** `rows[].group` несёт группу (и умолчание `synthetic`,
+  и у `unknown`); `summary.groups` — отсортированный список групп,
+  `summary.by_group` — по каждой: `n`, `judged`, `unknown`, `hit`, `partial`,
+  `miss`, `hit_share` (доля `hit` среди `judged`, `unknown` в знаменатель НЕ
+  входит). Общие счётчики сводки не меняются.
+- **Сравнение по группе:** `paired_bootstrap(..., group="authentic")`,
+  `paired_sign_test(..., group="authentic")` и `compare_runs(..., group=...)`
+  фильтруют строки по группе до расчёта; группа названа в ответе (`group`),
+  пустая строка — все группы; строк группы нет — пустые пары, без падения.
+- **Границы:** сам аутентичный набор вопросов в `bench/eval.yaml` не заведён —
+  его наполняют реальными формулировками (карточка даёт механизм и проверки);
+  лексиконный мост/перевод запроса — другая идея; судьи не менялись.
+
+Живой замер 27.12.2026 (rev-2175, `bench/eval.yaml`, 16 вопросов): `groups
+["synthetic"]`, `by_group.synthetic = {n 16, judged 16, unknown 0, hit 10,
+partial 1, miss 5, hit_share 62.5}`, у каждой строки `group=synthetic`.
+Проверка — `tests/test_bench_harness.py` (120 свойств; новые — 22: схема
+группы и отказы, стабильный `set_sha256`, группа в строке, `by_group` с
+`hit_share` и `unknown`, старая строка → `synthetic`, фильтр `group` в
+bootstrap/sign/compare_runs, пустая группа, дословность текста, детерминизм).
+
+## 11. Бакеты рангов и precision на позиции чтения (27.12.2026)
+
+Идея очереди `rank-buckets-and-read-position`. Средний ранг — не та форма:
+один флип на дюжине запросов двигает среднее. Вместо него гистограмма бакетов,
+а отдельно — «содержит ли ПЕРВЫЙ чанк ответ», а не «ответ где-то в top-k».
+
+- **Бакеты рангов.** `rank_bucket(rank)` → `1` / `2-3` / `4-10` / `miss`
+  (None, 0, отрицательное, не число, >10 — `miss`), `rank_buckets(ranks)` —
+  счётчики и `total`, порядок ключей фиксирован. В сводке:
+  `by_kind.definition.file_rank_buckets` (по `metrics.file_rank`),
+  `by_kind.feature.rank_buckets` (по `rank`) и сводная `summary.rank_buckets`
+  по оценённым строкам этих видов (passage и callpath ранга не имеют и в
+  сводную не входят; `unknown` исключён).
+- **Precision at the read position.** `judge_passage` дополнительно считает
+  `metrics.answer_at_chunk` — наименьшую длину префикса выдачи (1..k), на
+  которой контекст уже достаточен по правилу судьи, или None (не хватило всего
+  top-k); вердикт и прежние метрики не меняются. `summarise(rows, k,
+  read_position=1)` даёт `summary.read_position` и
+  `summary.precision_at_read_position`: `by_kind` для `definition`
+  (`file_rank <= position`), `feature` (`rank <= position`), `passage`
+  (`answer_at_chunk <= position`) — `precision` (доля в процентах) и `n`;
+  `overall` — по всем учтённым строкам; `callpath` позиционной меры не имеет и
+  в `overall` не входит. `run(..., read_position=1)` прокидывает позицию;
+  `read_position <= 0` нормализуется к 1. Старая passage-строка без
+  `answer_at_chunk` не считается промахом: она не входит в `n`, а число
+  пропущенных названо (`skipped_no_measure`); если учитывать нечего —
+  `precision: null`, `n: 0`.
+- **Главная сводка — парные флипы** (`paired_sign_test` из идеи
+  `paired-sign-test-ranks`, §9), а не среднее.
+- **Позиция чтения в `bench_run`.** Операция принимает `read_position`
+  (CLI `--read-position`, MCP-параметр `read_position`, умолчание 1); значение
+  прокидывается в `bench.run` и попадает в `config.read_position`, так что
+  прогон с другой позицией виден в ответе и воспроизводится. `read_position <= 0`
+  нормализуется к 1.
+- **Границы:** порядковые эксперименты «lost-in-the-middle» не делались;
+  passage-прецизионность при наличии passage-вопросов считается (`answer_at_chunk`),
+  но самих passage-вопросов в `bench/eval.yaml` нет (passage `n: 0`).
+
+Живой замер 27.12.2026 (rev-2177, `bench/eval.yaml`, 16 вопросов): сводная
+`rank_buckets {1: 3, 2-3: 4, 4-10: 2, miss: 5, total: 14}` (7 definition +
+7 feature), `precision_at_read_position` при position 1: definition 28.6 %
+(1/7), feature 14.3 % (1/7), passage `null`/`n 0` (passage-вопросов в наборе
+нет), overall 21.4 % (3/14). Проверка — `tests/test_bench_harness.py`
+(140 свойств; новые — 20: бакеты и их отказы, `answer_at_chunk` 1/2/None и
+неизменность вердикта, бакеты по видам и сводная, precision@1 и @2, старая
+passage-строка, `read_position<=0`, `run` доносит параметр, детерминизм).

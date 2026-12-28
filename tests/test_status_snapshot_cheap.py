@@ -113,7 +113,8 @@ check(cached.get("source") == "snapshot", "второй вызов отдан с
 check(bool(cached.get("snapshot_at")), "снимок называет время", str(cached.get("snapshot_at")))
 check(median_ms <= 5.0, "медиана второго вызова ≤ 5 мс при включённой телеметрии",
       f"медиана {median_ms} мс")
-check(cached.get("live") == ["drift", "quality.journal", "storage.stores.control"],
+check(cached.get("live") == ["drift", "quality.journal", "storage.stores.control",
+                             "embedding"],
       "ответ называет, что обновлено живьём", str(cached.get("live")))
 
 # Состав ответа тот же, что у полного расчёта: снимок — ускорение, а не другой ответ.

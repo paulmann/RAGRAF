@@ -439,6 +439,36 @@
       ]
     },
     {
+      "name": "embedding-drift",
+      "title": "дрейф индекса и сборки эмбеддера: выборка чанков, пересчёт текущей моделью, минимальный косинус, паспорт сборки (SHA-256, pooling, окно, backend) и пометка degraded при расхождении",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 9,
+      "operations": [
+        "embedding_drift"
+      ]
+    },
+    {
+      "name": "gguf-embedder",
+      "title": "контракт GGUF/llama.cpp эмбеддера: манифест артефакта (SHA-256 GGUF и отдельной projection head, сборка llama.cpp, токенизатор, special tokens, роль-метки [Q]/[D], pooling запроса и документа, проекция, окно, размерность, квант) и отказ смешивать сборки индекса и запроса",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 9,
+      "operations": [
+        "embedder_manifest"
+      ]
+    },
+    {
+      "name": "embedding-contract",
+      "title": "контракт вывода эмбеддера: pooling, роль-метки [Q]/[D] как обычный текст, окно 4000 символов, нормализация, детерминизм и эталон контрольного набора (сверка косинуса)",
+      "edition": "enterprise",
+      "status": "shipped",
+      "importance": 8,
+      "operations": [
+        "embedding_contract"
+      ]
+    },
+    {
       "name": "visual-evidence",
       "title": "визуальное доказательство документа: кроп страницы PDF (вокруг найденной цитаты или страницы целиком), лист Excel с диапазоном, слайд и таблица — PNG с записанными границами рендера",
       "edition": "enterprise",

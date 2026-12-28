@@ -177,24 +177,51 @@ class _CorpusLock:
     Отдельный объект, а не `@contextlib.contextmanager` на методе: так в
     `enter` видно, ВЗЯТ ли замок, и вызывающий код обязан это проверить —
     иначе «не взяли» превратилось бы в «проиндексировали без защиты».
+
+    `inlets` — замки ВХОДОВ корпуса (code-docs-split, срез 5): у «кода» и
+    «документов» свои файлы-замки, и пересборка одного входа не ждёт другую.
+    Берутся в фиксированном порядке (`inlets.INLETS`), чтобы два процесса не
+    схватили code и docs крест-накрест; не взяли очередной — уже взятые
+    отпускаются, `acquired` остаётся False. Без `inlets` — прежний один замок
+    корпуса (`locks/<корпус>.lock`), его по-прежнему зовут старые тесты.
     """
 
     def __init__(self, catalog: Catalog, category: str,
-                 timeout_sec: float, poll: float) -> None:
+                 timeout_sec: float, poll: float, inlets=None) -> None:
         self.catalog = catalog
         self.category = category
         self.timeout_sec = timeout_sec
         self.poll = poll
+        self.inlets = tuple(inlets) if inlets else None
         self.acquired = False
+        # Что именно взято: None — прежний общий замок корпуса, иначе имя входа.
+        self._held: list[str | None] = []
 
     def __enter__(self) -> bool:
-        self.acquired = self.catalog.acquire_corpus_lock(
-            self.category, timeout_sec=self.timeout_sec, poll=self.poll)
-        return self.acquired
+        if not self.inlets:
+            self.acquired = self.catalog.acquire_corpus_lock(
+                self.category, timeout_sec=self.timeout_sec, poll=self.poll)
+            if self.acquired:
+                self._held.append(None)
+            return self.acquired
+        for name in self.inlets:
+            if not self.catalog.acquire_corpus_lock(
+                    self.category, timeout_sec=self.timeout_sec, poll=self.poll,
+                    inlet=name):
+                self._release_held()
+                return False
+            self._held.append(name)
+        self.acquired = True
+        return True
+
+    def _release_held(self) -> None:
+        for name in reversed(self._held):
+            self.catalog.release_corpus_lock(self.category, inlet=name)
+        self._held.clear()
+        self.acquired = False
 
     def __exit__(self, exc_type, exc, tb) -> None:
-        if self.acquired:
-            self.catalog.release_corpus_lock(self.category)
+        self._release_held()
 
 
 class Catalog:
@@ -411,18 +438,25 @@ class Catalog:
         safe = re.sub(r"[^0-9A-Za-z._-]+", "_", str(name or "machine"))[:80]
         return self.lock_path.parent / "locks" / f"{safe or 'machine'}.lock"
 
-    def corpus_lock_path(self, category: str) -> Path:
-        """Файл замка индексации КОНКРЕТНОГО корпуса.
+    def corpus_lock_path(self, category: str, inlet: str | None = None) -> Path:
+        """Файл замка индексации КОНКРЕТНОГО корпуса (или его входа).
 
         Имя корпуса становится именем файла, поэтому всё, что не буква, цифра,
         точка, дефис и подчёркивание, заменяется на `_`: имя вида
         `13-vpn-199.195.197.95` допустимо и без замены, а произвольное — нет.
+        С `inlet` (`code`/`docs`) файл получает суффикс входа:
+        `locks/<корпус>.code.lock` — у каждого входа свой замок записи
+        (code-docs-split, срез 5), и пересборка документов не ждёт пересборку
+        кода. Без `inlet` — прежний общий замок `locks/<корпус>.lock`.
         """
         safe = re.sub(r"[^0-9A-Za-z._-]+", "_", str(category or "corpus"))[:80]
+        if inlet:
+            tag = re.sub(r"[^0-9A-Za-z._-]+", "_", str(inlet))[:20] or "inlet"
+            return self.lock_path.parent / "locks" / f"{safe or 'corpus'}.{tag}.lock"
         return self.lock_path.parent / "locks" / f"{safe or 'corpus'}.lock"
 
     def corpus_lock(self, category: str, timeout_sec: float = 120.0,
-                    poll: float = 0.2):
+                    poll: float = 0.2, *, inlets=None):
         """Контекст: замок индексации корпуса с гарантированным снятием.
 
         Зачем контекст, а не пара вызовов. Замок нужен НА КАЖДОМ пути,
@@ -433,25 +467,31 @@ class Catalog:
         только совпадение содержимого. Пара «взял/снял» в четырёх местах
         разошлась бы при первой же правке, поэтому здесь один контекст.
 
+        `inlets` (`("code", "docs")`) — взять замки входов вместо общего замка
+        корпуса: прогон, который пересобирает только документы, держит только
+        `docs` и не мешает пересборке кода.
+
         Пример: `with Catalog().corpus_lock(cat) as got: if not got: ...`.
         """
-        return _CorpusLock(self, category, timeout_sec, poll)
+        return _CorpusLock(self, category, timeout_sec, poll, inlets)
 
     def acquire_corpus_lock(self, category: str, timeout_sec: float = 120.0,
-                            poll: float = 0.2) -> bool:
-        """Взять замок индексации этого корпуса. False — занят дольше срока.
+                            poll: float = 0.2, *, inlet: str | None = None) -> bool:
+        """Взять замок индексации этого корпуса (или его входа). False — занят.
 
         Другой корпус при этом НЕ блокируется: именно этого не хватало, когда
-        один тяжёлый корпус останавливал работу всех остальных.
+        один тяжёлый корпус останавливал работу всех остальных. С `inlet`
+        блокируется только этот вход корпуса: `docs` не ждёт `code`.
         """
-        return self._acquire_path(self.corpus_lock_path(category), timeout_sec, poll,
-                                  category=category)
+        return self._acquire_path(self.corpus_lock_path(category, inlet),
+                                  timeout_sec, poll, category=category,
+                                  inlet=inlet or "")
 
-    def release_corpus_lock(self, category: str) -> None:
-        self._release_path(self.corpus_lock_path(category))
+    def release_corpus_lock(self, category: str, *, inlet: str | None = None) -> None:
+        self._release_path(self.corpus_lock_path(category, inlet))
 
     def _acquire_path(self, path: Path, timeout_sec: float, poll: float,
-                      *, category: str = "") -> bool:
+                      *, category: str = "", inlet: str = "") -> bool:
         """Занять файл-замок: атомарное создание, решение по ЖИВОСТИ держателя.
 
         Что было не так (замерено 06.11.2026, два дефекта сразу):
@@ -493,7 +533,8 @@ class Catalog:
             else:
                 token = secrets.token_hex(8)
                 payload = {"pid": _pid(), "ts": time.time(), "token": token,
-                           "category": category or "", "started": time.time()}
+                           "category": category or "", "inlet": inlet or "",
+                           "started": time.time()}
                 try:
                     with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as fh:
                         json.dump(payload, fh, ensure_ascii=False)
@@ -542,11 +583,19 @@ class Catalog:
             return False
         return True
 
-    def touch_corpus_lock(self, category: str) -> bool:
-        """Признак живости замка индексации корпуса (зовётся из индексатора)."""
-        return self.touch_lock(self.corpus_lock_path(category))
+    def touch_corpus_lock(self, category: str, *, inlet: str | None = None) -> bool:
+        """Признак живости замка индексации корпуса (или его входа)."""
+        return self.touch_lock(self.corpus_lock_path(category, inlet))
 
-    def corpus_lock_info(self, category: str) -> dict[str, Any]:
+    def touch_corpus_locks(self, category: str, inlets) -> bool:
+        """Обновить признак живости всех взятых замков входов (жив, если хоть один)."""
+        alive = False
+        for name in inlets or ():
+            if self.touch_corpus_lock(category, inlet=name):
+                alive = True
+        return alive
+
+    def corpus_lock_info(self, category: str, *, inlet: str | None = None) -> dict[str, Any]:
         """Кто держит замок индексации корпуса: pid, признак живости, вердикт.
 
         Нужен читателю, которому замок занят (сторож фасада, явный freshness):
@@ -555,7 +604,7 @@ class Catalog:
         не читается; ошибка чтения не имеет права ломать ответ.
         """
         try:
-            path = self.corpus_lock_path(category)
+            path = self.corpus_lock_path(category, inlet)
             info = _read_lock(path)
             if not info:
                 return {}
@@ -564,6 +613,7 @@ class Catalog:
             pid = int(info.get("pid") or 0)
             return {
                 "pid": pid,
+                "inlet": str(info.get("inlet") or inlet or ""),
                 "idle_seconds": round(time.time() - heartbeat, 1) if heartbeat else None,
                 "verdict": verdict,
                 "reason": why,
@@ -589,13 +639,23 @@ class Catalog:
             # «корпус с неизвестным состоянием» значило бы пугать читателя
             # числом несуществующих корпусов.
             machine = path.stem == "jvm-limit" or path.stem.startswith("index-slot-")
+            # Имя замка входа — `<корпус>.<вход>`; корпус и вход читаются из
+            # записи замка, а для старых файлов остаётся прежнее имя.
+            inlet = str(info.get("inlet") or "")
+            stem = path.stem
+            if not machine and not inlet and path.parent != base:
+                for _name in ("code", "docs"):
+                    if stem.endswith("." + _name):
+                        stem, inlet = stem[: -len(_name) - 1], _name
+                        break
             items.append({
                 "path": str(path),
                 "file": path.name,
                 "kind": ("machine" if machine else
                          ("registry" if path.parent == base else "corpus")),
                 "category": ("—" if machine else
-                             str(info.get("category") or path.stem)),
+                             str(info.get("category") or stem)),
+                "inlet": inlet,
                 "pid": int(info.get("pid") or 0),
                 "alive": _pid_alive(int(info.get("pid") or 0)),
                 "idle_seconds": round(time.time() - heartbeat, 1) if heartbeat else None,

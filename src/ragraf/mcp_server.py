@@ -1042,6 +1042,78 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ragraf_embedding_drift",
+        "description": (
+            "ДРЕЙФ ИНДЕКСА И СБОРКИ ЭМБЕДДЕРА: случайная выборка чанков активной "
+            "ревизии пересчитывается текущей моделью и сравнивается косинусом с "
+            "сохранённым вектором. Вердикт ok|drift|empty|unavailable; минимум и "
+            "среднее косинуса; паспорт сборки (модель, model_version, SHA-256 "
+            "артефакта, pooling, окно, backend) пишется в control.sqlite. При "
+            "drift векторный слой помечен degraded — нужна переиндексация. "
+            "sample 1..200 (умолчание 50), seed — зерно выборки. Возможность "
+            "издания enterprise (embedding-drift)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sample": {"type": "integer", "default": 50,
+                           "description": "сколько чанков пробовать (1..200)"},
+                "seed": {"type": "integer", "default": 0,
+                         "description": "зерно детерминированной выборки"},
+                "threshold": {"type": "number",
+                              "description": "порог минимального косинуса (по умолчанию 0.999)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_embedder_manifest",
+        "description": (
+            "КОНТРАКТ GGUF/LLAMA.CPP ЭМБЕДДЕРА: манифест артефакта (SHA-256 GGUF "
+            "и отдельной projection head, сборка llama.cpp, токенизатор, special "
+            "tokens, роль-метки [Q]/[D], pooling запроса/документа, проекция, окно, "
+            "размерность, квант). Передаётся JSON-строкой или путём к файлу; пусто "
+            "— отдаётся сохранённый манифест. Валидный манифест получает отпечаток; "
+            "с сохранённым сравнивается совместимость — расхождение сборок даёт "
+            "отказ смешивать в limits. save=true сохраняет манифест. Возможность "
+            "издания enterprise (gguf-embedder)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "manifest": {"type": "string",
+                              "description": "JSON-строка или путь к файлу манифеста"},
+                "save": {"type": "boolean", "default": False,
+                         "description": "сохранить валидный манифест в control.sqlite"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_embedding_contract",
+        "description": (
+            "КОНТРАКТ ВЫВОДА ЭМБЕДДЕРА: на контрольном наборе проверяет "
+            "размерность, норму (0.99..1.01), детерминизм, роль-метки [Q]/[D] как "
+            "обычный текст (контракт: НЕ добавлять метки), окно 4000 символов "
+            "(длинный текст и он же, обрезанный до окна, дают один вектор). "
+            "Эталон (векторы + sha256) хранится в control.sqlite; action=check "
+            "сверяет косинус с эталоном (ok|changed|no_baseline), action=record "
+            "перезаписывает эталон. Возможность издания enterprise "
+            "(embedding-contract)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["check", "record"],
+                           "default": "check",
+                           "description": "check — сверить с эталоном; record — записать эталон"},
+                "threshold": {"type": "number",
+                              "description": "порог min cos против эталона (по умолчанию 0.999)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "ragraf_ranking",
         "description": (
             "PAGERANK И ПЕРСОНАЛЬНЫЙ PAGERANK ПО ГРАФУ КОДА: с чего начать чтение "
@@ -1141,6 +1213,9 @@ TOOLS: list[dict[str, Any]] = [
                           "description": "какие вопросы исполнять (dev не трогает holdout)"},
                 "seed": {"type": "integer", "default": 0,
                          "description": "зерно bootstrap (0 — константа)"},
+                "read_position": {"type": "integer", "default": 1,
+                                  "description": "сколько первых чанков выдачи читает "
+                                                 "модель (precision на позиции чтения)"},
             },
             "additionalProperties": False,
         },
@@ -3245,6 +3320,21 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
+    "ragraf_embedding_drift": {
+        "title": "Дрейф индекса и сборки эмбеддера: проба косинуса и паспорт сборки",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_embedder_manifest": {
+        "title": "Контракт GGUF/llama.cpp эмбеддера: манифест артефакта и совместимость сборок",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_embedding_contract": {
+        "title": "Контракт вывода эмбеддера: pooling, роль-метки, окно, нормализация, эталон",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
     "ragraf_communities": {
         "title": "Иерархия сообществ: подсистемы корпуса и отчёты (связи помечены)",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
@@ -5256,6 +5346,21 @@ class McpServer:
                 generations=str(a.get("generations") or ""),
             ),
             "ragraf_graph_coverage": lambda a: f().op_graph_coverage(),
+            "ragraf_embedding_drift": lambda a: f().op_embedding_drift(
+                sample=int(a.get("sample") or 50),
+                seed=int(a.get("seed") or 0),
+                threshold=(None if a.get("threshold") is None
+                           else float(a.get("threshold"))),
+            ),
+            "ragraf_embedder_manifest": lambda a: f().op_embedder_manifest(
+                manifest=str(a.get("manifest") or ""),
+                save=bool(a.get("save")),
+            ),
+            "ragraf_embedding_contract": lambda a: f().op_embedding_contract(
+                action=str(a.get("action") or "check"),
+                threshold=(None if a.get("threshold") is None
+                           else float(a.get("threshold"))),
+            ),
             "ragraf_ranking": lambda a: f().op_ranking(
                 seeds=str(a.get("seeds") or ""),
                 limit=int(a.get("limit") or 20),
@@ -5278,6 +5383,7 @@ class McpServer:
                 baseline=str(a.get("baseline") or ""),
                 split=str(a.get("split") or "dev"),
                 seed=int(a.get("seed") or 0),
+                read_position=int(a.get("read_position") or 1),
             ),
             "ragraf_quality_pair": lambda a: f().op_quality_pair(
                 from_run=int(a.get("from_run") or 0),

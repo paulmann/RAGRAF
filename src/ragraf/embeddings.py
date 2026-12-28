@@ -102,6 +102,9 @@ class Embedder:
         self._backend_name: str = ""
         self._backend = None
         self._compute_status = None
+        # embedding-backend-parity: отпечаток бэкенда, которым собран
+        # последний вектор (каноническая строка compute.backend_fingerprint).
+        self.last_backend_fingerprint: str = ""
 
     @property
     def cache_dir(self) -> Path:
@@ -269,6 +272,11 @@ class Embedder:
                     self._compute_status.ms_per_text = round(
                         backend.last_seconds / count * 1000, 3
                     )
+                from . import compute as _compute_mod
+
+                self.last_backend_fingerprint = _compute_mod.backend_fingerprint(
+                    "torch", device=str(getattr(backend, "device", "cpu") or "cpu"),
+                    model=self.model_name)
                 return result
             except Exception as exc:
                 # Видеокарта отвалилась в процессе: фиксируем причину
@@ -287,7 +295,25 @@ class Embedder:
                     out.append([float(x) for x in vec])
         except Exception as exc:
             raise EmbeddingUnavailable(f"ошибка кодирования: {type(exc).__name__}: {exc}") from exc
+        from . import compute as _compute_mod
+
+        self.last_backend_fingerprint = _compute_mod.backend_fingerprint(
+            "onnx", device="cpu", model=self.model_name)
         return out
+
+    def backend_fingerprint(self) -> str:
+        """Отпечаток бэкенда: последний собранный вектор или планируемый по настройке."""
+        if self.last_backend_fingerprint:
+            return self.last_backend_fingerprint
+        from . import compute as _compute_mod
+
+        status = self.compute_status()
+        kind = "torch" if str(status.backend).startswith("torch") else "onnx"
+        device = str(status.device or "").strip() or ("cuda:0" if kind == "torch" else "cpu")
+        if kind == "onnx":
+            device = "cpu"
+        return _compute_mod.backend_fingerprint(kind, device=device,
+                                                model=self.model_name)
 
     # ---- вычислитель ----
 

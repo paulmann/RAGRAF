@@ -876,24 +876,26 @@ def _ensure_new(catalog: Catalog, root: Path, start: float, *, create: bool,
         outcome.seconds = time.time() - start
         return outcome
 
+    from . import inlets as inlets_mod
     from .catalog import Catalog
     from .indexer import Indexer
     from .watch import category_for
 
     budget = budget_seconds if budget_seconds is not None else cfg.index.budget_seconds
-    # Замок ПО КОРПУСУ: `ensure` — такой же путь, запускающий индексатор, как
-    # `index` и `reindex`. Без него два одновременных заведения одного корпуса
-    # писали бы одну ревизию вдвоём (замер 06.11.2026 на двух `index`).
+    # Замки ПО ВХОДАМ: `ensure` — такой же путь, запускающий индексатор, как
+    # `index` и `reindex`, и заводит корпус целиком (оба входа). Без них два
+    # одновременных заведения одного корпуса писали бы одну ревизию вдвоём
+    # (замер 06.11.2026 на двух `index`).
     catalog = Catalog()
-    with catalog.corpus_lock(category_for(cfg)) as got:
+    with catalog.corpus_lock(category_for(cfg), inlets=inlets_mod.INLETS) as got:
         if not got:
             outcome.status = "error"
             outcome.reason = ("индексация этого корпуса уже идёт другим процессом: "
                               "повторите позже, прежний индекс не тронут")
             outcome.seconds = time.time() - start
             return outcome
-        idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_lock(
-            category_for(cfg)))
+        idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_locks(
+            category_for(cfg), inlets_mod.INLETS))
         try:
             report = idx.run(budget_seconds=budget, with_vectors=bool(with_vectors))
         except Exception as exc:  # noqa: BLE001

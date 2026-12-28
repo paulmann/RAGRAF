@@ -320,8 +320,9 @@ def test_scan_and_choose(tmp: pathlib.Path) -> None:
 
     rev_before = fresh2.reindex_rev
     cat = CatalogCls()
-    got_lock = cat.acquire_corpus_lock(category, timeout_sec=1.0, poll=0.05)
-    check(got_lock, "замок корпуса взят (имитация живой пересборки)")
+    got_lock = cat.acquire_corpus_lock(category, timeout_sec=1.0, poll=0.05,
+                                       inlet="docs")
+    check(got_lock, "замок входа docs взят (имитация живой пересборки)")
     (root / "docs" / "guide.md").write_text(
         "# Guide\n\nТретья версия.\n", encoding="utf-8", newline="\n")
     watch.invalidate_cache(category)
@@ -365,7 +366,7 @@ def test_scan_and_choose(tmp: pathlib.Path) -> None:
               f"{env_busy.get('index_rev')} vs {rev_before}")
     finally:
         fac2.close() if hasattr(fac2, "close") else None
-    cat.release_corpus_lock(category)
+    cat.release_corpus_lock(category, inlet="docs")
     watch.invalidate_cache(category)
     fresh_after = watch.check(cfg, category, auto_reindex=True, force=True,
                               use_cache=False, lock_wait_sec=0.05)

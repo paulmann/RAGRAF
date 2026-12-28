@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import UTC
 
@@ -93,6 +94,44 @@ class ControlStore:
         ).fetchone()
         return str(row["rev_id"]) if row else None
 
+    def reserve_rev(self, parent_rev: str | None, project: str,
+                    inlet: str = "") -> str:
+        """Занять номер ревизии АТОМАРНО: строка `building` вставляется сразу.
+
+        Зачем не `next_rev_id()` + `register_rev()` по отдельности. С двумя
+        замками входов (code-docs-split, срез 5) пересборка кода и документов
+        может идти одновременно; `next_rev_id()` читал «последний номер + 1»
+        без резервирования, и оба прогона брали бы один `rev-NNNN`, после чего
+        писали бы строки одной ревизии вдвоём. Вставка с первичным ключом
+        `rev_id` делает выбор номера атомарным: кто первый вставил — того и
+        номер, второй получает `IntegrityError`, перечитывает и берёт
+        следующий. Строка сразу в состоянии `building` — её же закрывает
+        `close_abandoned`, если прогон оборвётся.
+        """
+        for _attempt in range(200):
+            rev_id = self.next_rev_id()
+            try:
+                now = util.now_iso()
+                self.conn.execute(
+                    """INSERT INTO rev_history
+                       (rev_id, parent_rev, project, state, capability, created_at,
+                        corpus_hash, config_hash, files, nodes, edges, joern_used,
+                        heartbeat_at, inlet)
+                       VALUES (?, ?, ?, 'building', 'degraded', ?, '', '', NULL, NULL,
+                               NULL, 0, ?, ?)""",
+                    (rev_id, parent_rev, project, now, now, inlet),
+                )
+                self.conn.commit()
+                return rev_id
+            except sqlite3.IntegrityError:
+                try:
+                    self.conn.rollback()
+                except sqlite3.Error:
+                    pass
+                time.sleep(0.02)
+        raise RuntimeError(
+            "не удалось занять номер ревизии: rev_history занят другим процессом")
+
     def register_rev(
         self,
         rev_id: str,
@@ -102,12 +141,13 @@ class ControlStore:
         capability: str,
         joern_used: bool,
         project: str,
+        inlet: str = "",
     ) -> None:
         self.conn.execute(
             """INSERT OR REPLACE INTO rev_history
                (rev_id, parent_rev, project, state, capability, created_at, corpus_hash,
-                config_hash, files, nodes, edges, joern_used, heartbeat_at)
-               VALUES (?, ?, ?, 'building', ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)""",
+                config_hash, files, nodes, edges, joern_used, heartbeat_at, inlet)
+               VALUES (?, ?, ?, 'building', ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)""",
             (
                 rev_id,
                 parent_rev,
@@ -118,9 +158,38 @@ class ControlStore:
                 config_hash,
                 1 if joern_used else 0,
                 util.now_iso(),
+                str(inlet or ""),
             ),
         )
         self.conn.commit()
+
+    def inlet_revs(self) -> dict[str, str]:
+        """Последняя завершённая ревизия каждого входа: {code: rev-N, docs: rev-M}.
+
+        Ревизия с `inlet='all'` или пустым (до разделения) пересобирала оба
+        входа, поэтому годится обоим. Читается из `rev_history` — хранилища,
+        а не паспорта: паспорт лишь повторяет её.
+        """
+        from . import inlets as inlets_mod
+
+        cols = {str(r[1]) for r in self.conn.execute("PRAGMA table_info(rev_history)")}
+        if "inlet" not in cols:
+            row = self.conn.execute(
+                "SELECT rev_id FROM rev_history WHERE state = 'ready'"
+                " ORDER BY rev_id DESC LIMIT 1"
+            ).fetchone()
+            rev = str(row["rev_id"]) if row else ""
+            return {name: rev for name in inlets_mod.INLETS}
+        out: dict[str, str] = {}
+        for name in inlets_mod.INLETS:
+            row = self.conn.execute(
+                "SELECT rev_id FROM rev_history WHERE state = 'ready'"
+                " AND (inlet = ? OR inlet = 'all' OR inlet = '')"
+                " ORDER BY rev_id DESC LIMIT 1",
+                (name,),
+            ).fetchone()
+            out[name] = str(row["rev_id"]) if row else ""
+        return out
 
     def touch_revision(self, rev_id: str) -> None:
         """Отметить, что прогон ЭТОЙ ревизии жив (признак живости).
@@ -277,6 +346,12 @@ class ControlStore:
             "project": self.cfg.project,
             "extractor_versions": dict(extractor_versions or {}),
             "cpg": cpg_block,
+            # Две ревизии входа (code-docs-split, срез 5): `rev_id` — последняя
+            # запечатанная ревизия (полный снимок, второй вход перенесён), а
+            # `inlets` называет, какая ревизия последней пересобирала каждый
+            # вход. Провенанс `code:rev-N/docs:rev-M` (следующий слой) берёт
+            # номера отсюда, а не угадывает.
+            "inlets": self.inlet_revs(),
         }
         # Суммы пишутся только когда вызывающий их передал: `None` здесь значит
         # «неизвестно», а не «пустая сумма», и подставлять пустую строку нельзя —

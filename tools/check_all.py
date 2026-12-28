@@ -81,7 +81,7 @@ CORE = [
     "test_resolve_external_nodes.py",
     # Слой ответа (answer-generation): промпт из пассажей, проверка цитат,
     # отказ без опоры и без модели. Набор герметичен (клиент-заглушка).
-    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_visual_crop.py",
+    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_visual_crop.py", "test_embedding_parity.py",
     # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
     # фасада. Набор герметичен (только чистая функция).
     "test_routing.py", "test_graph_gate.py", "test_search_code_fetch.py",
@@ -93,6 +93,13 @@ CORE = [
     # Покрытие графа кода (graph-coverage-report): доля разрешённых вызовов,
     # внешние заглушки, кэш по ревизии. Набор герметичен (sqlite в памяти).
     "test_graph_coverage.py",
+    "test_embedding_drift.py",
+    "test_gguf_embedder_manifest.py",
+    "test_embedding_contract.py",
+    "test_named_doc_boost.py",
+    "test_doc_chunk_budget.py",
+    "test_channel_weights.py",
+    "test_doc_only_reuse.py",
     # PageRank/PPR по графу кода (graph-ranking-ppr): PPR от семян, reverse,
     # висячие узлы, согласие torch/python. Набор герметичен.
     "test_graph_rank.py",
@@ -107,15 +114,19 @@ CORE = [
     "test_fact_recall_ranking.py",
     # Классы срока жизни факта (fact-ttl-classes): TTL_CLASSES, явный ttl_days
     # переопределяет, истечение только скрывает. Набор герметичен.
-    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_fact_observations.py", "test_ab_journal_v2.py", "test_ab_metrics.py", "test_dead_code_candidates.py", "test_symbol_multi_hit.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py", "test_input_source_journal.py",
+    "test_fact_ttl_classes.py", "test_fact_quality_bench.py", "test_fact_supersession.py", "test_fact_export_erase.py", "test_fact_observations.py", "test_ab_journal_v2.py", "test_ab_metrics.py", "test_dead_code_candidates.py", "test_symbol_multi_hit.py", "test_cpg_reason.py", "test_csharp_partial.py", "test_task_stats_gate_isolation.py", "test_freshness_read_only.py", "test_replaces_chars_names.py", "test_revision_counters.py", "test_fact_count_vs_span.py", "test_index_light_profile.py", "test_skill_help_sync.py", "test_usage_agent_filter.py", "test_input_source_journal.py", "test_fact_source_stale.py",
     # Входы корпуса «код»/«документы» (code-docs-split): суммы входов по
     # формату, doc-only правка — быстрый режим без CPG даже при пустом журнале
     # расхождений. Набор на временном корпусе, реестр подменён.
     "test_inlet_split.py",
+    # Две ревизии входа и два замка записи (code-docs-split, срез 5): замки
+    # code/docs независимы, rev_history.inlet и rev.json.inlets, правка только
+    # кода переносит документный слой без чтения документов. Временный корпус.
+    "test_inlet_revisions.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
-    "test_cli_ops_dispatch.py", "test_task_stats.py", "test_telemetry_facts.py",
+    "test_cli_ops_dispatch.py", "test_task_stats.py", "test_telemetry_facts.py", "test_memory_telemetry_fields.py",
     "test_catalog_state.py", "test_budget_stage.py", "test_budget_ceiling.py", "test_partial_cleanup.py", "test_evidence_lines.py", "test_publish_resume.py", "test_publish_archive.py",
     # Массовый провал разбора обязан называть причину: замер 03.12.2026 —
     # ensure отрапортовал успех при 710 неразобранных файлах из 958.

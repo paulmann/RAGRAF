@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import sqlite3
 import sys
 import time
@@ -79,8 +80,48 @@ DIAGNOSTIC_OPS = frozenset({
     "quality_pair", "bench_run", "preflight", "drift_report", "drift_ack",
     "contract_pin_status", "contract_pin_approve", "contract_pin_history",
     "contract_pin_sample", "contract_diff", "communities", "answer_rubric",
-    "answer_validator_regressions", "graph_coverage", "excludes",
+    "answer_validator_regressions", "graph_coverage", "embedding_drift",
+    "embedder_manifest", "embedding_contract", "excludes",
 })
+
+
+#: Операции памяти фактов (memory-telemetry-fields, 27.12.2026): по ним
+#: считается блок `memory` сводки журнала. Список — имена операций фасада без
+#: префикса `op_`.
+MEMORY_OPS = frozenset({
+    "fact_store", "fact_recall", "fact_replace", "fact_observe", "fact_forget",
+    "fact_history", "fact_asof", "fact_timeline", "fact_supersede",
+    "fact_contradictions", "fact_export", "fact_erase",
+})
+
+_REFUSAL_CODE_RE = re.compile(r"^FactError:\s*([a-z][a-z0-9_]*):")
+
+
+def memory_fields(op: str, data: Any, error: str | None) -> tuple[int | None, str]:
+    """Поля памяти для журнала вызова: (expired_hidden, refused_code).
+
+    `expired_hidden` — сколько истёкших фактов скрыто в ответе памяти (верхнее
+    поле ответа `fact_recall`/`fact_asof`/…). У прочих операций — None: это
+    «не измерялось», а не 0 (ноль означал бы «скрытых нет»).
+
+    `refused_code` — машинный код отказа ОТДЕЛЬНЫМ полем: из конверта отказа
+    `refused.code` либо из текста ошибки вида `FactError: <code>: …`. Значения
+    фактов и свободный текст причины в журнал не попадают (НФТ-3).
+    """
+    hidden: int | None = None
+    code = ""
+    if isinstance(data, dict):
+        value = data.get("expired_hidden")
+        if isinstance(value, int) and not isinstance(value, bool):
+            hidden = int(value)
+        refused = data.get("refused")
+        if isinstance(refused, dict):
+            code = str(refused.get("code") or "").strip()
+    if not code and error:
+        matched = _REFUSAL_CODE_RE.match(str(error).strip())
+        if matched:
+            code = matched.group(1)
+    return hidden, code
 
 
 def percentile_nearest_rank(values: list[float], q: float) -> float:
@@ -170,6 +211,12 @@ class CallRecord:
     accepted: int | None = None
     hits: int | None = None
     exit_code: int | None = None
+    # memory-telemetry-fields: поля памяти. `mem_expired_hidden` — сколько
+    # истёкших фактов скрыто в ответе памяти (None — не измерялось);
+    # `mem_refused_code` — машинный код отказа отдельным полем. Значения
+    # фактов и секреты сюда не пишутся.
+    mem_expired_hidden: int | None = None
+    mem_refused_code: str = ""
 
     @property
     def est_tokens(self) -> int:
@@ -186,6 +233,160 @@ class CallRecord:
     def replaces_reading(self) -> bool:
         """Заменяет ли эта операция чтение файлов агентом."""
         return self.op in READ_REPLACING_OPS
+
+
+def memory_summary(conn: sqlite3.Connection, where: str = "",
+                   params: tuple = ()) -> dict:
+    """Блок `memory` сводки: поля памяти журнала и агрегаты по ним.
+
+    Источник — тот же журнал `usage_call` (второго хранилища не заводится) и
+    снимок живой таблицы `fact` для классов TTL и подтверждённых фактов. Имена
+    полей и формулы названы в ответе (`means`), чтобы число не читалось как
+    другое. Значения фактов и секреты не читаются и не пишутся.
+
+    Фильтр `where`/`params` — ТОТ ЖЕ, что у сводки: иначе блок разошёлся бы с
+    итогами при `--agent`/`--task`/окне времени.
+    """
+    ops = ",".join("'" + op + "'" for op in sorted(MEMORY_OPS))
+    mem_where = (f"{where} AND op IN ({ops})") if where else f"WHERE op IN ({ops})"
+
+    def _scalar(sql: str, args: tuple = params):
+        try:
+            return conn.execute(sql, args).fetchone()
+        except Exception:  # noqa: BLE001 — старая база без колонок: «не записывалось»
+            return None
+
+    calls_row = _scalar(
+        f"SELECT COUNT(*) AS calls FROM usage_call {mem_where}")
+    calls = int(calls_row["calls"] or 0) if calls_row else 0
+
+    rec_row = _scalar(
+        f"""SELECT COUNT(*) AS calls,
+                   SUM(CASE WHEN error IS NULL OR error = '' THEN 1 ELSE 0 END) AS answered,
+                   SUM(CASE WHEN (error IS NULL OR error = '') AND COALESCE(fact_count, 0) = 0 THEN 1 ELSE 0 END) AS empty
+              FROM usage_call {mem_where} AND op = 'fact_recall'""")
+    recall_calls = int(rec_row["calls"] or 0) if rec_row else 0
+    answered = int(rec_row["answered"] or 0) if rec_row else 0
+    empty = int(rec_row["empty"] or 0) if rec_row else 0
+    p95_ms = median_ms = None
+    try:
+        _dur = [float(r[0] or 0.0) for r in conn.execute(
+            f"SELECT duration_ms FROM usage_call {mem_where} AND op = 'fact_recall'",
+            params).fetchall()]
+        if _dur:
+            p95_ms = round(percentile_nearest_rank(_dur, 0.95), 3)
+            median_ms = round(percentile_nearest_rank(_dur, 0.50), 3)
+    except Exception:  # noqa: BLE001 — перцентиль вспомогателен
+        p95_ms = median_ms = None
+
+    refused_by_code: dict[str, int] = {}
+    try:
+        for row in conn.execute(
+                f"""SELECT mem_refused_code AS code, COUNT(*) AS n
+                      FROM usage_call {mem_where}
+                     AND mem_refused_code IS NOT NULL AND mem_refused_code <> ''
+                     GROUP BY mem_refused_code ORDER BY n DESC, code""",
+                params).fetchall():
+            refused_by_code[str(row["code"])] = int(row["n"])
+    except Exception:  # noqa: BLE001 — колонки нет в старой базе
+        refused_by_code = {}
+
+    expired_row = _scalar(
+        f"""SELECT SUM(COALESCE(mem_expired_hidden, 0)) AS total,
+                   COUNT(mem_expired_hidden) AS measured
+              FROM usage_call {mem_where}""")
+    expired_total = int(expired_row["total"] or 0) if expired_row else None
+    expired_measured = int(expired_row["measured"] or 0) if expired_row else None
+
+    flow_row = _scalar(
+        f"""SELECT SUM(CASE WHEN op = 'fact_store' AND found = 1 THEN 1 ELSE 0 END) AS extracted,
+                   SUM(CASE WHEN op = 'fact_observe' AND found = 1 THEN 1 ELSE 0 END) AS confirmed
+              FROM usage_call {mem_where}""")
+    extracted = int(flow_row["extracted"] or 0) if flow_row else 0
+    confirmed = int(flow_row["confirmed"] or 0) if flow_row else 0
+
+    by_query: list[dict] = []
+    try:
+        for row in conn.execute(
+                f"""SELECT arg_digest,
+                           COUNT(*) AS calls,
+                           SUM(CASE WHEN COALESCE(fact_count, 0) > 0 THEN 1 ELSE 0 END) AS hits,
+                           SUM(CASE WHEN (error IS NULL OR error = '') AND COALESCE(fact_count, 0) = 0 THEN 1 ELSE 0 END) AS empty
+                      FROM usage_call {mem_where} AND op = 'fact_recall'
+                     AND COALESCE(arg_digest, '') <> ''
+                     GROUP BY arg_digest ORDER BY calls DESC, arg_digest LIMIT 10""",
+                params).fetchall():
+            _calls = int(row["calls"] or 0)
+            _hits = int(row["hits"] or 0)
+            by_query.append({
+                "arg_digest": str(row["arg_digest"]),
+                "calls": _calls,
+                "hits": _hits,
+                "empty": int(row["empty"] or 0),
+                "hit_rate": round(_hits / _calls, 4) if _calls else None,
+            })
+    except Exception:  # noqa: BLE001
+        by_query = []
+
+    ttl_classes = None
+    facts_active = None
+    facts_confirmed = None
+    try:
+        rows = conn.execute(
+            "SELECT COALESCE(NULLIF(ttl_class, ''), '(без класса)') AS ttl_class,"
+            " COUNT(*) AS n FROM fact WHERE is_deleted = 0"
+            " GROUP BY 1 ORDER BY n DESC, 1").fetchall()
+        ttl_classes = {str(r["ttl_class"]): int(r["n"]) for r in rows}
+        one = conn.execute(
+            "SELECT COUNT(*) AS active,"
+            " SUM(CASE WHEN COALESCE(observations, 1) >= 2 THEN 1 ELSE 0 END) AS confirmed"
+            " FROM fact WHERE is_deleted = 0").fetchone()
+        facts_active = int(one["active"] or 0) if one else 0
+        facts_confirmed = int(one["confirmed"] or 0) if one else 0
+    except Exception:  # noqa: BLE001 — таблицы fact нет: памяти фактов не заводили
+        ttl_classes = facts_active = facts_confirmed = None
+
+    return {
+        "calls": calls,
+        "recall": {
+            "calls": recall_calls,
+            "answered": answered,
+            "empty": empty,
+            "empty_rate": (round(empty / answered, 4) if answered else None),
+            "p95_ms": p95_ms,
+            "median_ms": median_ms,
+            "empty_means": "answered (без ошибки) с fact_count = 0; отказ сюда не входит",
+        },
+        "refused_by_code": refused_by_code,
+        "expired_hidden_total": expired_total,
+        "expired_hidden_measured": expired_measured,
+        "extracted": extracted,
+        "confirmed": confirmed,
+        "flow_means": (
+            "extracted — успешные fact_store (новый факт); confirmed — успешные "
+            "fact_observe (наблюдение-подтверждение). Это РАЗНЫЕ числа: доступ "
+            "к памяти не сигнал истинности"),
+        "by_query": by_query,
+        "by_query_means": (
+            "top-10 аргументов fact_recall (arg_digest — первые 60 символов "
+            "запроса, как во всём журнале): calls, hits (fact_count>0), hit_rate"),
+        "ttl_classes": ttl_classes,
+        "facts_active": facts_active,
+        "facts_confirmed": facts_confirmed,
+        "facts_snapshot_means": (
+            "снимок таблицы fact (is_deleted=0): распределение активных фактов по "
+            "классу TTL (ttl_class на строке, с 27.12.2026; старые строки — "
+            "«(без класса)») и подтверждённые наблюдением (observations >= 2); "
+            "None — таблицы fact в базе нет"),
+        "not_recorded": ["review_state", "scope"],
+        "not_recorded_means": (
+            "полей review_state (карантин) и scope (видимость) в модели фактов "
+            "ещё нет — отдельные идеи fact-quarantine и fact-scope-isolation; "
+            "поэтому и cross-scope отказы не считаются"),
+        "values_logged": False,
+        "note": ("в телеметрию попадают числа и машинный код отказа; значения "
+                 "фактов и секреты не пишутся"),
+    }
 
 
 class Telemetry:
@@ -437,6 +638,14 @@ class Telemetry:
                 )
             except Exception:
                 pass
+        # memory-telemetry-fields (27.12.2026): поля памяти в журнале вызовов.
+        for column, ddl in (("mem_expired_hidden", "INTEGER"),
+                            ("mem_refused_code", "TEXT")):
+            try:
+                self.control.conn.execute(
+                    f"ALTER TABLE usage_call ADD COLUMN {column} {ddl}")
+            except Exception:
+                pass   # колонка уже есть: это норма при повторном запуске
         # Индексы по агенту: без них фильтрация статистики по агенту
         # делала бы полный перебор журнала.
         for index_sql in (
@@ -598,8 +807,9 @@ class Telemetry:
                        agent_kind, task,
                        arg_hash, arg_digest, token_id, token_label,
                        stale, missed, observed_hash, served_context, input_source,
-                       phase, query_id, accepted, hits, exit)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       phase, query_id, accepted, hits, exit,
+                       mem_expired_hidden, mem_refused_code)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.session_id,
                 time.time(),
@@ -640,6 +850,8 @@ class Telemetry:
                 None if rec.accepted is None else (1 if rec.accepted else 0),
                 None if rec.hits is None else int(rec.hits),
                 None if rec.exit_code is None else int(rec.exit_code),
+                None if rec.mem_expired_hidden is None else int(rec.mem_expired_hidden),
+                (rec.mem_refused_code or "").strip() or None,
             ),
         )
 
@@ -1371,6 +1583,7 @@ class Telemetry:
                 "replaces_candidates_chars = SUM(replaces_chars) (кандидаты, не экономия)",
             ],
             "by_op": by_op,
+            "memory": memory_summary(conn, where, params),
             "last30": last30,
             "by_arg": by_arg,
             "estimate_note": (

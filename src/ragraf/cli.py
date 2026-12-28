@@ -116,6 +116,20 @@ OPS = [
     # Покрытие графа кода (идея graph-coverage-report): предел доказательства
     # числом в ответе callers/callees/impact и отдельной операцией.
     "graph_coverage",
+    # Дрейф индекса и сборки эмбеддера (идея embedding-drift-probe, важность 9):
+    # случайная выборка чанков, пересчёт текущей моделью, минимальный косинус,
+    # паспорт сборки (SHA-256 артефакта, pooling, окно, backend). Возможность
+    # `embedding-drift` объявлена в издании enterprise.
+    "embedding_drift",
+    # Контракт GGUF/llama.cpp эмбеддера (идея gguf-embedder-manifest, важность 9):
+    # манифест артефакта (SHA-256 GGUF и projection, сборка, токенизатор,
+    # роль-метки, pooling, окно, dim, квант) и отказ смешивать разные сборки.
+    # Возможность `gguf-embedder` объявлена в издании enterprise.
+    "embedder_manifest",
+    # Контракт вывода эмбеддера (идея embedding-pooling-contract, важность 8):
+    # pooling/роль-метки/окно/нормализация/эталон контрольного набора.
+    # Возможность `embedding-contract` объявлена в издании enterprise.
+    "embedding_contract",
     # PageRank и персональный PageRank по графу кода (идея graph-ranking-ppr):
     # с чего начать чтение от названных символов. Возможность enterprise.
     "ranking",
@@ -637,14 +651,15 @@ def _print_human(data: dict) -> None:
 
 
 def cmd_index(args: argparse.Namespace, cfg: ProjectConfig) -> int:
+    from . import inlets as inlets_mod
     from .catalog import Catalog
+    from .util import dir_blocker
+    from .watch import category_for
 
     # Место индекса задано корнем проекта, и перенести его нельзя: от него
     # считаются контрольная сумма корпуса и самоисключение `**/.ragraf/**`.
     # Если корень защищён от записи, об этом надо сказать прямо, а не отдавать
     # «control.sqlite не существует» из недр sqlite.
-    from .util import dir_blocker
-    from .watch import category_for
 
     blocker = dir_blocker(cfg.ragraf_dir)
     if blocker:
@@ -654,10 +669,11 @@ def cmd_index(args: argparse.Namespace, cfg: ProjectConfig) -> int:
         return EXIT_UNAVAILABLE
 
     category = category_for(cfg)
-    # Замок ПО КОРПУСУ на всю индексацию. Проверка 06.11.2026: без него два
-    # одновременных `index` одного корпуса работали параллельно и оба брали
-    # один и тот же `rev-0001`, то есть писали одну ревизию вдвоём.
-    with Catalog().corpus_lock(category) as got:
+    # Замки ПО ВХОДАМ на всю индексацию (code-docs-split, срез 5): ручной
+    # `index` пересобирает оба входа и берёт оба замка. Проверка 06.11.2026:
+    # без замка два одновременных `index` одного корпуса работали параллельно
+    # и оба брали один `rev-0001`, то есть писали одну ревизию вдвоём.
+    with Catalog().corpus_lock(category, inlets=inlets_mod.INLETS) as got:
         if not got:
             print(f"  · индексация корпуса «{category}» уже выполняется другим "
                   "процессом: результат не получен, прежний индекс не тронут")
@@ -667,12 +683,14 @@ def cmd_index(args: argparse.Namespace, cfg: ProjectConfig) -> int:
 
 def _run_index_locked(args: argparse.Namespace, cfg: ProjectConfig,
                       category: str) -> int:
-    """Тело `index` под взятым замком корпуса."""
+    """Тело `index` под взятыми замками входов корпуса."""
+    from . import inlets as inlets_mod
     from .catalog import Catalog
     from .indexer import Indexer, parse_warning
 
     catalog = Catalog()
-    idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_lock(category))
+    idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_locks(
+        category, inlets_mod.INLETS))
     try:
         report = idx.run(with_vectors=not args.no_vectors,
                          limit_files=args.limit_files,
@@ -738,12 +756,13 @@ def _record_index_run(cfg: ProjectConfig, report) -> None:
 
 def cmd_reindex(args: argparse.Namespace, cfg: ProjectConfig) -> int:
     """Переиндексация: новый снимок + архивация журнала расхождений (ФТ-32..ФТ-34)."""
+    from . import inlets as inlets_mod
     from .catalog import Catalog
     from .watch import category_for
 
     category = category_for(cfg)
-    # Тот же замок, что у `index`: это второй путь CLI, запускающий индексатор.
-    with Catalog().corpus_lock(category) as got:
+    # Те же замки, что у `index`: это второй путь CLI, запускающий индексатор.
+    with Catalog().corpus_lock(category, inlets=inlets_mod.INLETS) as got:
         if not got:
             print(f"  · индексация корпуса «{category}» уже выполняется другим "
                   "процессом: переиндексация не запущена")
@@ -753,7 +772,8 @@ def cmd_reindex(args: argparse.Namespace, cfg: ProjectConfig) -> int:
 
 def _run_reindex_locked(args: argparse.Namespace, cfg: ProjectConfig,
                         category: str) -> int:
-    """Тело `reindex` под взятым замком корпуса."""
+    """Тело `reindex` под взятыми замками входов корпуса."""
+    from . import inlets as inlets_mod
     from .catalog import Catalog
     from .drift import archive_and_reset
     from .indexer import Indexer
@@ -767,7 +787,8 @@ def _run_reindex_locked(args: argparse.Namespace, cfg: ProjectConfig,
         return EXIT_UNAVAILABLE
 
     catalog = Catalog()
-    idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_lock(category))
+    idx = Indexer(cfg, heartbeat=lambda: catalog.touch_corpus_locks(
+        category, inlets_mod.INLETS))
     try:
         report = idx.run(with_vectors=not args.no_vectors,
                          limit_files=args.limit_files,
@@ -1606,6 +1627,24 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
         )
     if op == "graph_coverage":
         return fc.op_graph_coverage()
+    if op == "embedding_drift":
+        return fc.op_embedding_drift(
+            sample=int(getattr(args, "drift_sample", 50) or 50),
+            seed=int(getattr(args, "seed", 0) or 0),
+            threshold=(None if getattr(args, "threshold", None) is None
+                       else float(args.threshold)),
+        )
+    if op == "embedder_manifest":
+        return fc.op_embedder_manifest(
+            manifest=str(getattr(args, "manifest", "") or ""),
+            save=bool(getattr(args, "save", False)),
+        )
+    if op == "embedding_contract":
+        return fc.op_embedding_contract(
+            action=str(getattr(args, "action", "") or "check"),
+            threshold=(None if getattr(args, "threshold", None) is None
+                       else float(args.threshold)),
+        )
     if op == "ranking":
         return fc.op_ranking(
             seeds=getattr(args, "seeds", "") or "",
@@ -1635,6 +1674,7 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             baseline=str(getattr(args, "baseline", "") or ""),
             split=str(getattr(args, "split", "") or "dev"),
             seed=int(getattr(args, "seed", 0) or 0),
+            read_position=int(getattr(args, "read_position", 1) or 1),
         )
     if op == "quality_pair":
         # Парный прогон по ФИКСИРОВАННЫМ кейсам (X4). От `quality_diff` отличается
@@ -2101,6 +2141,29 @@ def cmd_usage(args: argparse.Namespace, cfg: ProjectConfig) -> int:
             print(f"за 30 дней: обращений {last30.get('calls', 0)}, "
                   f"фактов {last30.get('facts', 0)}, "
                   f"строк не читалось ~{last30.get('lines', 0)} (ОЦЕНКА)")
+        # memory-telemetry-fields (27.12.2026): блок памяти — поля и агрегаты
+        # по журналу фактов; значения фактов и секреты сюда не попадают.
+        memory = summary.get("memory") or {}
+        if memory:
+            mem_recall = memory.get("recall") or {}
+            print(f"память (fact_*): вызовов {memory.get('calls', 0)}; "
+                  f"recall {mem_recall.get('calls', 0)} "
+                  f"(пустых {mem_recall.get('empty', 0)} из "
+                  f"{mem_recall.get('answered', 0)} отвеченных, "
+                  f"доля пустых {float(mem_recall.get('empty_rate') or 0):.1%}), "
+                  f"p95 {mem_recall.get('p95_ms') if mem_recall.get('p95_ms') is not None else '—'} мс")
+            _codes = memory.get("refused_by_code") or {}
+            if _codes:
+                print("  отказы по кодам: " + ", ".join(
+                    f"{k} {v}" for k, v in _codes.items()))
+            print(f"  скрыто истёкших (expired_hidden): "
+                  f"{memory.get('expired_hidden_total') or 0}; "
+                  f"извлечено (fact_store) {memory.get('extracted', 0)}, "
+                  f"подтверждено (fact_observe) {memory.get('confirmed', 0)} — разные числа")
+            _ttl = memory.get("ttl_classes")
+            if _ttl:
+                print("  классы TTL активных фактов: " + ", ".join(
+                    f"{k} {v}" for k, v in _ttl.items()))
 
         # --- разбивка по агентам ---
         # Ответ на вопрос «какой агент использовал RAGRAF»: без этой
@@ -3547,7 +3610,10 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--table")
     pq.add_argument("--manifest", default=None,
                     help="contract_drift: путь к YAML-манифесту замысла "
-                         "(по умолчанию contracts.yaml в корне корпуса)")
+                         "(по умолчанию contracts.yaml в корне корпуса); "
+                         "embedder_manifest: путь к JSON или JSON-строка манифеста GGUF-эмбеддера")
+    pq.add_argument("--save", action="store_true",
+                    help="embedder_manifest: сохранить валидный манифест в control.sqlite")
     pq.add_argument("--declared-source", dest="source", default=None,
                     choices=["manifest", "anchors", "both"],
                     help="contract_drift: откуда берётся замысел — манифест, "
@@ -3670,6 +3736,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="факты: важность 1..10 (fact_store по умолчанию 5; fact_replace без него не меняет)")
     pq.add_argument("--order-by", dest="order_by", default="updated",
                     help="fact_recall: updated|confidence|relevance|importance")
+    pq.add_argument("--drift-sample", dest="drift_sample", type=int, default=50,
+                    help="embedding_drift: сколько чанков пробовать (1..200, по умолчанию 50)")
+    pq.add_argument("--threshold", type=float, default=None,
+                    help="embedding_drift: порог минимального косинуса (по умолчанию 0.999)")
     pq.add_argument("--seeds", default="",
                     help="ranking: семена PPR — имена/fqn через запятую (пусто — глобальный PageRank)")
     pq.add_argument("--top", type=int, default=20,
@@ -3692,6 +3762,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="bench_run: какие вопросы исполнять (по умолчанию dev)")
     pq.add_argument("--seed", dest="seed", type=int, default=0,
                     help="bench_run: зерно bootstrap (0 — константа)")
+    pq.add_argument("--read-position", dest="read_position", type=int, default=1,
+                    help="bench_run: сколько первых чанков выдачи читает модель "
+                         "для precision на позиции чтения (по умолчанию 1)")
     pq.add_argument("--offset", type=int, default=0,
                     help="skill_load: с какого символа тела читать")
     pq.add_argument("--chars", type=int, default=0,

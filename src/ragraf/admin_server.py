@@ -752,17 +752,19 @@ def reindex_project(category: str) -> dict[str, Any]:
         return {"category": category, "ok": False,
                 "error": "indexing is disabled for this development"}
     try:
+        from ragraf import inlets as inlets_mod
         from ragraf.catalog import Catalog
         from ragraf.indexer import Indexer
         from ragraf.watch import category_for
 
         lock_catalog = Catalog()
-        with lock_catalog.corpus_lock(category or category_for(cfg)) as got:
+        _cat = category or category_for(cfg)
+        with lock_catalog.corpus_lock(_cat, inlets=inlets_mod.INLETS) as got:
             if not got:
                 return {"category": category, "ok": False,
                         "error": "indexing of this development is already running"}
-            idx = Indexer(cfg, heartbeat=lambda: lock_catalog.touch_corpus_lock(
-                category or category_for(cfg)))
+            idx = Indexer(cfg, heartbeat=lambda: lock_catalog.touch_corpus_locks(
+                _cat, inlets_mod.INLETS))
             try:
                 report = idx.run(with_vectors=True)
             finally:

@@ -5,6 +5,219 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-28
+
+### Добавлено
+
+- **Паритет бэкендов эмбеддера: отпечаток бэкенда в `vec_meta` и запрет
+  смешивания.** `compute.backend_fingerprint(kind, device)` даёт
+  детерминированный отпечаток (`onnx|device=cpu|onnxruntime=1.30.0`,
+  `torch|device=cuda:0|torch=2.11.0+cu128|cuda=12.8|gpu=…`);
+  `Embedder.last_backend_fingerprint` записывает бэкенд последнего кодирования.
+  `vec_meta.backend` (DDL + догоняющая миграция) хранит отпечаток для новых
+  векторов, копии наследуют отпечаток источника, переиспользованные строки
+  сохраняют прежний, старые остаются NULL. `compute.parity_compare` измеряет
+  минимальный косинус, максимальное расхождение координат и несовпадения
+  соседей top-1/top-6 на тех же текстах; `embedding_parity` в `control.sqlite`
+  хранит подтверждённые пары; `compute.parity_allows` (порог
+  `PARITY_MIN_COSINE = 0.999`) гейтует смешивание: `op_search`/
+  `op_doc_search_levels`/`op_doc_search` сбрасывают вектор запроса с названной
+  причиной, когда бэкенд запроса отличается от бэкенда индекса без
+  подтверждённой записи паритета (лексический поиск всё равно отвечает), а
+  `indexer._build_lexvec` отказывается создавать новые векторы другим
+  бэкендом без паритета (причина в `notes`). Инструмент
+  `tools/bench_embedding_parity.py` мерит ONNX CPU, torch CPU и CUDA на одних
+  текстах, называет llama.cpp/Vulkan недоступными в RAGRAF, а `--record`
+  сохраняет пары. Проверка — `tests/test_embedding_parity.py` (43 свойства).
+  Подробности — `docs/03_implementation/EMBEDDING-PARITY.md`.
+
+- **Две ревизии входа и два замка записи (`code-docs-split`, срез 5).**
+  Замки по входам: `Catalog.corpus_lock_path(category, inlet=...)` даёт
+  `locks/<корпус>.code.lock` / `locks/<корпус>.docs.lock` (без входа остаётся
+  прежний общий замок); `acquire_corpus_lock`, `release_corpus_lock`,
+  `touch_corpus_lock`, `corpus_lock_info` и поле `inlet` в `lock_report`;
+  `corpus_lock(category, inlets=...)` берёт замки входов по порядку и при
+  отказе очередного снимает уже взятые. `watch.run_reindex(..., inlets=...)`
+  держит только замок пересобираемого входа (`watch.check` выбирает его по
+  `inlets_changed`), пути CLI index/reindex, ensure и панель берут оба.
+  Две ревизии входа: `rev_history.inlet` (`code|docs|all`; миграция в
+  `store.init_control`), карта `rev.json` `inlets: {code: rev-N, docs: rev-M}`
+  (`ControlStore.inlet_revs`), `index_status.inlets.<вход>.rev` (снимок
+  статуса 7 → 8); `ControlStore.reserve_rev` занимает номер ревизии атомарно,
+  поэтому одновременные пересборки кода и документов не берут один `rev-NNNN`;
+  пересборка только кода переносит вход документов (`Indexer._reuse_source`
+  даёт `("code", донор)`, файлы документов не читаются, `_carry_code_rows(...,
+  inlet="docs")` и `_carry_docs_layer` копируют таблицы документов). Там же:
+  `Indexer.beat()` обновляет и замок корпуса, и `rev_history.heartbeat_at`,
+  а `_progress` зовёт `beat()` — длинная стадия слияния связей CPG (замер
+  1724 с) больше не даёт другому процессу закрыть живую ревизию как
+  брошенную и перехватить «молчащий» замок. Проверка —
+  `tests/test_inlet_revisions.py`, 41 свойство.
+
+- **Doc-only пересборка без AST-прохода по коду (`code-docs-split`, срез 4).**
+  Если с активной ревизии менялся только вход «документы»
+  (`inlets.changed_inlets` даёт ровно `["docs"]`, донор `ready`, совпадают
+  `config_hash` и `extractor_versions`), `Indexer.run` берёт строки кода у
+  донора (`_code_reuse_source`, `_carry_code_rows`: file/node/edge/text_chunk/
+  web_route; `_carry_code_chunks`: чанки кода из лексики донора для
+  `_build_lexvec`) и пропускает разбор файлов входа «код» и блок `resolve`;
+  числа разрешения имён — из покрытия донора. Живой замер: rev-2198 (обычный
+  fast) 31.8 с, ast 8.412 с → rev-2199 (doc-only) 24.6 с, ast 2.960 с,
+  resolve 0 с, счётчики графа совпали (1229/9792/153480). Проверка —
+  `tests/test_doc_only_reuse.py`, 23 свойства.
+
+- **Веса каналов по входам (`channel-weights-per-inlet`).** Веса каналов слияния
+  (лексика, вектор, термины, имя символа) теперь задаются по входам
+  (`lexvec.INLET_CHANNEL_WEIGHTS`, `inlet_channel_weight`,
+  `override_channel_weights`, `search_hybrid(..., channel_weights=...)`);
+  умолчания повторяют прежние общие значения (лексика 1.0, вектор 1.0,
+  термины 0.8, имя 1.0) — поведение не изменилось. Инструмент
+  `tools/measure_channel_weights.py` (объявлен в `tools/release/manifest.toml`,
+  `oneoff_shipped_now` 367) померил `lex` 0 / 0.4 / 1.0 по входам на золотых
+  наборах (rev-2194, k=5): код — hit@5 0.8125 при 1.0 против 0.5625 при 0.4/0
+  (лексика обязательна); документы — hit@5 1.0 во всех вариантах, MRR
+  0.50 → 0.75 → 0.87 по мере снижения веса лексики до 0. Умолчания не
+  менялись; числа — в `docs/03_implementation/CHANNEL-WEIGHTS.md`. Проверка —
+  `tests/test_channel_weights.py`, 39 свойств.
+
+- **Замер бюджета документного чанка (`doc-chunk-vector-budget`).**
+  `src/ragraf/docbudget.py`: `budgets(max_tokens)` (временный общий максимум
+  бюджета, состояние восстанавливается в `finally`), `summarize` (`chunks`,
+  `vector_partial`, доля, chars, `vector_chars`, `max_chunk_chars`, по видам),
+  `rechunk` из сохранённых `document_node`, `compare_variants`. Инструмент
+  `tools/measure_doc_chunk_budget.py` (объявлен в `tools/release/manifest.toml`,
+  `oneoff_shipped_now` 366): на rev-2193 живой индекс — 5936 док-чанков и
+  9 `vector_partial` (0.15 %); пересборка узловым путём: 1200 → 36 partial,
+  950 → 0, 800 → 0 (+13 / +27 чанков). Outline-чанки Markdown/JSON используют
+  `BUDGETS["section"][0] = 500` (2100 символов), поэтому максимум 1200→950 их
+  не меняет. Проверка — `tests/test_doc_chunk_budget.py`, 14 свойств.
+
+- **Имя документа в запросе (`named-doc-boost`).** Имя файла в запросе
+  (`README.md`, `manifest.toml`, `src/ragraf/facade.py`) вырезается из
+  векторного запроса (`docname.extract`), лексический запрос его сохраняет, а
+  чанки названного файла получают `score` × 1.5 (`docname.boost`,
+  пересортировка, `why` помечен «имя документа»). Фильтра нет: при ошибочном
+  имени ничего не поднимается и выдача остаётся прежней (0 поднятых, состав и
+  порядок не меняются). `extra.named_doc_vector_without` /
+  `extra.named_doc_boost` называют факт; ошибка буста даёт только пометку в
+  `limits`. Приманки: числа `1.2`, `v1.2.3` и `README.md.bak` — не имя файла.
+  Проверка — `tests/test_named_doc_boost.py`, 24 свойства.
+
+- **Позиция чтения в `bench_run` (`rank-buckets-and-read-position`).**
+  Операция `bench_run` принимает `read_position` (CLI `--read-position`,
+  MCP-параметр `read_position`, умолчание 1): значение прокидывается в
+  `bench.run` и записывается в `config.read_position`, поэтому прогон с другой
+  позицией виден в ответе и воспроизводится; `read_position <= 0` нормализуется
+  к 1. Закрыта граница «позиция чтения в ответе bench_run фиксирована 1».
+  Проверка — `tests/test_bench_harness.py`, 140 свойств (summarise/run
+  read_position уже покрыты; 140/140).
+
+- **Контракт вывода эмбеддера: pooling, роль-метки, окно, эталон
+  (`embedding-pooling-contract`).** Операция `embedding_contract` (возможность
+  `embedding-contract`, enterprise, важность 8): на контрольном наборе из трёх
+  текстов измеряет `dimension`, `normalization` (норма 0.99..1.01),
+  `determinism` (два вызова, cos ≥ 0.999999), `role_labels` ([Q]/[D] как
+  обычный текст — контракт: НЕ добавлять метки) и `window` (текст длиннее 4000
+  символов и он же, обрезанный, дают один вектор); эталон (округлённые
+  векторы + sha256) в `control.sqlite.meta` (`embedding_contract`), `check`
+  сверяет косинус (`ok`/`changed`/`no_baseline`), `record` перезаписывает
+  эталон. CLI `query embedding_contract --action check|record [--threshold
+  0.999]`, MCP `ragraf_embedding_contract`. Проверка —
+  `tests/test_embedding_contract.py`, 18 свойств (приманки: чужая
+  размерность, ненормированный вектор, недетерминированный эмбеддер, длина
+  эталона, битая запись meta).
+
+- **Манифест GGUF/llama.cpp эмбеддера и совместимость сборок
+  (`gguf-embedder-manifest`).** Операция `embedder_manifest` (возможность
+  `gguf-embedder`, enterprise, важность 9): закрытая схема манифеста
+  (`ragraf.gguf-embedder-manifest/1`) — `gguf_sha256`, `projection_sha256`,
+  `llama_build`, `tokenizer`, `special_tokens`, `role_labels` ([Q]/[D]),
+  `pooling_query`/`pooling_doc`, `projection`, `window`, `dim`, `quant`;
+  `validate()` называет каждую проблему, `fingerprint()` — sha256 канонической
+  записи обязательных полей, `compatible()` сравнивает манифест индекса с
+  манифестом запроса, `refusal()` даёт отказ смешивать сборки; сохранённый
+  манифест живёт в `control.sqlite.meta` (`gguf_manifest`), `save=true`
+  сохраняет валидный. CLI `query embedder_manifest --manifest <файл|JSON>
+  [--save]`, инструмент `ragraf_embedder_manifest`. Проверка —
+  `tests/test_gguf_embedder_manifest.py`, 43 свойства (приманки: нет поля,
+  чужая schema, не-SHA-256, пустой квант, pooling вне списка, dim<=0/bool,
+  пустые токены, role doc отсутствует, другой квант/сборка/pooling/sha/dim/
+  метки, не объект, JSON-массив).
+
+- **Проба дрейфа эмбеддера и паспорт сборки (`embedding-drift-probe`).**
+  Операция `embedding_drift` (возможность `embedding-drift`, издание
+  enterprise, важность 9): выборка чанков активной ревизии (`sample` 1..200,
+  `seed`), пересчёт их текста текущей моделью и косинус против сохранённого
+  вектора; вердикт `ok` / `drift` / `empty` / `unavailable`, минимальный и
+  средний косинус, строки по чанкам. Паспорт сборки — модель, `model_version`
+  (SHA-256 артефакта модели; та же короткая версия пишется в
+  `vec_meta.model_version`), `artifact_sha256`, pooling, окно, backend — и
+  последняя проба пишутся в `control.sqlite.meta`; в `index_status` (живая
+  часть) видно `embedding.vector_state` = `ok` / `degraded` / `stale` /
+  `unknown`. `lexvec` хранит реально кодированный текст в `vec_embed_text`
+  (`semkey.embedding_key`), поэтому символ пробуется по смысловому ключу, а не
+  по телу; у прежнего индекса без этой таблицы символы пропускаются, а не дают
+  ложный дрейф. Длинный запрос (>4000 символов окна) назван в `limits`, а не
+  обрезан молча. Проверка — `tests/test_embedding_drift.py`, 33 свойства
+  (приманки: чужая сборка, чужая размерность, прежний индекс, чужая ревизия,
+  битая запись meta).
+
+- **Группы вопросов: аутентичные формулировки считаются отдельно
+  (`authentic-phrasing-eval-group`).** Необязательное поле `group` у вопроса
+  (slug `[a-z0-9][a-z0-9_-]{0,31}`, по умолчанию `synthetic`, если поля нет)
+  помечает вопросы, написанные так, как пишет пользователь, — они сохраняются
+  дословно (только внешняя полоса в `normalise`). `rows[].group` несёт группу,
+  `summary.groups` и `summary.by_group` дают `n`/`judged`/`unknown`/`hit`/
+  `partial`/`miss`/`hit_share` по группе, чтобы аккуратные заготовки не
+  прятали грубые вопросы; `paired_bootstrap`, `paired_sign_test` и
+  `compare_runs` принимают `group=…` и фильтруют до счёта. У вопроса без поля
+  ключа нет, поэтому `set_sha256` существующих наборов не сдвигается
+  (`bench/eval.yaml` остаётся `50e63e7e4704…`). Проверка —
+  `tests/test_bench_harness.py`, 120 свойств (22 новых).
+
+- **Ранговые корзины и точность на позиции чтения
+  (`rank-buckets-and-read-position`).** `bench.rank_bucket(rank)` отображает
+  ранг в `1` / `2-3` / `4-10` / `miss` (None, 0, >10, не число — `miss`), а
+  `bench.rank_buckets` строит по ним гистограмму; в сводке —
+  `by_kind.definition.file_rank_buckets`, `by_kind.feature.rank_buckets` и
+  общий `rank_buckets`. `judge_passage` теперь пишет `metrics.answer_at_chunk` —
+  наименьший префикс хитов, уже содержащий ответ (или None), — а
+  `summarise(rows, k, read_position=1)` сообщает `precision_at_read_position`
+  по видам (definition/file_rank, feature/rank, passage/answer_at_chunk; у
+  callpath позиции нет) и общую; старые строки passage без поля пропускаются,
+  а не считаются промахами. `run(..., read_position=…)` прокидывает позицию;
+  сигнатура операции `bench_run` не менялась (позиция 1 в ответе). Живой
+  прогон на `bench/eval.yaml`: rank_buckets {1: 3, 2-3: 4, 4-10: 2, miss: 5,
+  total: 14}, точность на позиции 1 — definition 28.6 %, feature 14.3 %,
+  общая 21.4 %. Проверка — `tests/test_bench_harness.py`, 140 свойств
+  (20 новых).
+
+- **Сигнал дрейфа источника у фактов (`stale-model-drift-signal`).** Факт
+  сообщает, изменился ли источник, из которого он записан, с `stated_at`:
+  `stale=true`, когда файл из `provenance.source_ref` имеет mtime позже
+  `stated_at` (причина называет изменение) или файла больше нет, `stale=false`,
+  когда файл на месте и не новее (проверено на деле), и `stale=null` с
+  причиной, когда проверить нельзя (внешний URL, пустая ссылка, нет
+  `stated_at`, корень корпуса неизвестен). Суффикс `:line`/`:start-end` у
+  ссылки срезается до проверки. Считается в `FactStore._row_to_fact` для обоих
+  путей recall; поля `stale`/`stale_reason` добавляются, новых операций нет.
+  Проверка — `tests/test_fact_source_stale.py`, 13 свойств.
+
+- **Поля телеметрии памяти (`memory-telemetry-fields`).** Журнал вызовов
+  (`usage_call`) получает два добавляемых столбца: `mem_expired_hidden`
+  (просроченные факты, скрытые в ответе памяти, NULL, когда не измерено) и
+  `mem_refused_code` (машинный код отказа своим полем, из `refused.code` или
+  `FactError: <code>:`; значения фактов и секреты не пишутся). В сводке
+  `usage` появляется блок `memory`: вызовы recall/отвечено/пусто/empty_rate,
+  p95 по ближайшему рангу, отказы по кодам, всего скрыто просроченных,
+  `extracted` (успешные `fact_store`) и `confirmed` (успешные `fact_observe`)
+  как два разных числа, top-10 аргументов recall с долей попаданий,
+  распределение TTL-классов активных фактов (`fact.ttl_class` теперь
+  сохраняется), подтверждённые факты (`observations >= 2`) и `not_recorded`,
+  называющий `review_state`/`scope` как поля, которых ещё нет в модели фактов.
+  `usage` печатает блок; `usage --json` несёт его под новым ключом. Проверка —
+  `tests/test_memory_telemetry_fields.py`, 28 свойств.
+
 ## [0.37.0] — 2026-12-27
 
 ### Добавлено
