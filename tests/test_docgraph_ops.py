@@ -112,13 +112,19 @@ class ScriptedTransport:
                 break
         if not name:
             name = "RAGRAF" if "RAGRAF" in text else text.strip()[:24]
+        # Второе имя — тоже ИЗ ТЕКСТА: первые слова пассажа. Имя, которого в
+        # пассаже нет, порог доказательства (neighbor-hop-discount) отвергает:
+        # сосед без своего пассажа не входит — правильное поведение, и
+        # подделка обязана его уважать, а не проверять исключение из правила.
+        words = text.split()
+        other_name = " ".join(words[:3]) if words else f"Тема {self.calls}"
         payload = {
             "entities": [
                 {"name": name, "kind": "system", "quote": quote},
-                {"name": f"Тема {self.calls}", "kind": "concept", "quote": other},
+                {"name": other_name, "kind": "concept", "quote": other},
             ],
             "relations": [
-                {"from": name, "to": f"Тема {self.calls}", "kind": "mentions",
+                {"from": name, "to": other_name, "kind": "mentions",
                  "quote": quote},
             ],
         }

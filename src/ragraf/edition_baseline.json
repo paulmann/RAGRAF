@@ -307,16 +307,24 @@
       "operations": [
         "fact_store",
         "fact_recall",
+        "fact_recall_many",
         "fact_replace",
         "fact_observe",
         "fact_forget",
         "fact_history",
+  "fact_approve",
+  "fact_reject",
+  "fact_consolidate",
+        "fact_neighbors",
         "fact_asof",
         "fact_timeline",
         "fact_supersede",
         "fact_contradictions",
         "fact_export",
-        "fact_erase"
+        "fact_erase",
+        "source_add",
+        "source_import",
+        "source_status"
       ]
     },
     {

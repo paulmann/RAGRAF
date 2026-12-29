@@ -16,7 +16,7 @@
 | компактный список | `src/ragraf/quality_traces.py:164` |
 | полная трасса | `src/ragraf/quality_traces.py:186` |
 | повтор с вердиктом | `src/ragraf/quality_traces.py:204` |
-| операция фасада `quality_trace` | `src/ragraf/facade.py:11397` |
+| операция фасада `quality_trace` | `src/ragraf/facade.py:11733` |
 | шаги сеанса и решения гейта (публичные помощники) | `src/ragraf/quality_cases.py:362`, `:361` |
 | проверка одного кейса | `src/ragraf/quality_cases.py:372` |
 | свойства | `tests/test_quality_traces.py` |

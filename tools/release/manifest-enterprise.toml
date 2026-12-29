@@ -122,6 +122,19 @@ pro_only = [
     "tests/test_skill_exchange.py",
     "tests/test_skill_http.py",
     "tests/test_skill_sign.py",
+    # Дрейф эмбеддинга (возможность embedding-drift, карточка 2 от 27.12.2026):
+    # выборка чанков, пересчёт текущей моделью, минимальный косинус и паспорт
+    # сборки. Граница издания — отсутствие файла в Community-сборке.
+    "src/ragraf/embeddrift.py",
+    "tests/test_embedding_drift.py",
+    # Контракт GGUF/llama.cpp эмбеддера (возможность gguf-embedder, карточка 3
+    # от 27.12.2026): манифест артефакта и отказ смешивать сборки.
+    "src/ragraf/ggufmanifest.py",
+    "tests/test_gguf_embedder_manifest.py",
+    # Контракт вывода эмбеддера (возможность embedding-contract, карточка 10
+    # от 27.12.2026): pooling, роль-метки, окно, эталон контрольного набора.
+    "src/ragraf/embedcontract.py",
+    "tests/test_embedding_contract.py",
 ]
 
 # Закрытые материалы поставки: документ, инвентарь прав, уровень Pro.

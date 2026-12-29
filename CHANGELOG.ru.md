@@ -5,6 +5,248 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.39.0] — 2026-12-29
+
+### Добавлено
+
+- **Проверка региона таблицы (`table-region-check`, 7/10).** Новый модуль
+  `src/ragraf/tablecheck.py` и стенд `tools/measure_table_regions.py`:
+  кроп региона таблицы через `docvisual.render` (`sheet=`, `table=N`,
+  `slide=N#table=M`), детерминированные `structural_checks` (рваные строки,
+  пустые строки/шапка, числовые ячейки), промпт для модели с изображением и
+  разбор её JSON-вердикта (`number|shift|merged_cell|missing|extra|other`);
+  `check_table` отдаёт отчёт с `discrepancies`, `verdict` и
+  `rewrites_data: false`. Поскольку `LLMClient` изображений не принимает, в
+  отчёте честная граница `vision_unavailable`, стенд даёт `structural_only`;
+  подменный vision в тесте проверяет путь с моделью. Проверка
+  `tests/test_table_region_check.py` (28 свойств, CORE); документ
+  `docs/03_implementation/TABLE-REGION-CHECK.md`; счётчик manifest
+  `oneoff_shipped_now` 376 → 377.
+
+- **Консолидация фактов: готовые выводы извне в `pending`
+  (`fact-consolidation`, 4/10).** Новая операция `fact_consolidate`
+  (`src/ragraf/facts.py`, `facade.py`, `cli.py`, `mcp_server.py`; Pro
+  `memory-facts`, +1 операция) принимает готовые кандидаты извне (модель
+  внутри ядра не вызывается) с `because_of`, проверяет существующие активные
+  основания в той же области, самоподтверждение, дубли кандидатов/занятый
+  ключ, confidence ≤ 0.7 и лимит 3 вывода за прогон; `derived_depth > 1`
+  требует `confirm_derived_depth`; `dry_run=true` по умолчанию ничего не
+  пишет, запись — только `review_state="pending"` + `source_kind="derived"`.
+  Таблицы `fact_consolidation`/`fact_basis`; вывод отзывается вместе с
+  основанием при `fact_forget`/`fact_reject`/`fact_erase`
+  (`revoked_dependents`). Проверка `tests/test_fact_consolidation.py`
+  (32 свойства); документ `docs/03_implementation/FACT-CONSOLIDATION.md`.
+
+- **Раздельные хеши контракта и формы данных (`contract-data-split`, 7/10).**
+  В `src/ragraf/pin.py` добавлены `result_shape(value)` / `shape_hash(value)`
+  (только типы и имена полей — без значений и без порядка; список
+  сворачивается в отсортированное множество форм элементов; int/float — один
+  JSON-тип `number`) и `split_hashes(root, op, sample, kind="op")` →
+  `{contract, data_shape}`. Прежние хеши контракта, таблицы пинов и пины не
+  менялись; смена нормализации/порядка ключей в образце результата меняет
+  только `data_shape`; добавление/удаление поля и смена типа меняют форму.
+  Проверка `tests/test_contract_data_split.py` (20 свойств); документ
+  `docs/03_implementation/CONTRACT-DATA-SPLIT.md`.
+
+- **Дисконт соседа за хоп по соседним корпусам (`neighbor-hop-discount`,
+  частичный срез, 7/10).** `op_neighbors` (`src/ragraf/neighbors.py`,
+  `apply_hop_discount`) каждому межкорпусному хиту ставит `weight = score ×
+  0.85` (`relation_weight`, `hop = 1`, `hop_discount`;
+  `totals.hop_discount`, `totals.rejected_no_evidence`) и при запрошенном
+  тексте оставляет только хиты со своим доказательством: непустой `snippet`
+  или блок `symbol`; без него хит не входит и назван в `limits`. При
+  `with_text=False` порог не применяется, дисконт ставится. Порядок не
+  меняется. Проверка `tests/test_neighbors_hop_discount.py` (16 свойств);
+  `tests/test_neighbors.py` зелёный; документ
+  `docs/03_implementation/DOCGRAPH-OPS.md` §2a.
+
+- **Составной `index_rev` входов корпуса (`code-docs-split`, срез 6, 9/10).**
+  `inlets.composite_rev` / `parse_composite_rev` (`src/ragraf/inlets.py`)
+  собирают и разбирают `code:rev-N/docs:rev-M` по `rev.json.inlets`; пустая
+  сторона — `-`, одинаковые ревизии не сворачиваются. `Envelope.index_rev_composite`
+  (`src/ragraf/facade.py`, `make_env`) и
+  `index_status.result.index_rev_composite` идут рядом с одиночным `index_rev`
+  (его смысл не изменён); MCP `structuredContent` получает поле с конвертом,
+  блок корпуса в MCP называет `index_rev_composite`. Живой корпус 28.12.2026:
+  `code:rev-2261/docs:rev-2263` при rev-2263. Проверка
+  `tests/test_index_rev_composite.py` (23 свойства); документ
+  `docs/03_implementation/INLET-SPLIT.md`, срез 6.
+
+- **Дисконт соседа за хоп (`neighbor-hop-discount`, 7/10).** `entity_neighbors`
+  (`src/ragraf/docgraph_ops.py`) теперь вносит соседа с весом
+  `relation_weight × 0.85**step` (хоп 1 — 0.85, хоп 2 — 0.7225, хоп 3 —
+  0.614125; возвращаются и `relation_weight`, и `hop_discount`), и только
+  когда его собственный пассаж (`document_chunk.text` связи) называет
+  соседа — точное совпадение с учётом регистра (ё/е равны) или покрытие
+  основ слов ≥ 0.5, как в `evidence.coverage`. Сосед без такого пассажа не
+  входит и не раскрывается (то, что он связывает, через него не входит);
+  отказ считается в `rejected_no_evidence`, отдельно от
+  `rejected_no_citation`. Глубина 1..3 не менялась (`HOP_DISCOUNT = 0.85`,
+  `EVIDENCE_MIN_SHARE = 0.5`); фасад/CLI/MCP/поверхность не трогались;
+  `neighbors` по соседним корпусам — один хоп и не затронут. Проверка
+  `tests/test_docgraph_hop_discount.py` (25 свойств); документ
+  `docs/03_implementation/DOCGRAPH-OPS.md` §2a.
+
+- **Покрытие гейта поверхности (`surface-gate-coverage`, 4/10).**
+  `Test-DocumentedNumbers` (`tools/Invoke-ProjectDoctrine.ps1`) теперь
+  проверяет и документы живого дерева сверх README×6: внутренний документ
+  контекста агента, `docs/03_implementation/INTEGRATION.md`,
+  `HARNESS_INTEGRATION.md`, `docs/skills/ragraf-core/SKILL.md` и
+  `reference/operations.md`; расхождения остаются ошибками. Числа обновлены
+  до 130 операций фасада / 137 инструментов MCP / 28 подкоманд CLI / 37
+  возможностей (отпечаток `1b898d57d275`).
+  `ragraf-improvement-research.html` в живом дереве отсутствует; внешние
+  вики и сайт не трогались. Проверка `tests/test_surface_gate_coverage.py`
+  (20 свойств); документ `docs/03_implementation/SURFACE-GATE-COVERAGE.md`.
+
+- **Импорт внешних источников (`fact-import-sources`, 5/10).** Реестр
+  `fact_import_source`/`fact_import_message`; операции `source_add`
+  (идемпотентна по scope+kind+locator), `source_import`, `source_status`;
+  адаптеры `file` (строка = сообщение), `mbox`, `chat-export` (JSON/JSONL),
+  `imap` регистрируется с названной сетевой границей. Утверждение — первая
+  непустая строка ≤500 знаков; кандидаты `pending`, `source_kind=stated`,
+  `source_ref=<source_id>#<message_id>`, дедупликация по
+  `sha256(kind+message_id+нормализованный текст)`; секреты отсекаются до
+  записи и считаются `skipped`; полный текст в факт не переносится.
+  Проверка `tests/test_fact_import_sources.py` (21 свойство); документ
+  `docs/03_implementation/FACT-IMPORT-SOURCES.md`.
+
+- **Граф связей фактов (`fact-edge-graph`, 5/10).** Таблица `fact_edge` с
+  закрытым словарём `about | contradicts | supports | supersedes`;
+  автоматические рёбра `about` между фактами одной области/namespace/subject
+  и `supersedes` между версиями `fact_id:vN` (из replace/observe и миграции
+  истории). `fact_neighbors` обходит 1..3 шага в пределах области, отдаёт
+  узлы/рёбра с провенансом и направлением, скрывает deleted/rejected/pending
+  счётчиками `hidden`; рёбра не пересекают границу области. Проверка
+  `tests/test_fact_edge_graph.py` (26 свойств); документ
+  `docs/03_implementation/FACT-EDGE-GRAPH.md`.
+
+- **Область видимости фактов (`fact-scope-isolation`, 6/10).** У факта
+  появился `scope_id` (проект/домен/тенант); `namespace` остаётся внутри
+  области, уникальный ключ теперь включает область. Старые строки
+  мигрируют в `default`; без явной области действует область сессии
+  (`Facade.task`/сеанс гейта, затем `RAGRAF_SCOPE`, затем `default`), а не
+  «все области». Чужая область без причины — отказ `scope_violation` без
+  раскрытия значений; cross-scope требует явной причины `cross_scope` и
+  пишет строку аудита (кто, откуда, куда, операция, зачем) в
+  `fact_scope_audit`. `fact_recall_many(scopes=[...])` возвращает раздельные
+  блоки; `fact_erase` и `fact_export` действуют в пределах области.
+  Проверка `tests/test_fact_scope.py` (27 свойств); документ
+  `docs/03_implementation/FACT-SCOPE-ISOLATION.md`.
+
+- **Фильтр периода вопроса.** `src/ragraf/period.py` разбирает явный период
+  из вопроса (прошлый/текущий месяц и квартал, Q3 2025, год, «недавно»/
+  последние N дней, сегодня/вчера, последний) в полуоткрытый ISO-интервал;
+  `doc_search` фильтрует версии документов по пересечению с `valid_from`/
+  `valid_to` (вытесненные редакции внутри периода включаются, вне периода
+  считаются в `period.filtered_out`, без даты остаются с `period_unknown`),
+  сортирует по дате для «последняя версия» и сообщает `period` плюс строку
+  в limits. Явный `asof` сильнее периода из текста; без периода ответ
+  прежний. Проверка — `tests/test_question_period.py` (36 свойств).
+
+- **Замер порога ANN (`ann-threshold-measurement`, 6/10).** Инструмент
+  `tools/measure_ann_threshold.py` на 50k/100k/500k синтетических векторах
+  384d: точный numpy 1.7/3.5/26.0 мс, sqlite-vec exact 14.3/29.4/157.0 мс,
+  IVF recall@10 0.76/0.74/0.66 при nprobe=64 (8.0/54.1 мс на 500k — выигрыша
+  против numpy exact нет; HNSW/faiss/qdrant недоступны). Проверка
+  `tests/test_ann_threshold.py` (19 свойств); документ
+  `docs/03_implementation/ANN-THRESHOLD.md`.
+- **Оценка контекстных слоёв эмбеддинга (`contextual-embedding-layer-eval`,
+  6/10).** Инструмент `tools/measure_contextual_embedding.py` на 6017
+  документных чанках RAGRAF: база Document@10 0.833/MRR 0.325; late-префикс
+  1.0/0.347; ConTra к запросу 0.833/0.256; к документу и запросу 0.667/0.232;
+  pplx-embed-v2-context в кэше модели нет. Проверка
+  `tests/test_contextual_embedding_eval.py` (9 свойств); документ
+  `docs/03_implementation/CONTEXTUAL-EMBEDDING-EVAL.md`.
+- **Абляция порога доказательства (`evidence-gate-ablation`, 6/10).**
+  Инструмент `tools/measure_evidence_gate.py` на 22 вопросах: share=0.5
+  отсекает 181 хит, из них 4 верных, recall@5 не меняется 0.5455, MRR
+  0.2775→0.2682; термины глоссария спасают 38 верных хитов, канал имён 1;
+  floor 0.2/0.3 ничего не меняет. Проверка
+  `tests/test_evidence_gate_ablation.py` (9 свойств); документ
+  `docs/03_implementation/EVIDENCE-GATE-ABLATION.md`.
+- **Память локального эмбеддера (`local-embedder-runtime-memory`, 6/10).**
+  Инструмент `tools/measure_embedder_memory.py`: загрузка 1.38 с, RSS
+  27.3→623.7 МБ (+596.4), пик 1165.7 МБ; партии 8/32/128 — 1.67/1.03/0.92
+  мс/текст, RSS до 683.8 МБ; детерминизм партий косинус 1.0; простой 3 с
+  delta 0, выгрузки по простою нет; CUDA allocated 0 (ONNX CPU ниже порога).
+  Проверка `tests/test_embedder_memory.py` (9 свойств); документ
+  `docs/03_implementation/EMBEDDER-MEMORY.md`.
+- **Карантин фактов (`fact-quarantine`, 6/10).** `fact.review_state`
+  (`pending|active|rejected`; старые строки active), по умолчанию active для
+  `stated`/`document` с source_ref и legacy-вызовов, pending для
+  derived/inferred и явных видов без источника; `fact_recall(include_pending)` и `pending_hidden`,
+  операции `fact_approve`/`fact_reject` с записью в историю, rejected скрыт и
+  не держит уникальный ключ; MCP/CLI/поверхность обновлены. Проверка
+  `tests/test_fact_quarantine.py` (12 свойств); документ
+  `docs/03_implementation/FACT-QUARANTINE.md`.
+- **Замер гейта переписывания запроса (`query-rewrite-gate`, 7/10).** Модуль
+  `src/ragraf/queryrewrite.py` (детерминированная нормализация + глоссарий,
+  `detect_leak` по добавленным путям/числам/кодоподобным идентификаторам/
+  строкам-секретам и совпадениям с хранилищем по имени записи,
+  `gate_decision` по умолчанию ВЫКЛ — только сильная модель; отказ слабой/
+  локальной, утечке, числовому вопросу и превышению бюджета токенов).
+  Инструмент `tools/measure_query_rewrite.py` на 10 вопросах RAGRAF (rev-2228,
+  top=10): auto исходный 6/10 (MRR 0.194), детерминированный 8/10 (0.253),
+  настроенная сильная LLM 6/10 (0.196) ценой ~610 мс и ~76 токенов на вопрос,
+  утечек 0; локальные 4B/35B недоступны (Ollama `127.0.0.1:11434` отказал).
+  Проверка `tests/test_query_rewrite_gate.py` (27 свойств); документ
+  `docs/03_implementation/QUERY-REWRITE-GATE.md`.
+- **Замер глубины и цены реранка (`rerank-depth-and-cost`, 7/10).** Модуль
+  `src/ragraf/rerank.py` (дешёвая feature-оценка: термы в имени/пути,
+  плотность, позиция; стоп-слова отброшены) и инструмент
+  `tools/measure_rerank_depth.py` на чистом гибридном RRF глубины 20/50/100
+  (10 вопросов RAGRAF): ни дешёвый feature-реранк (MRR 0.079→0.082 на 20,
+  хуже на 50/100), ни английский cross-encoder `ms-marco-MiniLM-L-6-v2`
+  (MRR 0.055/0.029/0.016, 50–119 мс/вопрос) не улучшают базу; существующей
+  `rerank-second-pass` в коде нет (planned). Проверка
+  `tests/test_rerank_depth.py` (18 свойств); документ
+  `docs/03_implementation/RERANK-DEPTH.md`.
+- **Абляция поиска по разделам (`section-search-ablation`, 7/10).** Модуль
+  `src/ragraf/sectioneval.py` (Evidence@k, чужие в top-1, буст заголовков,
+  голос секции, соседние чанки) и инструмент `tools/measure_section_search.py`
+  на RAGRAF eval_docs (6), RAGRAF bench (10) и MD.Scribe (12): буст заголовков
+  помогает документам (recall@1 0.167→0.333, MRR 0.458→0.597, чужих@1
+  0.833→0.667) и нейтрален коду; голос секции ничего не меняет; соседние
+  чанки поднимают Evidence@5 до 1.0, но вытесняют точные хиты; уровни
+  `doc_search_levels` ухудшают ранжирование чанков (MD.Scribe MRR 0.444→0.166).
+  По умолчанию не включено; префикс смоделирован бустом (без переиндексации).
+  Проверка `tests/test_section_search_eval.py` (20 свойств); документ
+  `docs/03_implementation/SECTION-SEARCH-ABLATION.md`.
+- **Профили точности векторов (`vector-precision-profile`, 7/10).** Модуль
+  `src/ragraf/vectorprecision.py` и инструмент
+  `tools/measure_vector_precision.py` на 14 096 активных векторах (dim 384,
+  rev-2228, хранение не менялось): f16 10.32 МБ (вдвое меньше), recall@10 1.0;
+  int8 5.22 МБ (~4×), recall@10 1.0 на вопросах и 0.998 на self-query;
+  binary 0.65 МБ ломает поиск (recall@10 0.28 / 0.485). Exact KNN против ANN —
+  отдельная карточка `ann-threshold-measurement`. Проверка
+  `tests/test_vector_precision.py` (19 свойств); документ
+  `docs/03_implementation/VECTOR-PRECISION.md`.
+- **Аудит попадания запрещённого имени в промпт
+  (`denied-name-reached-prompt-audit`, 7/10).** Модуль
+  `src/ragraf/deniedaudit.py` (унифицированный код отказа
+  `scope_denied`/`edition_denied`/`feature_unavailable`/коды фактов, не
+  раскрывающий существование; `refused_name_in_prompt` 1/0/NULL по вопросу,
+  следу промпта `served_context`, схеме/примерам, когда они доступны);
+  догоняющая колонка `usage_call.refused_name_in_prompt` через `ALTER TABLE` в
+  `try/except`; `Facade._record` заполняет два поля, не записывая имена и
+  значения. Область фактов ещё без `scope` (`fact-scope-isolation` planned);
+  `refused.scope` уже читается. Проверка `tests/test_denied_name_audit.py`
+  (24 свойства); документ `docs/03_implementation/DENIED-NAME-AUDIT.md`.
+
+### Изменено
+
+- **Второй проход реранка (`rerank-second-pass`, 6/10) — не оправдался, не
+  подключён.** Замер `feature_rerank` по top-50 гибридных кандидатов на 7
+  вопросах token-economy CONBAT и 10 вопросах RAGRAF (RAGRAF rev-2244, CONBAT
+  rev-0024, настройки те же): CONBAT top-1 0/7→0/7, hit@5 0/7→0/7, MRR
+  depth-50 0.0273→0.0420, токены 5513→4079; RAGRAF top-1 0/10→0/10, hit@5
+  2/10→1/10, MRR depth-50 0.1052→0.0721, токены 9231→8492. Выигрыша в top-1
+  нет, на RAGRAF ранжирование ухудшилось; поэтому настройка `search_rerank`,
+  поле `rerank` в ответе и вызов из `search_hybrid`/`op_search` не заведены.
+  Проверка `tests/test_rerank_second_pass.py` (6 свойств); документ
+  `docs/03_implementation/RERANK-SECOND-PASS.md`.
+
 ## [0.38.0] — 2026-12-28
 
 ### Добавлено

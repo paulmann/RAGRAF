@@ -409,6 +409,64 @@ def hash_of_kind(root: str | Path, name: str, kind: str = "op") -> str:
     return hashes_of(root, kind).get(str(name), "")
 
 
+def result_shape(value: Any) -> Any:
+    """Форма результата без значений и без порядка (contract-data-split).
+
+    Контракт операции (имя, параметры, описание) живёт в `hashes`, а поток
+    результатов меняется каждый ход. Чтобы смена данных не выглядела сменой
+    контракта, форма считается отдельно: типы и имена полей, без значений.
+    Свойства:
+      * порядок ключей словаря и порядок элементов списка не влияют (список
+        сворачивается в отсортированное множество форм элементов);
+      * смена значения не меняет форму (число 1 и 2 — оба `number`);
+      * добавление/удаление поля и смена типа (number → string, bool → number,
+        object → array) форму меняют.
+    Ограничение названо прямо: int и float — один тип `number` (в JSON это один
+    тип), а список из разнородных элементов хранит множество их форм.
+    """
+    if value is None:
+        return {"type": "null"}
+    if isinstance(value, bool):
+        return {"type": "bool"}
+    if isinstance(value, (int, float)):
+        return {"type": "number"}
+    if isinstance(value, str):
+        return {"type": "string"}
+    if isinstance(value, dict):
+        return {
+            "type": "object",
+            "fields": {
+                str(key): result_shape(item)
+                for key, item in sorted(value.items(), key=lambda kv: str(kv[0]))
+            },
+        }
+    if isinstance(value, (list, tuple, set, frozenset)):
+        forms = sorted({canonical(result_shape(item)) for item in value})
+        return {"type": "array", "items": [json.loads(form) for form in forms]}
+    return {"type": type(value).__name__}
+
+
+def shape_hash(value: Any) -> str:
+    """Хеш формы результата: `sha256` от канонической `result_shape`."""
+    return hashlib.sha256(canonical(result_shape(value)).encode("utf-8")).hexdigest()
+
+
+def split_hashes(root: str | Path, op: str, sample: Any,
+                 kind: str = "op") -> dict[str, str]:
+    """Два хеша раздельно: контракт объекта и форма данных.
+
+    `contract` — тот же хеш, что у пина (`hashes_of`), `data_shape` — форма
+    образца результата. Смена нормализации/порядка полей в потоке результатов
+    меняет только `data_shape`; смена параметра операции — только `contract`.
+    """
+    return {
+        "op": str(op),
+        "kind": str(kind),
+        "contract": hash_of_kind(root, op, kind),
+        "data_shape": shape_hash(sample),
+    }
+
+
 def ensure_schema(conn: sqlite3.Connection) -> None:
     """Создать таблицы пинов и событий в существующем журнале.
 

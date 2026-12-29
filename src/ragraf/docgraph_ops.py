@@ -44,6 +44,64 @@ MAX_LIMIT = 200
 #: Сколько адресов показывать на один факт. Один — минимум для проверяемости;
 #: три — достаточно, чтобы увидеть, что связь не единичная случайность.
 MAX_CITATIONS = 3
+#: Дисконт веса соседа за каждый хоп (neighbor-hop-discount): вес входа соседа
+#: равен весу отношения, умноженному на HOP_DISCOUNT**step.
+HOP_DISCOUNT = 0.85
+#: Порог доказательства пассажа — доля слов имени сущности в тексте пассажа
+#: (та же мера и тот же порог 0.5, что у `evidence.coverage`: основа первых
+#: пяти букв). Пассаж без имени соседа доказательством не считается.
+EVIDENCE_MIN_SHARE = 0.5
+
+
+def _fold(value: Any) -> str:
+    """Сравнение без регистра и без различия ё/е."""
+    return str(value or "").casefold().replace("ё", "е")
+
+
+def _passage_text(conn: sqlite3.Connection, rev_id: str, chunk_id: str,
+                  cache: dict[str, str]) -> str:
+    """Текст пассажа по `chunk_id` из `document_chunk` (слой, который читает извлечение).
+
+    Нет таблицы или строки — пустая строка: это отсутствие доказательства, а
+    не исключение. Кэш живёт в пределах одного обхода.
+    """
+    key = str(chunk_id or "")
+    if not key:
+        return ""
+    if key in cache:
+        return cache[key]
+    text = ""
+    try:
+        row = conn.execute(
+            "SELECT text FROM document_chunk WHERE rev_id = ? AND chunk_id = ?",
+            (rev_id, key)).fetchone()
+        if row is not None:
+            text = str(row["text"] or "")
+    except sqlite3.Error:
+        text = ""
+    cache[key] = text
+    return text
+
+
+def _passage_names_entity(name: str, norm_name: str, text: str) -> bool:
+    """Прошёл ли пассаж порог доказательства: названо ли в нём имя соседа.
+
+    Точно в нижнем регистре (ё/е приравнены) или по основе слов через
+    `evidence.coverage` не ниже `EVIDENCE_MIN_SHARE`. Иного написания
+    (синонима), которого в пассаже нет, недостаточно: связь без названного
+    соседа — вывод, а не доказательство.
+    """
+    body = _fold(text)
+    if not body:
+        return False
+    for raw in (name, norm_name):
+        needle = _fold(raw).strip()
+        if needle and needle in body:
+            return True
+    from . import evidence as _evidence
+
+    cov = _evidence.coverage(_fold(name), body)
+    return cov is not None and cov >= EVIDENCE_MIN_SHARE
 
 
 def clamp_limit(limit: int | None) -> int:
@@ -182,6 +240,7 @@ def entity_neighbors(conn: sqlite3.Connection, rev_id: str, entity: str,
             "entity": None,
             "neighbors": [],
             "rejected_no_citation": 0,
+            "rejected_no_evidence": 0,
             "truncated": False,
             "reason": (f"сущность {entity!r} в слое ревизии {rev_id} не найдена: "
                        f"её нет среди извлечённых упоминаний"),
@@ -196,19 +255,21 @@ def entity_neighbors(conn: sqlite3.Connection, rev_id: str, entity: str,
             "entity": start,
             "neighbors": themes,
             "rejected_no_citation": 0,
+            "rejected_no_evidence": 0,
             "truncated": False,
             "reason": ("" if themes else
                        "тем в слое ревизии нет: слой тем собирается этапом 5 "
                        "плана «Агентские интеграции и документный граф»"),
         }
 
-    neighbors, rejected, truncated = _walk(conn, rev_id, start["entity_id"],
-                                          depth=depth, limit=limit)
+    neighbors, rejected, rejected_evidence, truncated = _walk(
+        conn, rev_id, start["entity_id"], depth=depth, limit=limit)
     return {
         "query": {"entity": entity, "depth": depth, "kind": kind, "limit": limit},
         "entity": start,
         "neighbors": neighbors,
         "rejected_no_citation": rejected,
+        "rejected_no_evidence": rejected_evidence,
         "truncated": truncated,
         "reason": ("" if neighbors else
                    "связей у сущности нет: в слое нет ни одного отношения, "
@@ -217,13 +278,22 @@ def entity_neighbors(conn: sqlite3.Connection, rev_id: str, entity: str,
 
 
 def _walk(conn: sqlite3.Connection, rev_id: str, start_id: str, *, depth: int,
-          limit: int) -> tuple[list[dict[str, Any]], int, bool]:
-    """Обход в ширину с адресом у каждого шага. Возвращает (соседи, отказы, обрезано)."""
+          limit: int) -> tuple[list[dict[str, Any]], int, int, bool]:
+    """Обход в ширину с адресом у каждого шага.
+
+    Возвращает (соседи, отказы по адресу, отказы по доказательству, обрезано).
+    Сосед входит с весом отношения × `HOP_DISCOUNT`**step и только если его
+    собственный пассаж (`document_chunk.text` отношения) называет его имя —
+    прошёл порог доказательства. Сосед без доказательства не входит и не
+    раскрывается: то, на что он ссылается, по этому пути тоже не входит.
+    """
     seen: set[str] = {start_id}
     frontier: list[str] = [start_id]
     out: list[dict[str, Any]] = []
     rejected = 0
+    rejected_evidence = 0
     truncated = False
+    texts: dict[str, str] = {}
 
     for step in range(1, depth + 1):
         next_frontier: list[str] = []
@@ -241,7 +311,7 @@ def _walk(conn: sqlite3.Connection, rev_id: str, start_id: str, *, depth: int,
                 if other in seen:
                     continue
                 other_row = conn.execute(
-                    "SELECT name, kind, mentions FROM entity "
+                    "SELECT name, norm_name, kind, mentions FROM entity "
                     "WHERE rev_id = ? AND entity_id = ?", (rev_id, other)
                 ).fetchone()
                 if other_row is None:
@@ -261,8 +331,20 @@ def _walk(conn: sqlite3.Connection, rev_id: str, start_id: str, *, depth: int,
                 if not citation["path"] or not citation["start_line"]:
                     rejected += 1
                     continue
+                # neighbor-hop-discount: сосед входит, только если его
+                # собственный пассаж называет его имя (порог доказательства).
+                # Отвергнутый сосед не входит и не раскрывается: дальше по
+                # этому пути ничего не обходится.
+                passage = _passage_text(conn, rev_id, citation["chunk_id"], texts)
+                if not _passage_names_entity(str(other_row["name"]),
+                                             str(other_row["norm_name"] or ""),
+                                             passage):
+                    rejected_evidence += 1
+                    continue
                 seen.add(other)
                 next_frontier.append(other)
+                raw_weight = float(row["weight"] or 1.0)
+                factor = HOP_DISCOUNT ** step
                 out.append({
                     "entity_id": other,
                     "name": str(other_row["name"]),
@@ -270,7 +352,9 @@ def _walk(conn: sqlite3.Connection, rev_id: str, start_id: str, *, depth: int,
                     "mentions": int(other_row["mentions"] or 0),
                     "relation": str(row["kind"]),
                     "direction": "out" if outgoing else "in",
-                    "weight": float(row["weight"] or 1.0),
+                    "weight": round(raw_weight * factor, 6),
+                    "relation_weight": raw_weight,
+                    "hop_discount": HOP_DISCOUNT,
                     "step": step,
                     "via": current,
                     "citations": [citation],
@@ -279,11 +363,11 @@ def _walk(conn: sqlite3.Connection, rev_id: str, start_id: str, *, depth: int,
                 })
                 if len(out) >= limit:
                     truncated = True
-                    return out, rejected, truncated
+                    return out, rejected, rejected_evidence, truncated
         frontier = next_frontier
         if not frontier:
             break
-    return out, rejected, truncated
+    return out, rejected, rejected_evidence, truncated
 
 
 def _themes_of(conn: sqlite3.Connection, rev_id: str, entity_id: str,

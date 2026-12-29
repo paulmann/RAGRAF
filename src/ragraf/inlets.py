@@ -96,3 +96,39 @@ def changed_inlets(
     exp_hash = inlet_hashes(exp)
     act_hash = inlet_hashes(act)
     return [name for name in INLETS if exp_hash[name] != act_hash[name]]
+
+
+def composite_rev(inlet_revs: dict[str, str] | None, fallback: str = "") -> str:
+    """Составная ревизия корпуса: `code:rev-N/docs:rev-M` (срез 6).
+
+    Карта ревизий входов приходит из `rev.json.inlets` (или из `inlet_revs()`);
+    `fallback` — последняя запечатанная ревизия, если карты нет (старая
+    ревизия до разделения входов): тогда оба входа называют её. Пустая
+    сторона пишется `-`, обе пустые — пустая строка. Одинаковые номера не
+    сворачиваются в одну: составная запись отвечает на вопрос, КАКАЯ ревизия
+    пересобирала каждый вход, и сравнение двух корпусов не должно зависеть от
+    случайного совпадения чисел.
+    """
+    revs = inlet_revs or {}
+    code = str(revs.get(INLET_CODE) or "")
+    docs = str(revs.get(INLET_DOCS) or "")
+    if not code and not docs:
+        code = docs = str(fallback or "")
+    if not code and not docs:
+        return ""
+    return f"code:{code or '-'}/docs:{docs or '-'}"
+
+
+def parse_composite_rev(text: str) -> dict[str, str]:
+    """Обратное разложение `code:rev-N/docs:rev-M` в `{code, docs}`.
+
+    Строка, не похожая на составную, не роняет разбор: неизвестные части
+    пропускаются, пустая сторона (`-` или пусто) даёт пустую строку.
+    """
+    out = {INLET_CODE: "", INLET_DOCS: ""}
+    for part in str(text or "").split("/"):
+        name, sep, rev = part.partition(":")
+        name, rev = name.strip(), rev.strip()
+        if sep and name in out and rev != "-":
+            out[name] = rev
+    return out

@@ -217,6 +217,11 @@ class CallRecord:
     # фактов и секреты сюда не пишутся.
     mem_expired_hidden: int | None = None
     mem_refused_code: str = ""
+    # denied-name-reached-prompt-audit (28.12.2026): попало ли имя
+    # запрещённого объекта в model-visible текст (вопрос/промпт/схему/примеры).
+    # None — отказ не измерялся (не было отказа либо имени объекта нет); 0/1 —
+    # измерено. Значения и сами имена в журнал не пишутся.
+    refused_name_in_prompt: int | None = None
 
     @property
     def est_tokens(self) -> int:
@@ -378,11 +383,11 @@ def memory_summary(conn: sqlite3.Connection, where: str = "",
             "классу TTL (ttl_class на строке, с 27.12.2026; старые строки — "
             "«(без класса)») и подтверждённые наблюдением (observations >= 2); "
             "None — таблицы fact в базе нет"),
-        "not_recorded": ["review_state", "scope"],
+        "not_recorded": [],
         "not_recorded_means": (
-            "полей review_state (карантин) и scope (видимость) в модели фактов "
-            "ещё нет — отдельные идеи fact-quarantine и fact-scope-isolation; "
-            "поэтому и cross-scope отказы не считаются"),
+            "поля review_state и scope_id есть в модели фактов (28.12.2026); "
+            "отказы scope_violation попадают в refused_by_code, значения "
+            "области в телеметрию не пишутся"),
         "values_logged": False,
         "note": ("в телеметрию попадают числа и машинный код отказа; значения "
                  "фактов и секреты не пишутся"),
@@ -640,7 +645,8 @@ class Telemetry:
                 pass
         # memory-telemetry-fields (27.12.2026): поля памяти в журнале вызовов.
         for column, ddl in (("mem_expired_hidden", "INTEGER"),
-                            ("mem_refused_code", "TEXT")):
+                            ("mem_refused_code", "TEXT"),
+                            ("refused_name_in_prompt", "INTEGER")):
             try:
                 self.control.conn.execute(
                     f"ALTER TABLE usage_call ADD COLUMN {column} {ddl}")
@@ -808,8 +814,8 @@ class Telemetry:
                        arg_hash, arg_digest, token_id, token_label,
                        stale, missed, observed_hash, served_context, input_source,
                        phase, query_id, accepted, hits, exit,
-                       mem_expired_hidden, mem_refused_code)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       mem_expired_hidden, mem_refused_code, refused_name_in_prompt)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.session_id,
                 time.time(),
@@ -852,6 +858,8 @@ class Telemetry:
                 None if rec.exit_code is None else int(rec.exit_code),
                 None if rec.mem_expired_hidden is None else int(rec.mem_expired_hidden),
                 (rec.mem_refused_code or "").strip() or None,
+                (None if rec.refused_name_in_prompt is None
+                 else (1 if int(rec.refused_name_in_prompt) else 0)),
             ),
         )
 

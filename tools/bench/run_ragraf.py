@@ -140,7 +140,12 @@ def prepare(args, bench_dir: pathlib.Path, work: pathlib.Path) -> int:
     for name, corpus_file, questions_file in sources(bench_dir, args.source):
         for record in split_corpus(name, corpus_file):
             corpus_name = record["corpus_name"]
-            if corpus_name in manifest["corpora"] and not args.no_index:
+            if (corpus_name in manifest["corpora"]
+                    and manifest["corpora"][corpus_name].get("indexed")
+                    and not args.no_index):
+                # Неудачная индексация повторяется: раньше запись «есть, но не
+                # индексирована» тоже пропускалась, и корпус оставался без
+                # индекса навсегда (замер 28.12.2026: 4 книги novel).
                 continue
             target = work / "corpora" / corpus_name
             target.mkdir(parents=True, exist_ok=True)
@@ -209,6 +214,11 @@ def run_corpus(corpus_name: str, entry: dict, client, llm_state: dict,
     facade = Facade(cfg, tool="dev", agent="RAGRAF-Bench", agent_kind="internal",
                     task="graphrag-bench-harness", telemetry=False, watch=False)
     queue = read_json(pathlib.Path(entry["questions_file"]))
+    # Один файл вопросов может обслуживать несколько корпусов (novel: 20 книг,
+    # 2 010 вопросов; `source` вопроса — имя книги). Без отбора каждая книга
+    # прогоняла бы вопросы всех соседних книг.
+    if any(str(q.get("source") or "") for q in queue):
+        queue = [q for q in queue if str(q.get("source") or "") == corpus_name]
     if args.limit:
         queue = queue[:args.limit]
     rows, answered = [], 0

@@ -486,7 +486,15 @@ class CpgTelemetry:
 
         stats = proc_lifecycle.process_stats(pid, include_children=True) if pid else {}
         now = time.monotonic()
-        self._last_stats = dict(stats or {})
+        # Снимок живого процесса хранится для итоговой записи. Сэмпл, снятый
+        # после выхода процесса (гонка между `proc.poll()` и остановкой
+        # снимающего потока), видит «хвост»: дескрипторов нет, потоков нет.
+        # Такой снимок не должен затирать последние живые числа: иначе итог
+        # сообщает 0 дескрипторов и 0 потоков у процесса, который только что
+        # честно работал (замер 29.12.2026: test_cpg_telemetry.py, «дескрипторы
+        # посчитаны 0»). Живой процесс всегда имеет хотя бы один поток.
+        if int(stats.get("threads") or 0) > 0:
+            self._last_stats = dict(stats)
         cpu = float(stats.get("cpu_sec") or 0.0)
         cpu_delta = max(0.0, cpu - self._cpu_prev) if self._cpu_prev_at else 0.0
         span = (now - self._cpu_prev_at) if self._cpu_prev_at else 0.0

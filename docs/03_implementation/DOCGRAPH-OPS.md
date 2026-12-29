@@ -17,7 +17,7 @@
 
 | Операция | Вход | Что в ответе |
 |---|---|---|
-| `entity_neighbors` | `entity` (имя или `entity_id`), `depth` 1..3, `kind` (`entity`/`theme`), `limit` 1..200 | `entity`, `neighbors[]`: `entity_id`, `name`, `kind`, `relation`, `direction`, `weight`, `step`, `via`, `citations[]`, `entity_citations[]`; `rejected_no_citation`, `truncated` |
+| `entity_neighbors` | `entity` (имя или `entity_id`), `depth` 1..3, `kind` (`entity`/`theme`), `limit` 1..200 | `entity`, `neighbors[]`: `entity_id`, `name`, `kind`, `relation`, `direction`, `weight` (эффективный, ×0.85 за хоп), `relation_weight`, `hop_discount`, `step`, `via`, `citations[]`, `entity_citations[]`; `rejected_no_citation`, `rejected_no_evidence`, `truncated` |
 | `doc_relations` | `doc` (путь) либо `entity` (имя или id), `limit` 1..200 | `pairs[]`: `from`, `to`, `shared`, `via_entities[]` (с именами), `citations[]` со `side=from|to`; `rejected_no_citation`, `truncated` |
 
 Адрес — `path:start_line-end_line` в поле `locator`, плюс `chunk_id` и смещения
@@ -28,6 +28,54 @@
 одной стороны и утверждение с другой — это ровно тот дефект, ради которого слой
 заведён, только наоборот. Факт, у которого адреса нет, отбрасывается и считается в
 `rejected_no_citation` (проверяется подсадкой в испорченный слой).
+
+## 2a. Сосед: дисконт за хоп и порог доказательства (neighbor-hop-discount, 28.12.2026)
+
+Сосед по ссылке входит с весом **0.85 за каждый хоп** и только если его
+собственный пассаж прошёл порог доказательства (`docgraph_ops._walk`):
+
+- **Вес.** `weight` в ответе — вес входа: вес отношения × `HOP_DISCOUNT`**step,
+  где `HOP_DISCOUNT = 0.85`: hop 1 — 0.85, hop 2 — 0.7225, hop 3 — 0.614125.
+  Исходный вес отношения — в `relation_weight`, сам дисконт — в `hop_discount`.
+  Глубина по-прежнему 1..3 (`MAX_DEPTH = 3`): «hop 2–3 не дальше».
+- **Пассаж.** Собственный пассаж соседа — текст `document_chunk.text` по
+  `(rev_id, chunk_id)` отношения (тот же слой, что читает извлечение
+  `docgraph_extract.py`). Пассаж проходит порог, если называет имя соседа:
+  точное вхождение в нижнем регистре (ё и е приравнены), либо доля слов имени
+  в пассаже не ниже 0.5 по основе первых пяти букв (`evidence.coverage`,
+  порог `EVIDENCE_MIN_SHARE = 0.5`). Короткие имена («API») проходят только
+  по точному вхождению.
+- **Отказ.** Пассажа нет (нет строки `document_chunk` или таблицы) или имя в
+  нём не названо — сосед не входит и **не раскрывается**: то, на что он
+  ссылается, по этому пути тоже не входит (не попадает в `seen` и в
+  очередь обхода). Отказ считается в отдельном `rejected_no_evidence` и не
+  смешивается с `rejected_no_citation` (адрес проверяется первым).
+
+Границы: порог доказательства — про имя соседа в его пассаже, а не про
+релевантность вопросу (вопроса у операции нет); имя, переданное моделью
+синонимом, которого в пассаже нет, отсекается — это названная граница, а не
+дефект. `weight` — поле ответа; порядок выдачи и ранжирование поиска не
+меняются.
+
+**Срез 28.12.2026: `op_neighbors` (межкорпусный, один хоп).** Тот же дисконт
+и порог применены к соседним КОРПУСАМ (`src/ragraf/neighbors.py`,
+`apply_hop_discount`, `HOP_DISCOUNT = 0.85`): каждый хит получает
+`relation_weight` (исходный score), `weight = score × 0.85`, `hop = 1`,
+`hop_discount = 0.85`; `totals.hop_discount` и `totals.rejected_no_evidence`.
+При `with_text=True` хит без непустого `snippet` и без блока `symbol` (имя,
+по которому он найден) не входит — считается в `rejected_no_evidence` и
+назван в `limits`; при `with_text=False` текст не запрашивался — порог не
+применяется, дисконт ставится. Порядок выдачи не меняется (множитель один).
+Проверка — `tests/test_neighbors_hop_discount.py` (16 свойств);
+`tests/test_neighbors.py` — зелёный.
+
+Проверка — `tests/test_docgraph_hop_discount.py` (25 свойств): дисконт на
+hop 1/2/3 и вес отношения 2.0 (1.445 на hop 2), отказ без имени в пассаже,
+отказ без строки и без таблицы `document_chunk` (не исключение), цепочка через
+отвергнутого соседа не идёт, ё/е и словоформа («ёмкости бака» → «Ёмкость-Бак»),
+короткое имя, отдельный счётчик `rejected_no_citation`, детерминизм.
+`tests/test_docgraph_ops.py` (63 проверки) — зелёный; подделка «второе имя» в
+нём берёт имя из текста пассажа, как и должна честная модель.
 
 ## 3. Гейт изданий
 
@@ -76,7 +124,8 @@ python tools/ragraf.py -p config/ragraf.yaml query doc_relations --name RAGRAF -
 ## 7. Проверка
 
 `tests/test_docgraph_ops.py` — 63 проверки, группа `core`, песочница в `%TEMP%`,
-поддельный транспорт вместо сети.
+поддельный транспорт вместо сети. `tests/test_docgraph_hop_discount.py` — 25
+проверок по дисконту за хоп и порогу доказательства (§2a), тоже группа `core`.
 
 | Подсадка | Провалов |
 |---|---|

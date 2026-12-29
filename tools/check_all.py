@@ -100,6 +100,24 @@ CORE = [
     "test_doc_chunk_budget.py",
     "test_channel_weights.py",
     "test_doc_only_reuse.py",
+    # 28.12.2026: замеры пяти карточек (rewrite, rerank, section ablation,
+    # vector precision) и аудит отказа denied-name. Наборы герметичны.
+    "test_query_rewrite_gate.py", "test_rerank_depth.py",
+    "test_section_search_eval.py", "test_vector_precision.py",
+    "test_denied_name_audit.py",
+    "test_ann_threshold.py", "test_contextual_embedding_eval.py",
+    "test_evidence_gate_ablation.py", "test_embedder_memory.py",
+    "test_fact_quarantine.py",
+    "test_fact_scope.py",
+    "test_rerank_second_pass.py",
+    "test_fact_edge_graph.py",
+    # Консолидация фактов (fact-consolidation, 28.12.2026): fact_consolidate
+    # принимает готовые выводы (без модели в ядре), проверяет because_of, запрет
+    # самоподтверждения, лимит 1..3, derived_depth > 1; пишет только pending;
+    # вывод отзывается вместе с основанием (forget/reject/erase). В памяти.
+    "test_fact_consolidation.py",
+    "test_fact_import_sources.py",
+    "test_surface_gate_coverage.py",
     # PageRank/PPR по графу кода (graph-ranking-ppr): PPR от семян, reverse,
     # висячие узлы, согласие torch/python. Набор герметичен.
     "test_graph_rank.py",
@@ -123,6 +141,18 @@ CORE = [
     # code/docs независимы, rev_history.inlet и rev.json.inlets, правка только
     # кода переносит документный слой без чтения документов. Временный корпус.
     "test_inlet_revisions.py",
+    # Составной index_rev `code:rev-N/docs:rev-M` (code-docs-split, срез 6):
+    # конверт и index_status несут составную ревизию рядом с одиночной;
+    # doc-only пересборка расходится по входам. Временный корпус.
+    "test_index_rev_composite.py",
+    # Пин контракта отдельно от формы данных (contract-data-split, 28.12.2026):
+    # result_shape/shape_hash/split_hashes — значения и порядок не влияют,
+    # добавление/удаление поля и смена типа меняют форму. Герметичный.
+    "test_contract_data_split.py",
+    # Сверка разобранной таблицы с картинкой региона (table-region-check):
+    # структурные проверки (ragged/empty/header), промпт и разбор ответа
+    # модели, честная граница vision_unavailable, живой кроп XLSX docvisual.
+    "test_table_region_check.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",
@@ -289,6 +319,14 @@ CORE = [
     # инструментов MCP, их описания и обработчики совпадают; проход извлечения
     # закрыт той же возможностью, что и чтение.
     "test_docgraph_ops.py",
+    # neighbor-hop-discount (28.12.2026): сосед входит с весом 0.85 за хоп и
+    # только если его собственный пассаж (document_chunk.text) называет его имя;
+    # сосед без пассажа не входит и не раскрывается, отказ — rejected_no_evidence.
+    "test_docgraph_hop_discount.py",
+    # Межкорпусные соседи (neighbor-hop-discount, срез 28.12.2026): один хоп —
+    # вес хита × 0.85 и порог собственного доказательства (сниппет или symbol);
+    # хит без доказательства не входит и считается в rejected_no_evidence.
+    "test_neighbors_hop_discount.py",
     # Этап 3.1 (01.11.2026): числа навыка сверяются с кодом. Набор появился из
     # измеренного дефекта: навык заявлял «39 операций / 41 инструмент» при 64 и 71,
     # а правило чисел в check_skill_variants.py применялось только к копиям файлов
@@ -377,6 +415,9 @@ CORE = [
     "test_ensure_missing_index.py",
     # 25.12.2026: реестр сверяется с фактическим индексом (catalog_mismatch).
     "test_registry_index_consistency.py",
+    # 28.12.2026: период из вопроса (прошлый месяц/квартал, Q3 2025, год, недавно)
+    # фильтрует doc_search по интервалу действия документа.
+    "test_question_period.py",
 ]
 
 #: Нужны другие корпуса на этой машине (путь и наличие — не наша зона).

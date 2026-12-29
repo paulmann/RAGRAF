@@ -698,6 +698,47 @@ pattern = "tests/test_contracts.py"
 state = "active"
 why = "проверка закрытого модуля Enterprise: импортирует src/ragraf/contracts.py, которого в Community нет"
 
+# ---------------------------------------------------------------------------
+# Закрытые модули Enterprise: дрейф эмбеддинга, манифест GGUF-эмбеддера и
+# контракт вывода эмбеддера (карточки 2, 3, 10 от 27.12.2026).
+#
+# Граница издания — ОТСУТСТВИЕ КОДА: операции `embedding_drift`,
+# `embedder_manifest`, `embedding_contract` объявлены в общем `facade.py` и
+# берут модуль через `_feature_module`, поэтому в Community-сборке отвечают
+# отказом с причиной. Возврат в закрытую поставку объявлен в
+# `tools/release/manifest-enterprise.toml` полем `pro_only`.
+# ---------------------------------------------------------------------------
+
+[[exclude]]
+pattern = "src/ragraf/embeddrift.py"
+state = "active"
+why = "закрытый модуль закрытой поставки: дрейф индекса и сборки эмбеддера (возможность embedding-drift). Операция op_embedding_drift объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module; возвращается объявлением pro_only в manifest-enterprise.toml"
+
+[[exclude]]
+pattern = "tests/test_embedding_drift.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.embeddrift, которого в Community нет"
+
+[[exclude]]
+pattern = "src/ragraf/ggufmanifest.py"
+state = "active"
+why = "закрытый модуль закрытой поставки: контракт GGUF/llama.cpp эмбеддера (возможность gguf-embedder). Операция op_embedder_manifest объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module; возвращается объявлением pro_only в manifest-enterprise.toml"
+
+[[exclude]]
+pattern = "tests/test_gguf_embedder_manifest.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.ggufmanifest, которого в Community нет"
+
+[[exclude]]
+pattern = "src/ragraf/embedcontract.py"
+state = "active"
+why = "закрытый модуль закрытой поставки: контракт вывода эмбеддера (возможность embedding-contract). Операция op_embedding_contract объявлена в facade.py (общий код) и на Community получает отказ слоя изданий, а в сборке без файла — отказ _feature_module; возвращается объявлением pro_only в manifest-enterprise.toml"
+
+[[exclude]]
+pattern = "tests/test_embedding_contract.py"
+state = "active"
+why = "проверка закрытого модуля: импортирует ragraf.embedcontract, которого в Community нет"
+
 [[exclude]]
 pattern = "tests/test_external_access.py"
 state = "active"
@@ -904,7 +945,21 @@ gate = "tools/Invoke-ProjectDoctrine.ps1"
 # каналов слияния по входам code/docs: lex_weight 0 / 0.4 / 1.0 на золотых
 # наборах bench/eval.yaml и bench/eval_docs.yaml; класс measure_, разовый
 # замер, в ворота не входит).
-oneoff_shipped_now = 368
+# 28.12.2026: 372 — добавлены tools/measure_query_rewrite.py,
+# tools/measure_rerank_depth.py, tools/measure_section_search.py,
+# tools/measure_vector_precision.py (замеры пяти карточек 14j: гейт rewrite,
+# глубина реранка, абляция разделов, профили точности векторов; класс
+# measure_, разовые замеры, в ворота не входят).
+# 28.12.2026: 376 — добавлены tools/measure_ann_threshold.py,
+# tools/measure_contextual_embedding.py, tools/measure_evidence_gate.py,
+# tools/measure_embedder_memory.py (пакет 2 от 28.12: ANN-порог, контекстные
+# слои, абляция порога доказательства, память эмбеддера; класс measure_,
+# разовые замеры, в ворота не входят).
+# 28.12.2026: 377 — добавлен tools/measure_table_regions.py (стенд
+# table-region-check: кроп региона таблицы XLSX через docvisual, структурные
+# проверки разобранных строк и честная граница vision; класс measure_,
+# разовый замер, в ворота не входит).
+oneoff_shipped_now = 377
 note = """Разовый инструмент объявлен группой темы; класс рабочего определяется
 достижимостью от гейта, поэтому «рабочий по имени» невозможен по построению."""
 

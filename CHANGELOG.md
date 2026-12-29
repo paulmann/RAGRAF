@@ -5,6 +5,234 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.39.0] — 2026-12-29
+
+### Added
+
+- **Table region check (`table-region-check`, 7/10).** New module
+  `src/ragraf/tablecheck.py` and stand `tools/measure_table_regions.py`:
+  crops the table REGION via `docvisual.render` (`sheet=`, `table=N`,
+  `slide=N#table=M`), runs deterministic `structural_checks` (ragged rows,
+  empty rows/header, numeric cells), builds the vision prompt and parses the
+  model's JSON verdict (`number|shift|merged_cell|missing|extra|other`);
+  `check_table` returns a report with `discrepancies`, `verdict` and
+  `rewrites_data: false`. Since `LLMClient` accepts no images, the report
+  states the boundary `vision_unavailable` and the stand gives
+  `structural_only`; the test's fake vision covers the model path. Check
+  `tests/test_table_region_check.py` (28 properties, CORE); document
+  `docs/03_implementation/TABLE-REGION-CHECK.md`; manifest tool count
+  `oneoff_shipped_now` 376 → 377.
+
+- **Fact consolidation: external conclusions in `pending` (`fact-consolidation`,
+  4/10).** New operation `fact_consolidate` (`src/ragraf/facts.py`,
+  `facade.py`, `cli.py`, `mcp_server.py`; Pro `memory-facts`, +1 operation)
+  accepts ready candidates from outside (no model inside the core) with
+  `because_of`, checks existing active bases in the same scope, self-
+  confirmation, duplicate candidates/active keys, confidence ≤ 0.7 and the
+  limit of 3 outputs per run, requires `confirm_derived_depth` for
+  `derived_depth > 1`; `dry_run=true` by default writes nothing, a write stores
+  only `review_state="pending"` + `source_kind="derived"`. Tables
+  `fact_consolidation`/`fact_basis`; conclusions are revoked with their basis
+  on `fact_forget`/`fact_reject`/`fact_erase` (`revoked_dependents`). Check
+  `tests/test_fact_consolidation.py` (32 properties); document
+  `docs/03_implementation/FACT-CONSOLIDATION.md`.
+
+- **Contract and data-shape hashes split (`contract-data-split`, 7/10).**
+  `src/ragraf/pin.py` gains `result_shape(value)` / `shape_hash(value)` (types
+  and field names only — no values, no order; lists reduce to the sorted set
+  of item shapes; int/float are one JSON `number`) and
+  `split_hashes(root, op, sample, kind="op")` returning `{contract,
+  data_shape}`. Existing contract hashes, pin tables and pins are unchanged;
+  changing normalisation/key order in a result sample changes only
+  `data_shape`; adding/removing a field or changing a type changes the shape.
+  Check `tests/test_contract_data_split.py` (20 properties); document
+  `docs/03_implementation/CONTRACT-DATA-SPLIT.md`.
+
+- **Neighbor hop discount across corpora (`neighbor-hop-discount`, partial
+  slice, 7/10).** `op_neighbors` (`src/ragraf/neighbors.py`,
+  `apply_hop_discount`) now gives every cross-corpus hit `weight = score ×
+  0.85` (`relation_weight`, `hop = 1`, `hop_discount`; `totals.hop_discount`,
+  `totals.rejected_no_evidence`) and keeps only hits with their own evidence
+  when text is requested: a non-empty `snippet` or a `symbol` block; a hit
+  without either is not entered and is named in `limits`. With
+  `with_text=False` the floor is not applied, the discount is. Order is
+  unchanged. Check `tests/test_neighbors_hop_discount.py` (16 properties);
+  `tests/test_neighbors.py` green; document
+  `docs/03_implementation/DOCGRAPH-OPS.md` §2a.
+
+- **Composite `index_rev` for corpus inlets (`code-docs-split`, slice 6,
+  9/10).** `inlets.composite_rev` / `parse_composite_rev`
+  (`src/ragraf/inlets.py`) build and split `code:rev-N/docs:rev-M` from
+  `rev.json.inlets`; an empty side is `-`, equal revisions stay composite.
+  `Envelope.index_rev_composite` (`src/ragraf/facade.py`, `make_env`) and
+  `index_status.result.index_rev_composite` carry it next to the single
+  `index_rev` (unchanged meaning); MCP `structuredContent` receives it with
+  the envelope and the corpus block names `index_rev_composite`. Live corpus
+  28.12.2026: `code:rev-2261/docs:rev-2263` at rev-2263. Check
+  `tests/test_index_rev_composite.py` (23 properties); document
+  `docs/03_implementation/INLET-SPLIT.md` slice 6.
+
+- **Neighbor hop discount (`neighbor-hop-discount`, 7/10).** `entity_neighbors`
+  (`src/ragraf/docgraph_ops.py`) now enters a neighbor with weight
+  `relation_weight × 0.85**step` (hop 1 0.85, hop 2 0.7225, hop 3 0.614125;
+  `relation_weight` and `hop_discount` are returned too) and only when its own
+  passage (`document_chunk.text` of the relation) names the neighbor — exact
+  case-folded match (ё/е equal) or word-stem coverage ≥ 0.5 as in
+  `evidence.coverage`. A neighbor without such a passage is not entered and is
+  not expanded (what it links to does not enter through it); the refusal is
+  counted in `rejected_no_evidence`, separate from `rejected_no_citation`.
+  Depth 1..3 is unchanged (`HOP_DISCOUNT = 0.85`, `EVIDENCE_MIN_SHARE = 0.5`);
+  no facade/CLI/MCP/surface change; `neighbors` across corpora is one hop and
+  untouched. Check `tests/test_docgraph_hop_discount.py` (25 properties);
+  document `docs/03_implementation/DOCGRAPH-OPS.md` §2a.
+
+- **Surface gate coverage (`surface-gate-coverage`, 4/10).**
+  `Test-DocumentedNumbers` (`tools/Invoke-ProjectDoctrine.ps1`) now checks
+  live-tree docs beyond README×6: the internal agent-context document,
+  `docs/03_implementation/INTEGRATION.md`, `HARNESS_INTEGRATION.md`,
+  `docs/skills/ragraf-core/SKILL.md` and `reference/operations.md`; mismatches
+  stay errors. Numbers refreshed to 130 facade ops / 137 MCP tools / 28 CLI
+  subcommands / 37 capabilities (surface fingerprint `1b898d57d275`).
+  `ragraf-improvement-research.html` is absent from the live tree; external
+  wiki/site untouched. Check `tests/test_surface_gate_coverage.py`
+  (20 properties); document `docs/03_implementation/SURFACE-GATE-COVERAGE.md`.
+
+- **Fact import sources (`fact-import-sources`, 5/10).** Registry
+  `fact_import_source`/`fact_import_message`; `source_add` (idempotent by
+  scope+kind+locator), `source_import`, `source_status`; adapters `file`
+  (line per message), `mbox`, `chat-export` (JSON/JSONL), `imap` registered
+  with a named network boundary. Claims are first non-empty line ≤500 chars;
+  candidates are `pending`, `source_kind=stated`,
+  `source_ref=<source_id>#<message_id>`, dedup by
+  `sha256(kind+message_id+normalized text)`; secrets are filtered before
+  storage and counted skipped; full text is not copied into facts. Check
+  `tests/test_fact_import_sources.py` (21 properties); document
+  `docs/03_implementation/FACT-IMPORT-SOURCES.md`.
+
+- **Fact edge graph (`fact-edge-graph`, 5/10).** Table `fact_edge` with closed
+  `about | contradicts | supports | supersedes`; automatic `about` edges between
+  facts of one scope/namespace/subject and `supersedes` edges between versions
+  `fact_id:vN` (from replace/observe and history backfill). `fact_neighbors`
+  traverses 1..3 hops within one scope, returns nodes/edges with provenance and
+  direction, hides deleted/rejected/pending nodes with `hidden` counts; edges
+  never cross a scope. Check `tests/test_fact_edge_graph.py` (26 properties);
+  document `docs/03_implementation/FACT-EDGE-GRAPH.md`.
+
+- **Fact scope isolation (`fact-scope-isolation`, 6/10).** Facts carry
+  `scope_id` (project/domain/tenant); `namespace` stays inside the scope and
+  the unique key now includes the scope. Old rows migrate to `default`; no
+  explicit scope means the session scope (`Facade.task`/gate session, then
+  `RAGRAF_SCOPE`, then `default`), never all scopes. A foreign scope without a
+  reason is refused with `scope_violation` without revealing values;
+  cross-scope requires the explicit `cross_scope` reason and writes an audit
+  row (actor, scopes, operation, reason) to `fact_scope_audit`.
+  `fact_recall_many(scopes=[...])` returns separate blocks; `fact_erase` and
+  `fact_export` stay within the scope. Check `tests/test_fact_scope.py`
+  (27 properties); document `docs/03_implementation/FACT-SCOPE-ISOLATION.md`.
+
+- **Question period filter.** `src/ragraf/period.py` parses an explicit period from the question (previous/current month and quarter, Q3 2025, year, «недавно»/last N days, today/yesterday, latest) into a half-open ISO interval; `doc_search` filters document versions by overlap with `valid_from`/`valid_to` (in-period superseded editions included, out-of-period counted in `period.filtered_out`, undated kept with `period_unknown`), sorts by date for «последняя версия», and reports `period` plus a limits line. Explicit `asof` wins over the text period; without a period the answer is unchanged. Check — `tests/test_question_period.py` (36 properties).
+
+- **ANN threshold measurements (`ann-threshold-measurement`, 6/10).** Tool
+  `tools/measure_ann_threshold.py` on 50k/100k/500k synthetic 384d vectors:
+  exact numpy 1.7/3.5/26.0 ms, sqlite-vec exact 14.3/29.4/157.0 ms, IVF
+  recall@10 0.76/0.74/0.66 at nprobe=64 (8.0/54.1 ms at 500k shows no win over
+  numpy exact; HNSW/faiss/qdrant unavailable). Check
+  `tests/test_ann_threshold.py` (19 properties); document
+  `docs/03_implementation/ANN-THRESHOLD.md`.
+- **Contextual embedding layer evaluation (`contextual-embedding-layer-eval`,
+  6/10).** Tool `tools/measure_contextual_embedding.py` on 6017 RAGRAF document
+  chunks: baseline Document@10 0.833/MRR 0.325; late-chunking context prefix
+  1.0/0.347; ConTra query prefix 0.833/0.256; doc+query 0.667/0.232;
+  pplx-embed-v2-context unavailable in model cache. Check
+  `tests/test_contextual_embedding_eval.py` (9 properties); document
+  `docs/03_implementation/CONTEXTUAL-EMBEDDING-EVAL.md`.
+- **Evidence gate ablation (`evidence-gate-ablation`, 6/10).** Tool
+  `tools/measure_evidence_gate.py` on 22 questions (eval_docs, paraphrases,
+  RAGRAF): share=0.5 drops 181 hits, 4 of them correct, recall@5 unchanged
+  0.5455, MRR 0.2775→0.2682; glossary terms save 38 correct hits, name channel
+  1; floor 0.2/0.3 changes nothing. Check
+  `tests/test_evidence_gate_ablation.py` (9 properties); document
+  `docs/03_implementation/EVIDENCE-GATE-ABLATION.md`.
+- **Local embedder runtime memory (`local-embedder-runtime-memory`, 6/10).**
+  Tool `tools/measure_embedder_memory.py`: load 1.38 s, RSS 27.3→623.7 MB
+  (+596.4), peak 1165.7 MB; batches 8/32/128 = 1.67/1.03/0.92 ms/text,
+  RSS up to 683.8 MB; batch determinism cosine 1.0; 3 s idle delta 0 MB, no
+  idle unload; CUDA allocated 0 because ONNX CPU used below gpu_min_texts.
+  Check `tests/test_embedder_memory.py` (9 properties); document
+  `docs/03_implementation/EMBEDDER-MEMORY.md`.
+- **Fact quarantine (`fact-quarantine`, 6/10).** `fact.review_state`
+  (  `pending|active|rejected`; old rows active), default active for
+  `stated`/`document` with source_ref and legacy calls, pending for
+  derived/inferred and explicit kinds without source;
+  `fact_recall(include_pending)` and `pending_hidden`, operations
+  `fact_approve`/`fact_reject` with history entries, rejected hidden and not
+  holding the unique key; MCP/CLI/surface updated. Check
+  `tests/test_fact_quarantine.py` (12 properties); document
+  `docs/03_implementation/FACT-QUARANTINE.md`.
+- **Query rewrite gate measurements (`query-rewrite-gate`, 7/10).** Module
+  `src/ragraf/queryrewrite.py` (deterministic normalization + glossary,
+  `detect_leak` over added paths/numbers/code-like identifiers/secret-like
+  strings and vault hits by secret name only, `gate_decision` default OFF —
+  strong model only, refuses weak/local models, leaks, numeric questions and
+  token budget overflow). Tool `tools/measure_query_rewrite.py` measured on 10
+  RAGRAF questions (rev-2228, top=10): auto original 6/10 (MRR 0.194),
+  deterministic 8/10 (0.253), configured strong LLM 6/10 (0.196) at ~610 ms and
+  ~76 tokens per question, 0 leaks; local 4B/35B unavailable (Ollama
+  `127.0.0.1:11434` refused). Check `tests/test_query_rewrite_gate.py`
+  (27 properties); document `docs/03_implementation/QUERY-REWRITE-GATE.md`.
+- **Rerank depth and cost measurements (`rerank-depth-and-cost`, 7/10).**
+  Module `src/ragraf/rerank.py` (cheap feature score: term hits in name/path,
+  density, proximity; stopwords filtered) and tool
+  `tools/measure_rerank_depth.py` on pure hybrid RRF candidates at depth
+  20/50/100 (10 RAGRAF questions): neither cheap feature rerank (MRR
+  0.079→0.082 at 20, worse at 50/100) nor English cross-encoder
+  `ms-marco-MiniLM-L-6-v2` (MRR 0.055/0.029/0.016, 50–119 ms/question) improves
+  the baseline; existing `rerank-second-pass` is not implemented (planned).
+  Check `tests/test_rerank_depth.py` (18 properties); document
+  `docs/03_implementation/RERANK-DEPTH.md`.
+- **Section search ablation (`section-search-ablation`, 7/10).** Module
+  `src/ragraf/sectioneval.py` (Evidence@k, foreign top-1, heading boost,
+  section vote, neighbour expansion) and tool
+  `tools/measure_section_search.py` on RAGRAF eval_docs (6), RAGRAF bench (10)
+  and MD.Scribe (12): heading boost helps document questions (recall@1
+  0.167→0.333, MRR 0.458→0.597, foreign top-1 0.833→0.667) and is neutral on
+  code; section vote changes nothing; neighbour expansion raises Evidence@5 to
+  1.0 but displaces exact hits; `doc_search_levels` degrades chunk ranking
+  (MD.Scribe MRR 0.444→0.166). Nothing enabled by default; prefix simulated as
+  boost (no reindex). Check `tests/test_section_search_eval.py` (20
+  properties); document `docs/03_implementation/SECTION-SEARCH-ABLATION.md`.
+- **Vector precision profiles (`vector-precision-profile`, 7/10).** Module
+  `src/ragraf/vectorprecision.py` and tool
+  `tools/measure_vector_precision.py` on 14 096 active vectors (dim 384,
+  rev-2228, storage untouched): f16 10.32 MB (half) recall@10 1.0;
+  int8 5.22 MB (~4×) recall@10 1.0 rules / 0.998 self-query;
+  binary 0.65 MB breaks search (recall@10 0.28 / 0.485). Exact KNN vs ANN
+  remains card `ann-threshold-measurement`. Check `tests/test_vector_precision.py`
+  (19 properties); document `docs/03_implementation/VECTOR-PRECISION.md`.
+- **Denied name reached prompt audit (`denied-name-reached-prompt-audit`,
+  7/10).** Module `src/ragraf/deniedaudit.py` (unified refusal code
+  `scope_denied`/`edition_denied`/`feature_unavailable`/fact codes without
+  revealing existence; `refused_name_in_prompt` 1/0/NULL over question, prompt
+  trace `served_context`, schema/examples when available); `usage_call` catch-up
+  column `refused_name_in_prompt` via `ALTER TABLE` in `try/except`; `Facade._record`
+  fills the two fields without writing names or values. Scope for facts is not
+  yet modelled (`fact-scope-isolation` planned); `refused.scope` is already
+  read. Check `tests/test_denied_name_audit.py` (24 properties); document
+  `docs/03_implementation/DENIED-NAME-AUDIT.md`.
+
+### Changed
+
+- **Rerank second pass (`rerank-second-pass`, 6/10) — disproved, not wired.**
+  Measured `feature_rerank` over top-50 hybrid candidates on 7 CONBAT
+  token-economy questions and 10 RAGRAF questions (RAGRAF rev-2244, CONBAT
+  rev-0024, same settings): CONBAT top-1 0/7→0/7, hit@5 0/7→0/7, MRR depth-50
+  0.0273→0.0420, tokens 5513→4079; RAGRAF top-1 0/10→0/10, hit@5 2/10→1/10,
+  MRR depth-50 0.1052→0.0721, tokens 9231→8492. No top-1 win and retrieval
+  worsened on RAGRAF, so no `search_rerank` setting, no `rerank` response field
+  and no call from `search_hybrid`/`op_search`. Check
+  `tests/test_rerank_second_pass.py` (6 properties); document
+  `docs/03_implementation/RERANK-SECOND-PASS.md`.
+
 ## [0.38.0] — 2026-12-28
 
 ### Added

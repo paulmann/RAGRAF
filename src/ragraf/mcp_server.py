@@ -2658,6 +2658,8 @@ TOOLS: list[dict[str, Any]] = [
                                "description": "важность 1..10 для порядка recall (по умолчанию 5)"},
                 "reason": {"type": "string",
                            "description": "причина записи; при противоречии >= 0.8 (тот же субъект, близкий предикат, другое значение) обязательна — иначе отказ reason_required"},
+                "scope_id": {"type": "string", "description": "область видимости (проект/домен/тенант); без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области; пишется в аудит"},
             },
             "required": ["subject", "predicate", "value"],
             "additionalProperties": False,
@@ -2690,6 +2692,8 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "integer",
                     "description": "версия, на которой основано решение: если факт уже изменился — version_conflict",
                 },
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["fact_id"],
             "additionalProperties": False,
@@ -2709,6 +2713,7 @@ TOOLS: list[dict[str, Any]] = [
                 "namespace": {"type": "string", "description": "только это пространство имён"},
                 "tags": {"type": "string", "description": "метки через запятую (все обязательны)"},
                 "include_expired": {"type": "boolean", "description": "показать истёкшие"},
+                "include_pending": {"type": "boolean", "description": "показать кандидатов pending (карантин)"},
                 "limit": {"type": "integer", "description": "сколько вернуть (до 500)"},
                 "order_by": {"type": "string",
                              "enum": ["updated", "confidence", "relevance", "importance"],
@@ -2718,9 +2723,79 @@ TOOLS: list[dict[str, Any]] = [
                                    "description": "порог уверенности 0..1"},
                 "as_of": {"type": ["string", "number"],
                           "description": "что действовало на момент: число эпохи или ГГГГ-ММ-ДД"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "additionalProperties": False,
         },
+    },
+    {
+        "name": "ragraf_fact_recall_many",
+        "description": (
+            "Прочитать несколько областей раздельными блоками, не смешивая "
+            "значения: каждый блок несёт свой scope_id. Чужая область без "
+            "cross_scope отвергается scope_violation. Возможность уровня pro "
+            "(memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scopes": {"type": "string", "description": "области через запятую"},
+                "query": {"type": "string", "description": "подстрока по subject/predicate/значению"},
+                "namespace": {"type": "string", "description": "только это пространство имён"},
+                "tags": {"type": "string", "description": "метки через запятую"},
+                "include_expired": {"type": "boolean", "description": "показать истёкшие"},
+                "include_pending": {"type": "boolean", "description": "показать кандидатов pending"},
+                "limit": {"type": "integer", "description": "сколько вернуть в каждом блоке"},
+                "order_by": {"type": "string",
+                             "enum": ["updated", "confidence", "relevance", "importance"],
+                             "default": "updated"},
+                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "as_of": {"type": ["string", "number"]},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужим областям"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_approve",
+        "description": "Подтвердить кандидата факта: review_state → active, решение в истории. Возможность уровня pro (memory-facts).",
+        "inputSchema": {"type": "object", "properties": {
+            "fact_id": {"type": "string", "description": "идентификатор факта"},
+            "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+            "cross_scope": {"type": "string", "description": "причина доступа к чужой области"}},
+            "required": ["fact_id"], "additionalProperties": False},
+    },
+    {
+        "name": "ragraf_fact_reject",
+        "description": "Отклонить факт с причиной: review_state → rejected, причина в истории. Возможность уровня pro (memory-facts).",
+        "inputSchema": {"type": "object", "properties": {
+            "fact_id": {"type": "string", "description": "идентификатор факта"},
+            "reason": {"type": "string", "description": "причина отклонения"},
+            "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+            "cross_scope": {"type": "string", "description": "причина доступа к чужой области"}},
+            "required": ["fact_id", "reason"], "additionalProperties": False},
+    },
+    {
+        "name": "ragraf_fact_consolidate",
+        "description": (
+            "Принять готовые выводы консолидации фактов: проверить because_of "
+            "(существующие активные факты той же области), запрет "
+            "самоподтверждения, лимит 1..3 и derived_depth > 1 (только с "
+            "подтверждением); dry_run=true — только предложение, иначе запись "
+            "ТОЛЬКО в pending. Модель внутри ядра не вызывается. Возможность "
+            "уровня pro (memory-facts)."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "candidates": {"type": "string",
+                           "description": "JSON-список выводов: subject, predicate, value, because_of: [fact_id...]"},
+            "dry_run": {"type": "boolean", "default": True},
+            "max_outputs": {"type": "integer", "minimum": 1, "maximum": 3,
+                            "default": 3},
+            "confirm_derived_depth": {"type": "boolean", "default": False},
+            "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+            "cross_scope": {"type": "string", "description": "причина доступа к чужой области"}},
+            "required": ["candidates"], "additionalProperties": False},
     },
     {
         "name": "ragraf_fact_replace",
@@ -2748,6 +2823,8 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "valid_to": {"type": "string",
                              "description": "ГГГГ-ММ-ДД или число эпохи: когда новое значение перестаёт действовать (пусто — бессрочно)"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["fact_id", "value"],
             "additionalProperties": False,
@@ -2772,6 +2849,8 @@ TOOLS: list[dict[str, Any]] = [
                         "забвение не применяется (отказ version_conflict)"
                     ),
                 },
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["fact_id"],
             "additionalProperties": False,
@@ -2788,6 +2867,32 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "fact_id": {"type": "string", "description": "идентификатор факта"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
+            },
+            "required": ["fact_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ragraf_fact_neighbors",
+        "description": (
+            "Соседи факта по рёбрам about/supersedes в пределах области: узлы "
+            "и рёбра (направление, kind, provenance), глубина 1..3. Удалённые, "
+            "rejected и pending (без include_pending) узлы скрыты и сосчитаны в "
+            "hidden; рёбра не пересекают границу области. Возможность уровня pro "
+            "(memory-facts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {"type": "string", "description": "идентификатор факта или версии fact_id:vN"},
+                "depth": {"type": "integer", "minimum": 1, "maximum": 3,
+                          "default": 1, "description": "глубина обхода 1..3"},
+                "include_pending": {"type": "boolean", "default": False,
+                                    "description": "показать pending-узлы"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["fact_id"],
             "additionalProperties": False,
@@ -2810,6 +2915,8 @@ TOOLS: list[dict[str, Any]] = [
                 "subject": {"type": "string", "description": "фильтр по subject"},
                 "predicate": {"type": "string", "description": "фильтр по predicate"},
                 "limit": {"type": "integer", "description": "предел выдачи (по умолчанию 50)"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["at"],
             "additionalProperties": False,
@@ -2830,6 +2937,8 @@ TOOLS: list[dict[str, Any]] = [
                 "subject": {"type": "string", "description": "фильтр по subject"},
                 "predicate": {"type": "string", "description": "фильтр по predicate"},
                 "limit": {"type": "integer", "description": "предел выдачи (по умолчанию 200)"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "additionalProperties": False,
         },
@@ -2856,6 +2965,8 @@ TOOLS: list[dict[str, Any]] = [
                                "description": "новая важность 1..10 (не указана — не меняется)"},
                 "expected_version": {"type": "integer",
                                      "description": "предусловие версии (отказ version_conflict)"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["fact_id", "value", "reason"],
             "additionalProperties": False,
@@ -2876,6 +2987,8 @@ TOOLS: list[dict[str, Any]] = [
                 "min_confidence": {"type": "number", "minimum": 0, "maximum": 1,
                                    "description": "порог уверенности (по умолчанию 0.8)"},
                 "limit": {"type": "integer", "description": "предел числа пар (по умолчанию 200)"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "additionalProperties": False,
         },
@@ -2885,7 +2998,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Экспорт фактов: все строки и версии с источниками (facts + history, "
             "провенанс, интервалы, reason, superseded_by). Фильтры fact_id / "
-            "subject / namespace; пусто — весь корпус. Читающая операция. "
+            "subject / namespace; пусто — вся область сессии. Читающая операция. "
             "Возможность уровня pro (memory-facts)."
         ),
         "inputSchema": {
@@ -2894,6 +3007,8 @@ TOOLS: list[dict[str, Any]] = [
                 "fact_id": {"type": "string", "description": "фильтр по идентификатору факта"},
                 "subject": {"type": "string", "description": "фильтр по subject"},
                 "namespace": {"type": "string", "description": "фильтр по пространству имён"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "additionalProperties": False,
         },
@@ -2916,10 +3031,42 @@ TOOLS: list[dict[str, Any]] = [
                 "namespace": {"type": "string", "description": "область: всё пространство имён"},
                 "reason": {"type": "string", "description": "основание стирания (обязательно)"},
                 "confirm": {"type": "boolean", "description": "подтверждение необратимого стирания"},
+                "scope_id": {"type": "string", "description": "область видимости; без неё — область текущей сессии"},
+                "cross_scope": {"type": "string", "description": "причина доступа к чужой области"},
             },
             "required": ["reason"],
             "additionalProperties": False,
         },
+    },
+    {
+        "name": "ragraf_source_add",
+        "description": "Зарегистрировать внешний источник импорта фактов (file|mbox|imap|chat-export) в области; повторный locator идемпотентен. Возможность уровня pro (memory-facts).",
+        "inputSchema": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["file", "mbox", "imap", "chat-export"]},
+            "locator": {"type": "string"},
+            "consent_ref": {"type": "string", "description": "ссылка на согласие/основание"},
+            "scope_id": {"type": "string"},
+            "cross_scope": {"type": "string"}},
+            "required": ["kind", "locator"], "additionalProperties": False},
+    },
+    {
+        "name": "ragraf_source_import",
+        "description": "Импортировать источник в pending-кандидаты с source_kind=stated, source_ref и дедупликацией sha256; секреты отсекаются, полный текст в факт не переносится. Возможность уровня pro (memory-facts).",
+        "inputSchema": {"type": "object", "properties": {
+            "source_id": {"type": "string"},
+            "limit": {"type": "integer", "description": "сколько сообщений обработать (0 — все)"},
+            "scope_id": {"type": "string"},
+            "cross_scope": {"type": "string"}},
+            "required": ["source_id"], "additionalProperties": False},
+    },
+    {
+        "name": "ragraf_source_status",
+        "description": "Состояние источника импорта или список источников области. Возможность уровня pro (memory-facts).",
+        "inputSchema": {"type": "object", "properties": {
+            "source_id": {"type": "string"},
+            "scope_id": {"type": "string"},
+            "cross_scope": {"type": "string"}},
+            "additionalProperties": False},
     },
     {
         "name": "ragraf_skill_catalog",
@@ -3623,6 +3770,26 @@ _TOOL_META: dict[str, dict[str, Any]] = {
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
+    "ragraf_fact_recall_many": {
+        "title": "Память фактов: несколько областей раздельными блоками",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_approve": {
+        "title": "Память фактов: подтвердить кандидата (active)",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_reject": {
+        "title": "Память фактов: отклонить факт с причиной (rejected)",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_consolidate": {
+        "title": "Память фактов: принять выводы консолидации в pending (без модели в ядре)",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+        "openWorldHint": False,
+    },
     "ragraf_fact_observe": {
         "title": "Память фактов: наблюдение факта (N += 1, версия += 1)",
         "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
@@ -3640,6 +3807,11 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     },
     "ragraf_fact_history": {
         "title": "Память фактов: история версий факта",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_fact_neighbors": {
+        "title": "Память фактов: соседи по about и supersedes",
         "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
@@ -3671,6 +3843,21 @@ _TOOL_META: dict[str, dict[str, Any]] = {
     "ragraf_fact_erase": {
         "title": "Память фактов: физическое стирание с бэкапом и аудитом",
         "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "ragraf_source_add": {
+        "title": "Импорт фактов: зарегистрировать источник",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_source_import": {
+        "title": "Импорт фактов: создать pending-кандидатов",
+        "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "ragraf_source_status": {
+        "title": "Импорт фактов: состояние источников",
+        "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
         "openWorldHint": False,
     },
     "ragraf_skill_catalog": {
@@ -4958,8 +5145,15 @@ class McpServer:
         }
         try:
             block["index_rev"] = facade.current_rev()
+            from . import inlets as inlets_mod
+
+            block["index_rev_composite"] = inlets_mod.composite_rev(
+                (facade.rev_info() or {}).get("inlets") or {},
+                fallback=str(block["index_rev"] or ""),
+            )
         except Exception:  # noqa: BLE001 — ревизия не обязана быть у пустого корпуса
             block["index_rev"] = ""
+            block["index_rev_composite"] = ""
         return cleaned, {
             "facade": facade,
             "source": source,
@@ -5679,16 +5873,34 @@ class McpServer:
                 author=str(a.get("author") or ""),
                 importance=int(a.get("importance") or 5),
                 reason=str(a.get("reason") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_recall": lambda a: f().op_fact_recall(
                 query=str(a.get("query") or ""),
                 namespace=str(a.get("namespace") or ""),
                 tags=str(a.get("tags") or ""),
                 include_expired=bool(a.get("include_expired", False)),
+                include_pending=bool(a.get("include_pending", False)),
                 limit=int(a.get("limit") or 50),
                 order_by=str(a.get("order_by") or "updated"),
                 min_confidence=float(a.get("min_confidence") or 0.0),
                 as_of=("" if a.get("as_of") is None else str(a.get("as_of"))),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_fact_recall_many": lambda a: f().op_fact_recall_many(
+                scopes=str(a.get("scopes") or ""),
+                query=str(a.get("query") or ""),
+                namespace=str(a.get("namespace") or ""),
+                tags=str(a.get("tags") or ""),
+                include_expired=bool(a.get("include_expired", False)),
+                include_pending=bool(a.get("include_pending", False)),
+                limit=int(a.get("limit") or 50),
+                order_by=str(a.get("order_by") or "updated"),
+                min_confidence=float(a.get("min_confidence") or 0.0),
+                as_of=("" if a.get("as_of") is None else str(a.get("as_of"))),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_observe": lambda a: f().op_fact_observe(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5699,6 +5911,8 @@ class McpServer:
                 note=str(a.get("note") or ""),
                 expected_version=(None if a.get("expected_version") is None
                                   else int(a.get("expected_version"))),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_replace": lambda a: f().op_fact_replace(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5713,15 +5927,47 @@ class McpServer:
                 importance=(None if a.get("importance") is None
                             else int(a.get("importance"))),
                 valid_to=str(a.get("valid_to") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_forget": lambda a: f().op_fact_forget(
                 fact_id=str(a.get("fact_id") or ""),
                 reason=str(a.get("reason") or ""),
                 expected_version=(None if a.get("expected_version") is None
                                   else int(a.get("expected_version"))),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_history": lambda a: f().op_fact_history(
                 fact_id=str(a.get("fact_id") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_fact_neighbors": lambda a: f().op_fact_neighbors(
+                fact_id=str(a.get("fact_id") or ""),
+                depth=int(a.get("depth") or 1),
+                include_pending=bool(a.get("include_pending", False)),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_fact_approve": lambda a: f().op_fact_approve(
+                fact_id=str(a.get("fact_id") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_fact_reject": lambda a: f().op_fact_reject(
+                fact_id=str(a.get("fact_id") or ""),
+                reason=str(a.get("reason") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_fact_consolidate": lambda a: f().op_fact_consolidate(
+                candidates=str(a.get("candidates") or ""),
+                dry_run=bool(a.get("dry_run", True)),
+                max_outputs=int(a.get("max_outputs") or 3),
+                confirm_derived_depth=bool(a.get("confirm_derived_depth", False)),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_asof": lambda a: f().op_fact_asof(
                 at=str(a.get("at") if a.get("at") is not None else ""),
@@ -5729,6 +5975,8 @@ class McpServer:
                 subject=str(a.get("subject") or ""),
                 predicate=str(a.get("predicate") or ""),
                 limit=int(a.get("limit") or 50),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_timeline": lambda a: f().op_fact_timeline(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5736,6 +5984,8 @@ class McpServer:
                 subject=str(a.get("subject") or ""),
                 predicate=str(a.get("predicate") or ""),
                 limit=int(a.get("limit") or 200),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_supersede": lambda a: f().op_fact_supersede(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5750,17 +6000,23 @@ class McpServer:
                                   else int(a.get("expected_version"))),
                 importance=(None if a.get("importance") is None
                             else int(a.get("importance"))),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_contradictions": lambda a: f().op_fact_contradictions(
                 namespace=str(a.get("namespace") or ""),
                 subject=str(a.get("subject") or ""),
                 min_confidence=float(a.get("min_confidence") if a.get("min_confidence") is not None else 0.8),
                 limit=int(a.get("limit") or 200),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_export": lambda a: f().op_fact_export(
                 namespace=str(a.get("namespace") or ""),
                 subject=str(a.get("subject") or ""),
                 fact_id=str(a.get("fact_id") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_fact_erase": lambda a: f().op_fact_erase(
                 fact_id=str(a.get("fact_id") or ""),
@@ -5768,6 +6024,26 @@ class McpServer:
                 namespace=str(a.get("namespace") or ""),
                 reason=str(a.get("reason") or ""),
                 confirm=bool(a.get("confirm", False)),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_source_add": lambda a: f().op_source_add(
+                kind=str(a.get("kind") or ""),
+                locator=str(a.get("locator") or ""),
+                consent_ref=str(a.get("consent_ref") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_source_import": lambda a: f().op_source_import(
+                source_id=str(a.get("source_id") or ""),
+                limit=int(a.get("limit") or 0),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
+            ),
+            "ragraf_source_status": lambda a: f().op_source_status(
+                source_id=str(a.get("source_id") or ""),
+                scope_id=str(a.get("scope_id") or ""),
+                cross_scope=str(a.get("cross_scope") or ""),
             ),
             "ragraf_skill_catalog": lambda a: f().op_skill_catalog(),
             "ragraf_skill_load": lambda a: f().op_skill_load(

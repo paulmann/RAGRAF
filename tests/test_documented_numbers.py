@@ -90,6 +90,9 @@ SANDBOX_FILES = (
     "docs/03_implementation/HARNESS_INTEGRATION.md",
     "docs/03_implementation/AUTOCLAW_INTEGRATION.md",
     "docs/03_implementation/AGENTS_SETUP_AND_CAPABILITIES.md",
+    "docs/skills/ragraf-core/SKILL.md",
+    "docs/skills/ragraf-core/reference/operations.md",
+    "plugin/skills/ragraf-core/reference/operations.md",
     "docs/05_article/RAGRAF_ARTICLE.md",
     # Объявление состояния переводов: без него шаг ворот публикации «числа
     # переводов» отказывает сам, и до проверки строки реестра дело не доходит.

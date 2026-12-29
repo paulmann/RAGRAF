@@ -98,6 +98,25 @@ FEATURES: dict[str, dict[str, str]] = {
         "module": "src/ragraf/graph_rank.py",
         "test": "tests/test_graph_rank.py",
     },
+    # Дрейф эмбеддинга (карточка 2 от 27.12.2026): модуль пробы и паспорта
+    # закрыт в манифесте Enterprise, поэтому запись не даёт ему уехать в Community.
+    "embedding-drift": {
+        "edition": "enterprise",
+        "module": "src/ragraf/embeddrift.py",
+        "test": "tests/test_embedding_drift.py",
+    },
+    # Контракт GGUF/llama.cpp эмбеддера (карточка 3 от 27.12.2026).
+    "gguf-embedder": {
+        "edition": "enterprise",
+        "module": "src/ragraf/ggufmanifest.py",
+        "test": "tests/test_gguf_embedder_manifest.py",
+    },
+    # Контракт вывода эмбеддера (карточка 10 от 27.12.2026).
+    "embedding-contract": {
+        "edition": "enterprise",
+        "module": "src/ragraf/embedcontract.py",
+        "test": "tests/test_embedding_contract.py",
+    },
     # Обмен навыками (0.16.0). Модуль бандла закрыт: без него импорт не работает,
     # а объявление возможности без кода выглядело бы работающим.
     "skill-exchange": {

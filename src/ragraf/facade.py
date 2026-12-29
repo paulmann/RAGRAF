@@ -797,6 +797,10 @@ class Envelope:
     capability: str
     drift: dict
     provenance: str
+    #: Составная ревизия входов `code:rev-N/docs:rev-M` (code-docs-split, срез 6):
+    #: `index_rev` остаётся последней запечатанной ревизией — по ней читаются
+    #: хранилища; составная показывает, какая ревизия пересобирала каждый вход.
+    index_rev_composite: str = ""
     limits: list[str] = field(default_factory=lambda: list(DEFINED_LIMITS))
     result: Any = None
     stale_warnings: list[dict] = field(default_factory=list)
@@ -816,6 +820,7 @@ class Envelope:
         out: dict[str, Any] = {
             "op": self.op,
             "index_rev": self.index_rev,
+            "index_rev_composite": self.index_rev_composite,
             "capability": self.capability,
             "edition": self.edition,
             "features": self.features,
@@ -830,6 +835,8 @@ class Envelope:
             "stale_warnings": self.stale_warnings,
             "found": self.found,
         }
+        if not self.index_rev_composite:
+            out.pop("index_rev_composite", None)
         if self.error:
             out["error"] = self.error
         # Свежесть идёт рядом с ревизией: агент должен одновременно видеть,
@@ -1833,6 +1840,26 @@ class Facade:
                     name, data if isinstance(data, dict) else None, error)
             except Exception:  # noqa: BLE001 — журнал не ломает вызов
                 mem_hidden, mem_code = None, ""
+            # denied-name-reached-prompt-audit (28.12.2026): два поля отказа —
+            # унифицированный код (не раскрывает существование объекта) и
+            # попало ли имя запрещённого объекта в model-visible текст:
+            # первичный аргумент (сам вопрос), след промпта (`served_context`)
+            # и текст ошибки. Схема/примеры здесь недоступны — это граница:
+            # модель прав в RAGRAF пока без `scope`; поле ляжет в `refused.scope`,
+            # когда он появится.
+            refused_name_in_prompt = None
+            try:
+                from . import deniedaudit as _deniedaudit
+
+                _audit = _deniedaudit.analyze_refusal(
+                    data if isinstance(data, dict) else None, error or "",
+                    question=primary, prompt=served,
+                    schema_text="", examples_text="")
+                if not mem_code and _audit.get("refusal_code"):
+                    mem_code = str(_audit["refusal_code"])
+                refused_name_in_prompt = _audit.get("refused_name_in_prompt")
+            except Exception:  # noqa: BLE001 — аудит не ломает вызов
+                refused_name_in_prompt = None
             self.telemetry.record(
                 CallRecord(
                     op=name[3:] if name.startswith("op_") else name,
@@ -1861,6 +1888,7 @@ class Facade:
                     exit_code=1 if error else 0,
                     mem_expired_hidden=mem_hidden,
                     mem_refused_code=mem_code,
+                    refused_name_in_prompt=refused_name_in_prompt,
                 )
             )
             if observed:
@@ -3765,9 +3793,18 @@ class Facade:
 
     def make_env(self, op: str, provenance: str = "index") -> Envelope:
         state = self.edition_state()
+        info = self.rev_info() or {}
+        rev = str(info.get("rev_id") or "") or None
+        try:
+            from . import inlets as inlets_mod
+
+            composite = inlets_mod.composite_rev(info.get("inlets") or {}, fallback=rev or "")
+        except Exception:  # noqa: BLE001 — составная ревизия не имеет права ронять конверт
+            composite = ""
         return Envelope(
             op=op,
-            index_rev=self.current_rev(),
+            index_rev=rev,
+            index_rev_composite=composite,
             capability=self.capability(),
             drift=self.drift_summary(),
             provenance=provenance,
@@ -3941,6 +3978,7 @@ class Facade:
             # Входы корпуса: файлы и суммы «код»/«документы» активной ревизии —
             # свежесть каждого входа видна отдельно (code-docs-split).
             "inlets": self._inlet_state(rev),
+            "index_rev_composite": env.index_rev_composite,
             # Паспорт сборки эмбеддера и вердикт последней пробы дрейфа
             # (embedding-drift-probe): vector_state = ok|degraded|stale|unknown.
             "embedding": self._embedding_state(),
@@ -7370,6 +7408,16 @@ class Facade:
         """
         return self._feature_module(operation, "facts", "memory-facts")
 
+    def _facts_fact_store(self, facts_mod):
+        """FactStore с областью сессии: активный task/сеанс гейта, иначе среда.
+
+        Область по умолчанию никогда не «все»: без scope_id операция читает
+        ровно одну область, привязанную к сессии (см. FACTS-SCOPE-ISOLATION.md).
+        """
+        return facts_mod.FactStore(
+            self.control, session_scope=(self.task or None),
+            actor=(self.agent or ""))
+
     def _facts_refusal(self, env, operation: str, code: str, reason: str,
                        detail: dict | None = None) -> dict:
         """Конверт отказа памяти фактов: код, причина, возможность и подсказка.
@@ -7394,7 +7442,8 @@ class Facade:
                       task: str = "", source_kind: str = "", source_ref: str = "",
                       stated_at: float = 0.0, author: str = "",
                       importance: int = 5, ttl_class: str = "",
-                      reason: str = "") -> dict:
+                      reason: str = "", scope_id: str = "",
+                      cross_scope: str = "") -> dict:
         """Записать факт: короткое знание с ключом, версией и сроком жизни.
 
         Зачем. Знание «в этой базе часть колонок генерируемые, писать нельзя»
@@ -7422,12 +7471,13 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).store(
+            data = self._facts_fact_store(facts_mod).store(
                 subject=subject, predicate=predicate, value=value,
                 namespace=namespace, confidence=confidence, ttl_days=ttl_days,
                 ttl_class=ttl_class, reason=reason,
                 tags=tags, path=path, rev_id=self.current_rev() or "",
                 agent=self.agent or "", task=task,
+                scope_id=scope_id, cross_scope=cross_scope,
                 source_kind=source_kind, source_ref=source_ref,
                 stated_at=stated_at, author=author, importance=importance,
             )
@@ -7450,7 +7500,8 @@ class Facade:
                        include_expired: bool = False, limit: int = 50,
                        now: float | None = None, order_by: str = "updated",
                        min_confidence: float = 0.0,
-                       as_of: str = "") -> dict:
+                       as_of: str = "", include_pending: bool = False,
+                       scope_id: str = "", cross_scope: str = "") -> dict:
         """Прочитать активные факты: свежие первыми, истёкшие скрыты.
 
         Истёкшие не удалены: они скрыты из обычного чтения и видны при
@@ -7468,11 +7519,13 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).recall(
+            data = self._facts_fact_store(facts_mod).recall(
                 query=query, namespace=namespace, tags=tags,
-                include_expired=include_expired, limit=limit, now=now,
+                include_expired=include_expired,
+                include_pending=include_pending, limit=limit, now=now,
                 order_by=order_by, min_confidence=min_confidence,
-                as_of=(as_of or None),
+                as_of=(as_of or None), scope_id=scope_id,
+                cross_scope=cross_scope,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_recall", exc.code, exc.message, exc.detail)
@@ -7485,6 +7538,7 @@ class Facade:
         env.extra["source"] = "fact"
         env.extra["total"] = data["total"]
         env.extra["expired_hidden"] = data["expired_hidden"]
+        env.extra["pending_hidden"] = data.get("pending_hidden", 0)
         env.extra["now"] = data["now"]
         for key in ("order_by", "min_confidence", "as_of", "weights"):
             if key in data:
@@ -7493,12 +7547,53 @@ class Facade:
             env.extra["suggest"] = ["fact_store"]
         return env.to_dict()
 
+    def op_fact_recall_many(self, scopes: str = "", query: str = "",
+                            namespace: str = "", tags: str = "",
+                            include_expired: bool = False,
+                            include_pending: bool = False, limit: int = 50,
+                            now: float | None = None,
+                            order_by: str = "updated",
+                            min_confidence: float = 0.0,
+                            as_of: str = "", cross_scope: str = "") -> dict:
+        """Прочитать несколько областей раздельными блоками без смешения.
+
+        `scopes` — список областей через запятую. Без `cross_scope` чужая
+        область — отказ `scope_violation`; с причиной доступ пишется в аудит.
+        """
+        env = self.make_env("fact_recall_many")
+        facts_mod, refusal = self._facts_store("fact_recall_many")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).recall_many(
+                scopes=scopes, query=query, namespace=namespace, tags=tags,
+                include_expired=include_expired,
+                include_pending=include_pending, limit=limit, now=now,
+                order_by=order_by, min_confidence=min_confidence,
+                as_of=(as_of or None), cross_scope=cross_scope,
+            )
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_recall_many", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data["blocks"]
+        env.found = any(block.get("facts") for block in data["blocks"])
+        env.extra["source"] = "fact"
+        env.extra["scopes"] = data["scopes"]
+        env.extra["total"] = data["total"]
+        env.extra["separate"] = True
+        return env.to_dict()
+
     def op_fact_replace(self, fact_id: str = "", value: str = "", reason: str = "",
                         confidence: float | None = None,
                         ttl_days: int | None = None,
                         expected_version: int | None = None,
                         importance: int | None = None,
-                        valid_to: str = "") -> dict:
+                        valid_to: str = "", scope_id: str = "",
+                        cross_scope: str = "") -> dict:
         """Заменить значение факта, сохранив прежнюю версию в истории.
 
         `ttl_days` не передан — срок жизни НЕ пересчитывается: правка текста не
@@ -7516,11 +7611,12 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).replace(
+            data = self._facts_fact_store(facts_mod).replace(
                 fact_id=fact_id, value=value, reason=reason,
                 confidence=confidence, ttl_days=ttl_days,
                 expected_version=expected_version, importance=importance,
-                valid_to=(valid_to or None),
+                valid_to=(valid_to or None), scope_id=scope_id,
+                cross_scope=cross_scope,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_replace", exc.code, exc.message, exc.detail)
@@ -7536,7 +7632,8 @@ class Facade:
     def op_fact_observe(self, fact_id: str = "", source_kind: str = "",
                         source_ref: str = "", stated_at: float = 0.0,
                         author: str = "", note: str = "",
-                        expected_version: int | None = None) -> dict:
+                        expected_version: int | None = None,
+                        scope_id: str = "", cross_scope: str = "") -> dict:
         """Отметить новое наблюдение факта: N += 1, версия += 1, значение то же.
 
         Идея memory-append-only-superseded-n: правило из одного прогона несёт
@@ -7554,10 +7651,11 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).observe(
+            data = self._facts_fact_store(facts_mod).observe(
                 fact_id=fact_id, source_kind=source_kind, source_ref=source_ref,
                 stated_at=stated_at, author=author, agent=self.agent or "",
                 note=note, expected_version=expected_version,
+                scope_id=scope_id, cross_scope=cross_scope,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_observe", exc.code, exc.message, exc.detail)
@@ -7573,7 +7671,8 @@ class Facade:
         return env.to_dict()
 
     def op_fact_forget(self, fact_id: str = "", reason: str = "",
-                       expected_version: int | None = None) -> dict:
+                       expected_version: int | None = None,
+                       scope_id: str = "", cross_scope: str = "") -> dict:
         """Мягко удалить факт: надгробие, история и причина в журнале заметок.
 
         Строка `fact` остаётся с `is_deleted = 1`: полная история — единственный
@@ -7586,8 +7685,9 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).forget(
-                fact_id=fact_id, reason=reason, expected_version=expected_version)
+            data = self._facts_fact_store(facts_mod).forget(
+                fact_id=fact_id, reason=reason, expected_version=expected_version,
+                scope_id=scope_id, cross_scope=cross_scope)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_forget", exc.code, exc.message, exc.detail)
         except Exception as exc:  # noqa: BLE001
@@ -7599,19 +7699,101 @@ class Facade:
         env.extra["source"] = "fact"
         return env.to_dict()
 
-    def op_fact_history(self, fact_id: str = "") -> dict:
+    def op_fact_approve(self, fact_id: str = "", scope_id: str = "",
+                        cross_scope: str = "") -> dict:
+        """Подтвердить кандидата: review_state → active, решение в истории."""
+        env = self.make_env("fact_approve")
+        facts_mod, refusal = self._facts_store("fact_approve")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).approve(
+                fact_id=fact_id, scope_id=scope_id, cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_approve", exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        return env.to_dict()
+
+    def op_fact_reject(self, fact_id: str = "", reason: str = "",
+                       scope_id: str = "", cross_scope: str = "") -> dict:
+        """Отклонить запись с причиной: review_state → rejected, причина в истории."""
+        env = self.make_env("fact_reject")
+        facts_mod, refusal = self._facts_store("fact_reject")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).reject(
+                fact_id=fact_id, reason=reason,
+                scope_id=scope_id, cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_reject", exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        return env.to_dict()
+
+    def op_fact_consolidate(self, candidates: str = "", dry_run: bool = True,
+                            max_outputs: int = 3,
+                            confirm_derived_depth: bool = False,
+                            scope_id: str = "", cross_scope: str = "") -> dict:
+        """Приём готовых выводов консолидации фактов (идея fact-consolidation).
+
+        Модель внутри ядра не вызывается: `candidates` — JSON-список выводов
+        `{subject, predicate, value, because_of: [...], confidence?, derived_depth?}`.
+        Операция проверяет `because_of` (существующие активные факты той же
+        области), запрет самоподтверждения, лимит (1..3), `derived_depth > 1`
+        (только с `confirm_derived_depth`) и пишет результат ТОЛЬКО в `pending`;
+        `dry_run=True` — лишь предложение без записи.
+        """
+        env = self.make_env("fact_consolidate")
+        facts_mod, refusal = self._facts_store("fact_consolidate")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).consolidate(
+                candidates=candidates, dry_run=dry_run, max_outputs=max_outputs,
+                confirm_derived_depth=confirm_derived_depth, scope_id=scope_id,
+                cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_consolidate", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        env.extra["dry_run"] = bool(data.get("dry_run"))
+        env.extra["created"] = list(data.get("created") or [])
+        return env.to_dict()
+
+    def op_fact_history(self, fact_id: str = "", scope_id: str = "",
+                        cross_scope: str = "") -> dict:
         """История факта: чем он был, когда и почему перестал быть правдой.
 
         Здесь только прежние версии; активная названа полем `active_version`,
         чтобы «история пуста» не путалось с «факта нет вообще» (второе — отказ
-        `fact_not_found`).
+        `fact_not_found`). Область — как у recall; чужая без cross_scope —
+        `scope_violation`.
         """
         env = self.make_env("fact_history")
         facts_mod, refusal = self._facts_store("fact_history")
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).history(fact_id=fact_id)
+            data = self._facts_fact_store(facts_mod).history(
+                fact_id=fact_id, scope_id=scope_id, cross_scope=cross_scope)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_history", exc.code, exc.message, exc.detail)
         except Exception as exc:  # noqa: BLE001
@@ -7628,6 +7810,113 @@ class Facade:
         for key in ("observations", "strength", "observation_note", "observation_rows"):
             if key in data:
                 env.extra[key] = data[key]
+        return env.to_dict()
+
+    def op_fact_neighbors(self, fact_id: str = "", depth: int = 1,
+                          include_pending: bool = False,
+                          scope_id: str = "", cross_scope: str = "") -> dict:
+        """Соседи факта по рёбрам about/supersedes в пределах области.
+
+        Глубина ограничена 1..3. Удалённые/rejected/pending (без
+        include_pending) узлы не отдаются; рёбра через границу области
+        запрещены. Возможность pro (memory-facts).
+        """
+        env = self.make_env("fact_neighbors")
+        facts_mod, refusal = self._facts_store("fact_neighbors")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).neighbors(
+                fact_id=fact_id, depth=depth, include_pending=include_pending,
+                scope_id=scope_id, cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "fact_neighbors", exc.code,
+                                       exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"память фактов недоступна: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = {"nodes": data["nodes"], "edges": data["edges"]}
+        env.found = bool(data["nodes"])
+        env.extra["source"] = "fact"
+        env.extra["root"] = data["root"]
+        env.extra["scope_id"] = data["scope_id"]
+        env.extra["depth"] = data["depth"]
+        env.extra["max_depth"] = data["max_depth"]
+        env.extra["total_nodes"] = data["total_nodes"]
+        env.extra["total_edges"] = data["total_edges"]
+        env.extra["hidden"] = data["hidden"]
+        return env.to_dict()
+
+    def op_source_add(self, kind: str = "", locator: str = "",
+                      consent_ref: str = "", scope_id: str = "",
+                      cross_scope: str = "") -> dict:
+        """Зарегистрировать внешний источник (file|mbox|imap|chat-export)."""
+        env = self.make_env("source_add")
+        facts_mod, refusal = self._facts_store("source_add")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).source_add(
+                kind=kind, locator=locator, consent_ref=consent_ref,
+                scope_id=scope_id, cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "source_add", exc.code, exc.message, exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"импорт источников недоступен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
+        return env.to_dict()
+
+    def op_source_import(self, source_id: str = "", limit: int = 0,
+                         scope_id: str = "", cross_scope: str = "") -> dict:
+        """Импортировать источник в pending-кандидаты (без полного текста в факт)."""
+        env = self.make_env("source_import")
+        facts_mod, refusal = self._facts_store("source_import")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).source_import(
+                source_id=source_id, limit=limit, scope_id=scope_id,
+                cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "source_import", exc.code, exc.message,
+                                       exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"импорт источников недоступен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = bool(data.get("imported"))
+        env.extra["source"] = "fact"
+        env.extra["imported"] = data.get("imported", 0)
+        env.extra["duplicates"] = data.get("duplicates", 0)
+        env.extra["skipped"] = data.get("skipped", 0)
+        return env.to_dict()
+
+    def op_source_status(self, source_id: str = "", scope_id: str = "",
+                         cross_scope: str = "") -> dict:
+        """Состояние источника импорта или список источников области."""
+        env = self.make_env("source_status")
+        facts_mod, refusal = self._facts_store("source_status")
+        if facts_mod is None:
+            return refusal
+        try:
+            data = self._facts_fact_store(facts_mod).source_status(
+                source_id=source_id, scope_id=scope_id, cross_scope=cross_scope)
+        except facts_mod.FactError as exc:
+            return self._facts_refusal(env, "source_status", exc.code, exc.message,
+                                       exc.detail)
+        except Exception as exc:  # noqa: BLE001
+            env.found = False
+            env.error = f"импорт источников недоступен: {type(exc).__name__}: {exc}"
+            return env.to_dict()
+        env.result = data
+        env.found = True
+        env.extra["source"] = "fact"
         return env.to_dict()
 
     # ---------------- каталог навыков (возможность skills-catalog, уровень pro) ----------------
@@ -8548,7 +8837,7 @@ class Facade:
         conn = self._doc_conn()
         if conn is None:
             return self._doc_not_built(env)
-        from . import docindex, provenance
+        from . import docindex, period as period_mod, provenance
 
         day = ""
         if asof:
@@ -8560,6 +8849,16 @@ class Facade:
                 return env.to_dict()
         versions = provenance.version_index(conn, rev)
         filtered_superseded = 0
+        # Период из вопроса (question-period-filter): только когда явный asof
+        # не задан: asof сильнее. Разбор — только явные выражения периода.
+        period: dict | None = None
+        if not day:
+            candidate = period_mod.parse_period(query)
+            if candidate.get("found") and (candidate.get("latest")
+                                           or (candidate.get("from") and candidate.get("to"))):
+                period = candidate
+        filtered_period = 0
+        period_unknown = 0
 
         vector = None
         if self.embedder.available():
@@ -8581,8 +8880,21 @@ class Facade:
             version = versions.get(str(row.get("doc_id") or ""))
             # Провенанс решает ДО накопления выдачи: иначе `limit` считал бы
             # отброшенные строки и ответ был бы короче запрошенного без причины.
-            if not provenance.keep(row, version, asof=day or None,
-                                   include_superseded=include_superseded):
+            period_unknown_hit = False
+            if period and period.get("from") and period.get("to"):
+                # Диапазон из вопроса: версия входит, если её интервал действия
+                # пересекается с периодом (включая заменённые редакции, действовавшие
+                # в этом периоде); вне — считается отброшенной; без дат — остаётся
+                # с пометкой unknown.
+                where = period_mod.overlaps(version, str(period["from"]), str(period["to"]))
+                if where == "out":
+                    filtered_period += 1
+                    continue
+                if where == "unknown":
+                    period_unknown += 1
+                    period_unknown_hit = True
+            elif not provenance.keep(row, version, asof=day or None,
+                                     include_superseded=include_superseded):
                 filtered_superseded += 1
                 continue
             if kind and str(row.get("kind") or "") != str(kind):
@@ -8612,9 +8924,16 @@ class Facade:
             if str(row.get("path") or "") in stale:
                 item["stale"] = True
             provenance.annotate(item, version, day or None)
+            if period_unknown_hit:
+                item["period_unknown"] = True
             out.append(item)
             if len(out) >= max(1, int(limit)):
                 break
+        if period and period.get("latest"):
+            # «последняя версия» — не фильтр, а сортировка по дате: новая
+            # редакция выше, документы без даты — в конце.
+            out.sort(key=lambda it: (str(it.get("valid_from") or ""),
+                                     float(it.get("score") or 0.0)), reverse=True)
         env.found = bool(out)
         env.result = {
             "query": query,
@@ -8625,6 +8944,23 @@ class Facade:
             "include_superseded": bool(include_superseded),
             "filtered_by_validity": filtered_superseded,
         }
+        if period:
+            env.result["period"] = {
+                "found": True, "kind": period.get("kind"),
+                "label": period.get("label"), "from": period.get("from"),
+                "to": period.get("to"), "latest": bool(period.get("latest")),
+                "filtered_out": filtered_period, "unknown": period_unknown,
+                "reason": period.get("reason") or "",
+            }
+            if period.get("from") and period.get("to"):
+                env.limits.append(
+                    f"период из вопроса: {period.get('label')} "
+                    f"[{period.get('from')}..{period.get('to')}): "
+                    f"вне периода скрыто {filtered_period}"
+                    + (f", без дат оставлено {period_unknown}" if period_unknown else ""))
+            elif period.get("latest"):
+                env.limits.append(
+                    "период из вопроса: последняя версия — выдача упорядочена по valid_from")
         if filtered_superseded:
             env.limits.append(
                 f"скрыто заменённых редакций: {filtered_superseded}; "
@@ -13855,7 +14191,8 @@ class Facade:
         return env.to_dict()
 
     def op_fact_asof(self, at: str = "", namespace: str = "", subject: str = "",
-                     predicate: str = "", limit: int = 50) -> dict:
+                     predicate: str = "", limit: int = 50,
+                     scope_id: str = "", cross_scope: str = "") -> dict:
         """Что было верно на момент `at`: версии, чей интервал его накрывал.
 
         Модель та же, что у документного слоя (`doc_asof`): интервал действия
@@ -13874,9 +14211,10 @@ class Facade:
                 env, "fact_asof", "bad_date",
                 "не назван момент: нужно число эпохи или ГГГГ-ММ-ДД", {"at": ""})
         try:
-            data = facts_mod.FactStore(self.control).asof(
+            data = self._facts_fact_store(facts_mod).asof(
                 at=at, namespace=namespace, subject=subject,
-                predicate=predicate, limit=limit)
+                predicate=predicate, limit=limit, scope_id=scope_id,
+                cross_scope=cross_scope)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_asof", exc.code, exc.message,
                                        exc.detail)
@@ -13893,7 +14231,8 @@ class Facade:
 
     def op_fact_timeline(self, fact_id: str = "", namespace: str = "",
                          subject: str = "", predicate: str = "",
-                         limit: int = 200) -> dict:
+                         limit: int = 200, scope_id: str = "",
+                         cross_scope: str = "") -> dict:
         """Интервалы жизни факта и причины закрытия каждого — без догадок.
 
         Активная версия — интервал с `valid_to = None`; `action` говорит, чем
@@ -13906,9 +14245,10 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).timeline(
+            data = self._facts_fact_store(facts_mod).timeline(
                 fact_id=fact_id, namespace=namespace, subject=subject,
-                predicate=predicate, limit=limit)
+                predicate=predicate, limit=limit, scope_id=scope_id,
+                cross_scope=cross_scope)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_timeline", exc.code, exc.message,
                                        exc.detail)
@@ -13927,7 +14267,8 @@ class Facade:
                           confidence: float | None = None,
                           ttl_days: int | None = None,
                           expected_version: int | None = None,
-                          importance: int | None = None) -> dict:
+                          importance: int | None = None,
+                          scope_id: str = "", cross_scope: str = "") -> dict:
         """Явная замена факта С ПРИЧИНОЙ и датой окончания действия.
 
         Отличие от `fact_replace`: пустой `reason` — отказ `reason_required`
@@ -13940,11 +14281,12 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).supersede(
+            data = self._facts_fact_store(facts_mod).supersede(
                 fact_id=fact_id, value=value, reason=reason,
                 valid_to=(valid_to or None), confidence=confidence,
                 ttl_days=ttl_days, expected_version=expected_version,
-                importance=importance,
+                importance=importance, scope_id=scope_id,
+                cross_scope=cross_scope,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_supersede", exc.code,
@@ -13960,7 +14302,8 @@ class Facade:
 
     def op_fact_contradictions(self, namespace: str = "", subject: str = "",
                                min_confidence: float = 0.8,
-                               limit: int = 200) -> dict:
+                               limit: int = 200, scope_id: str = "",
+                               cross_scope: str = "") -> dict:
         """Отчёт противоречий: пары фактов одного субъекта с близкими
         предикатами, разными значениями и высокой уверенностью.
 
@@ -13974,9 +14317,10 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).contradictions(
+            data = self._facts_fact_store(facts_mod).contradictions(
                 namespace=namespace, subject=subject,
                 min_confidence=min_confidence, limit=limit,
+                scope_id=scope_id, cross_scope=cross_scope,
             )
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_contradictions", exc.code,
@@ -13995,7 +14339,8 @@ class Facade:
         return env.to_dict()
 
     def op_fact_export(self, namespace: str = "", subject: str = "",
-                       fact_id: str = "") -> dict:
+                       fact_id: str = "", scope_id: str = "",
+                       cross_scope: str = "") -> dict:
         """Экспорт фактов: все версии и источники (идея fact-export-erase).
 
         Возвращает JSON-совместимый срез: `facts` (строки `fact`, включая
@@ -14009,8 +14354,9 @@ class Facade:
         if facts_mod is None:
             return refusal
         try:
-            data = facts_mod.FactStore(self.control).export(
-                namespace=namespace, subject=subject, fact_id=fact_id)
+            data = self._facts_fact_store(facts_mod).export(
+                namespace=namespace, subject=subject, fact_id=fact_id,
+                scope_id=scope_id, cross_scope=cross_scope)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_export", exc.code,
                                        exc.message, exc.detail)
@@ -14025,7 +14371,8 @@ class Facade:
 
     def op_fact_erase(self, fact_id: str = "", subject: str = "",
                       namespace: str = "", reason: str = "",
-                      confirm: bool = False, by: str = "") -> dict:
+                      confirm: bool = False, by: str = "",
+                      scope_id: str = "", cross_scope: str = "") -> dict:
         """Физическое стирание фактов с подтверждением, бэкапом и аудитом.
 
         Необратимо: нужна причина (`reason_required`), область (`fact_id`,
@@ -14045,10 +14392,11 @@ class Facade:
             env.error = "хранилище только для чтения: стирание невозможно"
             return env.to_dict()
         try:
-            data = facts_mod.FactStore(self.control).erase(
+            data = self._facts_fact_store(facts_mod).erase(
                 fact_id=fact_id, subject=subject, namespace=namespace,
                 reason=reason, confirm=bool(confirm),
-                by=(by or self.agent or ""))
+                by=(by or self.agent or ""), scope_id=scope_id,
+                cross_scope=cross_scope)
         except facts_mod.FactError as exc:
             return self._facts_refusal(env, "fact_erase", exc.code,
                                        exc.message, exc.detail)

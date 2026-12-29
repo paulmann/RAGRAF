@@ -166,8 +166,10 @@ def main() -> int:
     check(mem.get("facts_active") == 1 and mem.get("facts_confirmed") == 0,
           "facts_active=1, facts_confirmed=0 (наблюдений < 2)",
           str((mem.get("facts_active"), mem.get("facts_confirmed"))))
-    check(mem.get("not_recorded") == ["review_state", "scope"],
-          "not_recorded называет отсутствующие поля модели", str(mem.get("not_recorded")))
+    check(mem.get("not_recorded") == []
+          and "scope_id" in str(mem.get("not_recorded_means") or ""),
+          "not_recorded пуст: review_state и scope_id есть в модели",
+          str(mem.get("not_recorded")))
     check(mem.get("values_logged") is False, "values_logged=false")
 
     print("3. Без таблицы fact: снимок None, сводка не падает")

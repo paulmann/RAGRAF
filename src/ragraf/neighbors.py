@@ -671,6 +671,46 @@ def _hit_key(item: dict[str, Any]) -> tuple:
     )
 
 
+#: Дисконт соседа за хоп (neighbor-hop-discount): межкорпусный `neighbors` —
+#: один хоп, поэтому вес хита = оценка × HOP_DISCOUNT. Та же константа и тот же
+#: порог доказательства, что у `docgraph_ops` (свой импорт не нужен: модуль
+#: остаётся лёгким, а совпадение проверяет тест).
+HOP_DISCOUNT = 0.85
+
+
+def apply_hop_discount(hits: list[dict[str, Any]], *,
+                       with_text: bool = True) -> tuple[list[dict[str, Any]], int]:
+    """Один хоп соседа: вес × `HOP_DISCOUNT` и порог собственного доказательства.
+
+    Межкорпусный хит — это найденный фрагмент самого соседа (его пассаж), а не
+    узел графа без текста. Доказательством считается непустой сниппет (когда
+    текст запрошен) или блок `symbol` (объявление имени, по которому хит и
+    найден: у имени символа отдельного пассажа нет). Хит без доказательства не
+    входит вовсе и считается в `rejected_no_evidence`. Дисконт меняет поля
+    `weight` и `relation_weight`; порядок выдачи не меняется — множитель один
+    на все хиты (как у `entity_neighbors`: дисконт не ранжирование).
+    """
+    kept: list[dict[str, Any]] = []
+    rejected = 0
+    for item in hits:
+        if with_text:
+            has_text = bool(str(item.get("snippet") or "").strip())
+            symbol = item.get("symbol")
+            has_symbol = isinstance(symbol, dict) and bool(
+                str(symbol.get("name") or "").strip())
+            if not has_text and not has_symbol:
+                rejected += 1
+                continue
+        original = round(float(item.get("score") or 0.0), 6)
+        out = dict(item)
+        out["relation_weight"] = original
+        out["weight"] = round(original * HOP_DISCOUNT, 6)
+        out["hop"] = 1
+        out["hop_discount"] = HOP_DISCOUNT
+        kept.append(out)
+    return kept, rejected
+
+
 def _dedupe_hits(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Один адрес — один хит. Поиск и символ могут указать на одно место."""
     best: dict[tuple, dict[str, Any]] = {}
@@ -859,6 +899,10 @@ def find(cfg: ProjectConfig, rev: str, *, query: str = "", name: str = "",
         if neighbor.get("error"):
             limits.append(f"{neighbor['corpus']}: {neighbor['error']}")
 
+    # Сосед входит с весом 0.85 за хоп и только со своим доказательством
+    # (neighbor-hop-discount): межкорпусный поиск — один хоп по построению.
+    hits, rejected_no_evidence = apply_hop_discount(hits, with_text=with_text)
+
     # Побайтовые копии: один и тот же файл в двух корпусах — не две реализации.
     # sha256 берётся из `file` того корпуса, откуда пришёл хит: сравнивать хэши,
     # посчитанные здесь по диску, значило бы читать чужие файлы целиком.
@@ -924,6 +968,11 @@ def find(cfg: ProjectConfig, rev: str, *, query: str = "", name: str = "",
             f"узлов с совпавшим именем не показано: {dropped['symbols']} — вид "
             "узла не реализация (правила оформления, служебные узлы)"
         )
+    if rejected_no_evidence:
+        limits.append(
+            f"соседей без собственного доказательства отсечено: {rejected_no_evidence} "
+            "— хит без пассажа и без объявления символа не входит"
+        )
     if plan["skipped"]:
         limits.append(
             f"не опрошено корпусов: {len(plan['skipped'])} (причины в skipped)"
@@ -949,6 +998,8 @@ def find(cfg: ProjectConfig, rev: str, *, query: str = "", name: str = "",
             "matched": plan["matched"],
             "queried": len(neighbors),
             "hits": len(merged),
+            "hop_discount": HOP_DISCOUNT,
+            "rejected_no_evidence": rejected_no_evidence,
         },
         "notes": notes,
         "limits": limits,

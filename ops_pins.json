@@ -1,5 +1,5 @@
 {
-  "approved_at": "2026-12-27T21:40:00+03:00",
+  "approved_at": "2026-12-29T00:11:28+03:00",
   "details": {
     "answer": {
       "name": "answer",
@@ -1350,6 +1350,28 @@
       ],
       "returns_from": "literal"
     },
+    "fact_approve": {
+      "name": "fact_approve",
+      "params": [
+        {
+          "default": "''",
+          "name": "fact_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
     "fact_asof": {
       "name": "fact_asof",
       "params": [
@@ -1377,6 +1399,53 @@
           "default": "50",
           "name": "limit",
           "type": "int"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    "fact_consolidate": {
+      "name": "fact_consolidate",
+      "params": [
+        {
+          "default": "''",
+          "name": "candidates",
+          "type": "str"
+        },
+        {
+          "default": "True",
+          "name": "dry_run",
+          "type": "bool"
+        },
+        {
+          "default": "3",
+          "name": "max_outputs",
+          "type": "int"
+        },
+        {
+          "default": "False",
+          "name": "confirm_derived_depth",
+          "type": "bool"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1404,6 +1473,16 @@
           "default": "200",
           "name": "limit",
           "type": "int"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1441,6 +1520,16 @@
           "default": "''",
           "name": "by",
           "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1462,6 +1551,16 @@
         {
           "default": "''",
           "name": "fact_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
           "type": "str"
         }
       ],
@@ -1485,6 +1584,16 @@
           "default": "None",
           "name": "expected_version",
           "type": "int | None"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1497,10 +1606,55 @@
           "default": "''",
           "name": "fact_id",
           "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
       "returns_from": "variable"
+    },
+    "fact_neighbors": {
+      "name": "fact_neighbors",
+      "params": [
+        {
+          "default": "''",
+          "name": "fact_id",
+          "type": "str"
+        },
+        {
+          "default": "1",
+          "name": "depth",
+          "type": "int"
+        },
+        {
+          "default": "False",
+          "name": "include_pending",
+          "type": "bool"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [
+        "edges",
+        "nodes"
+      ],
+      "returns_from": "literal"
     },
     "fact_observe": {
       "name": "fact_observe",
@@ -1539,6 +1693,16 @@
           "default": "None",
           "name": "expected_version",
           "type": "int | None"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1591,6 +1755,115 @@
           "default": "''",
           "name": "as_of",
           "type": "str"
+        },
+        {
+          "default": "False",
+          "name": "include_pending",
+          "type": "bool"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    "fact_recall_many": {
+      "name": "fact_recall_many",
+      "params": [
+        {
+          "default": "''",
+          "name": "scopes",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "query",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "namespace",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "tags",
+          "type": "str"
+        },
+        {
+          "default": "False",
+          "name": "include_expired",
+          "type": "bool"
+        },
+        {
+          "default": "False",
+          "name": "include_pending",
+          "type": "bool"
+        },
+        {
+          "default": "50",
+          "name": "limit",
+          "type": "int"
+        },
+        {
+          "default": "None",
+          "name": "now",
+          "type": "float | None"
+        },
+        {
+          "default": "'updated'",
+          "name": "order_by",
+          "type": "str"
+        },
+        {
+          "default": "0.0",
+          "name": "min_confidence",
+          "type": "float"
+        },
+        {
+          "default": "''",
+          "name": "as_of",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    "fact_reject": {
+      "name": "fact_reject",
+      "params": [
+        {
+          "default": "''",
+          "name": "fact_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "reason",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1637,6 +1910,16 @@
         {
           "default": "''",
           "name": "valid_to",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
           "type": "str"
         }
       ],
@@ -1725,6 +2008,16 @@
           "default": "''",
           "name": "reason",
           "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1772,6 +2065,16 @@
           "default": "None",
           "name": "importance",
           "type": "int | None"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1804,6 +2107,16 @@
           "default": "200",
           "name": "limit",
           "type": "int"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
         }
       ],
       "returns": [],
@@ -1961,6 +2274,7 @@
         "embedding",
         "embedding_model",
         "graph_compute",
+        "index_rev_composite",
         "inlets",
         "lexvec",
         "parse",
@@ -3174,6 +3488,87 @@
       ],
       "returns_from": "literal"
     },
+    "source_add": {
+      "name": "source_add",
+      "params": [
+        {
+          "default": "''",
+          "name": "kind",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "locator",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "consent_ref",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    "source_import": {
+      "name": "source_import",
+      "params": [
+        {
+          "default": "''",
+          "name": "source_id",
+          "type": "str"
+        },
+        {
+          "default": "0",
+          "name": "limit",
+          "type": "int"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    "source_status": {
+      "name": "source_status",
+      "params": [
+        {
+          "default": "''",
+          "name": "source_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "scope_id",
+          "type": "str"
+        },
+        {
+          "default": "''",
+          "name": "cross_scope",
+          "type": "str"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
     "sso_login": {
       "name": "sso_login",
       "params": [
@@ -3481,25 +3876,30 @@
     "entity_neighbors": "bbdfda57db4494cb68766682661f3ba27c8cf8a84392ec8e449a53e5f6eeed30",
     "entrypoints": "d61cf13fd585989781553a28e9416397e9d1aaea137c68e1f56ef3c2a133c5c0",
     "excludes": "c3a7269c4d0273a09aae0187a250a1cf994d3ce6cede1a9e75eb85caad01808f",
-    "fact_asof": "684e2ad70419b14f766f42fc5140ab81e9a674f50414d3787aff9c132f5a4364",
-    "fact_contradictions": "1673b256c89229c153af6be45e0e1f851bcdc86b7a173c25342a022fe4af1a6a",
-    "fact_erase": "58f48a156d1b301408b1f8004fe60e33c5f5943a0608ea86e816b6a3d73e856b",
-    "fact_export": "385ee563c3b6409e2d9b8ab24eeccdbffe86e9186da80964bf00fe0927a9db82",
-    "fact_forget": "c417d150555b57dbc1ef56b2813f2fee2c3f7e3deb0a4db92fb765600afd9198",
-    "fact_history": "5736dbc81fc9ac6ee1051563013eaea55dbbd25550485c29461743172b108425",
-    "fact_observe": "bde3ce2f04958cd2374d72cdafd47cc5c1f94049703bd9e1de24df83b2ea18de",
-    "fact_recall": "873aedcf702a66b07f2001e506de163ccf95afce4781c939b8d45cd78d793aec",
-    "fact_replace": "37af377c21a880f4f80836b735ffaac35c454b7f1a64e4e5b7edcfa3314d187b",
-    "fact_store": "56232f50df1d6079db02f6e27d4c3a26a05957d3c61f0064420664f673ba21fa",
-    "fact_supersede": "b4fa003b688904d4a8a5a841de67e8a1db97964fd8173b97274dca81c8905496",
-    "fact_timeline": "9d85926fe24ea5d0d1cace8de17f230268534049e5411c4c88dd3a40e59877a9",
+    "fact_approve": "431cad8784241fca76676c6a577f7f5d2be55059f6340423ed24e8d919ad622f",
+    "fact_asof": "809fe108d38a72cd7a5450295649958afdfb7a2a2f629c3c9617bd9685583cee",
+    "fact_consolidate": "25c0d4f06131652941e1f6da05d8bfbc8c038320ce3d69b4e86be421c9a2d336",
+    "fact_contradictions": "09e741c101afc2df15b7357acf82cf93421e4b6e1d7f47ff504c3f6dc73a84df",
+    "fact_erase": "062480f2afe0550ea2f93a05f4739346bfbfea9c11681993a7a2957f99f4cbe5",
+    "fact_export": "6b48ee75a78e73fd51b1d913f3c1d8417a89055c1231ab76fce55719698ca07f",
+    "fact_forget": "2cc957a5aa62478914090d9c89369d4954d0bbc213c73685a28d5f7c875217d9",
+    "fact_history": "936e080248b3ca968e4a794b7223dea48d812d0f916a410590dab3ad5da84357",
+    "fact_neighbors": "b87154a5bd93875d4e9c17ac1ea4846d7ac5e3baa85fc13aead4fb235c915f0c",
+    "fact_observe": "b857f4647d33cf3d2017bfb75aefe46d42066520d6ddb18ba44b290689ad0538",
+    "fact_recall": "b943f0bcbe5ecfb10d69b937ff02c36782b2d8fbe700c293f15c29df2752c470",
+    "fact_recall_many": "5a21a68ae3300a4178f0358b848fc4dd72149bd0557ca5eba45c1f238e09ba0d",
+    "fact_reject": "7d0b40415836d662437ce34a26012f94265b10c2b57f8a5545b838a03e02510d",
+    "fact_replace": "b1d5b8203afe19feb3599b3556b1841ef788b9eb01f9f2b9b664bebf1ec2da15",
+    "fact_store": "c8ed1dff971ae96fd16135792846ae1d730d45d07eef380b3923fa5c3f75df59",
+    "fact_supersede": "c8d9439b2c9be6881341cb438d51d624668a15fa8722d2a7859420ea8b249b2b",
+    "fact_timeline": "dacb673109e590914176ad588a42c79ba71b32d1bca49a2a3b151210a67ce401",
     "freshness": "0c132ceefce3626d20d323be825f44c283e33462ec3767ceee8147d477dcca85",
     "gate": "607530830a60ffbf450cdc0c9a438e6cea6822b06b9957c04a101a918a89a007",
     "global_overview": "cbeebe086af2b73a342ffd929cf0a5feb4091415e79448656d4532188b26b6f7",
     "graph_coverage": "1cb6b9ce46118eec01823364810a4be62369bd8d6e7c30d482cf81e0efa38444",
     "grep": "f0bdf4c81aa240d1bd794e2fd854640911a67d9c2b92d5b03d3ffddcbe313c44",
     "impact": "0b202618f378b4862655f65a51325f1a7d6c023ad11fee720e6e984be8f44b56",
-    "index_status": "89b74a8d2284b35c1ed8962af58dad3f5a84e2ba0fc1f85d933cd73e3c570cc7",
+    "index_status": "7c40dac103e2b7ef05849f8062880684ccc4dd0a8a868708bb74fba4ec80a969",
     "invariant_list": "c11e5116829a159abacd3aadb6689be9677e65a757bf286f407196cfb3973259",
     "invariant_mutation": "b0c033bb765e557522eca30a9c0751a589190a891d678e1c7233fa5719f6ae07",
     "invariant_pin": "4d8af36db8d1aae233a26fb225137bbb552dd3f57cf66baa839476c9f1c4eb68",
@@ -3544,6 +3944,9 @@
     "skill_sources": "309b02ad530a4f5002808a65484cff26b96f5dc919b32cbc9a2de937cc963975",
     "skill_verify": "61af5252ff818cc6752ddc16abaf7d70706b69ec0b6b4853e03c0f1eef379325",
     "slice": "236684cf1189e55830584c4304dd5e90f1c322a5c696eb72ad831d682b359cbe",
+    "source_add": "820f7a2081d4a1095b60d828bd8a7a671d0a642feaa8e4c3b015ec9a4c9384c8",
+    "source_import": "3f65b824c7e47a9e6e3186477cb1ec5aa94096d408218c45ccc3f04d63395405",
+    "source_status": "dae752505af6c434ceab635d4e99a07c05bcd817cd876e9a2517396865a9caef",
     "sso_login": "996dd221f2702f4e15d03024e90020fcacc2a8b3d47993162863df56e5b67a3c",
     "sso_map_roles": "c3954906a658bfbb973e03644bf0a8c825f3aaf5687cc66fae8a9e606db70db4",
     "stale_cascade": "ccfadd47d0666710fee8e4338116803bd0403ae9f03e27e94e0e97ed4de066a9",
@@ -3554,624 +3957,664 @@
     "themes": "1f6672496cbd1ec432a8524b3928fb2dc5262d2bbe47d59835376a6d551c0886",
     "write_check": "fa3fd8b37f3384df4c7e18c723b776f21940320ceaa39f48e1a32edcac1d4aff"
   },
-  "ops_total": 123,
+  "ops_total": 131,
   "pin_state": "agreed",
   "pin_state_ops": "agreed",
   "pin_state_tools": "agreed",
   "pins": {
     "answer": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f2de8ad1e9ebb2f4b29867c9cdd7d72f1cf5ec95bbc41d00e7031e12a716b308"
     },
     "answer_rubric": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e0833a15cb092eab1150fc727da1f911c2ef71c7a515bf028912fe25c68c5049"
     },
     "answer_validator_regressions": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "907e3d914d45ef54d615ad2a3d2f8a528a42f91f38b9f541e6a747a25bfa19b8"
     },
     "attest_bundle": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1c5e1b0c6855a6a796f4aa06ab5875f278170eae73177c41bebdbc7b7eeb45f5"
     },
     "bench_run": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a51456cc983786a8a018c71208d0aade9a725bde76a80f6c09f0e1966d3a1e8c"
     },
     "broker_issue": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a437118f8a611c793815a9f81fd1f1ec74d8cf454d24c6be22646abc6dc47a01"
     },
     "broker_rotate": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4e8568d82b77884a5f20a7c230a519a2826efc69a1a20a6731ac751ed34dcdbc"
     },
     "calibrate": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b5765fefb6d0ebe3f13e2253bca2b0f50a20f8374b0fe76ef6b2995db6f40dac"
     },
     "callees": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "96cd66b7ecd6983bf5680e35eaebc459477867604649b1de49c29e22ab7f16f4"
     },
     "callers": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e17e75e750500f455610aa38d1c98ae32754b5016870395bc5494fc23e37df22"
     },
     "catalog": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "43ad6809da6d43f7b64a5cd4fb3907815d5ebd570245c64de0a7b724fb268f00"
     },
     "class_usage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "985d2189ca161b2f601aabfb766cc14bbb2d2ccb11a7b836f1d822bc7d84fa19"
     },
     "code": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9bf471fd7e703d7c0c35d241a0e8169a616c674714c4abd40f67eb65547339ce"
     },
     "communities": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "50c6104400491083475c69894c763e30d64124079bfd45d4f614fb24bde097ff"
     },
     "compact": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d90bb0562eb263572e8c292d6690979772f09e22b40749dd0b9debffcab3743a"
     },
     "contract_diff": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "71884ff5ac1ba30804eed4502f8a3bf9a01ecc8d4a91112c2b080707e555740f"
     },
     "contract_drift": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "84b2befb1621a959d13e8029e281748ccabfcd02cf32d658e1eca4636a828894"
     },
     "contract_pin_approve": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "429139fa94735583726ef58d48f61a5b58f3558d4e000b07cf81c00d185340ab"
     },
     "contract_pin_history": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "73f7869291238283cbc854f34f6546943c19af1038dc07062a9e506eaed05f52"
     },
     "contract_pin_sample": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "8c17325cea03dbf9ef42ba9063e7ffbf87e8780167855079785adc4f753d87fe"
     },
     "contract_pin_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5997e0f3965f7d938ba9e0fabacd913542801228dc152dea21532066124523d8"
     },
     "corpora_map": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "275256ce2966221839a690e794ac132053d0ffd7e05e2e440f5cccbcdcad69ca"
     },
     "db_cross": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "13c45722cb4693ef1bba9f4d9682bf0bcf93ff2ba637c24ded69947de3a60a15"
     },
     "db_drift": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f9fa37b3e07650a1398c1e1789948879811124206ca4045a0e69e9977caa4a32"
     },
     "db_relations": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "44f3b117f254f2a86be355a8937a68e57bc237c7bcae0f96c94f3be4c0ddf6e2"
     },
     "db_sample": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "add3438c9865e4b1fca8f647a525838513ede0e28e38e92fcee0833653a89d98"
     },
     "db_schema": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "ed47dc63155e19f8173a2279e1b086721a2ddeef85657b48e4e9d75fd56d9043"
     },
     "db_table": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "55c2bb8ca224281bcc169b0dff58a7015cfc1115cea929ad6ef620b7e16019f8"
     },
     "dead_code": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "444cf2911b917561b654ded02b95fae2dd1232df339d1b2ae4104b3854c31771"
     },
     "dependents": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e323ef26f040331e529d53599f56804bc8b67a03519fbf4a694fda4f34ea0515"
     },
     "diff": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d8f7a591468a3c5fbdbac397c69a066478329a74cf64dc8e170c2d5445297fef"
     },
     "doc_asof": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9f2cfd74ff0d15ceeb9045a062025b20a856fb7e88999bbea86bf53295e504ad"
     },
     "doc_crop": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "007817e93219846f7b7df091279caf2bc4377e42128825bc8d2add7974a939d0"
     },
     "doc_get": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1b137b75d3870b55c329cbe16db213a73ead9f2a1f5194feb426089ba8349dee"
     },
     "doc_ocr": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "25bd40a7cec1e17a6cf72394253a7a502871d5b668ccd36072e28fa20f1f0ec7"
     },
     "doc_relations": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c7ebf863daf83586c0c8b1ca68a8d4499ea389a92195f6a8210e57a9acb6034e"
     },
     "doc_search": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9f0ed9f0f8d827ff539bdbef0b98b79b69fe8db6787a56759200aa33294ad78a"
     },
     "doc_search_levels": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f551bf50478c49c70b59a1d83cda66de56343b55ced39bf31f4eed9d7a854968"
     },
     "doc_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b6ef1a4694afdac1a61b80bf86c3c152154653282b161de3ad152369222b25d7"
     },
     "doc_validate": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "911009bcf5c9eac8590a1f3bb99954845fea6de1a22b0d7f78f75a88a6a7eb35"
     },
     "drift_ack": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "ae050b1ea3a0d2e6a6aa997acb647248ad027fcf5f5636e9bdcc3bc76f859c70"
     },
     "drift_report": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4aaeed11f94bfeaa52a7f98a909055a588ade0cb86d28793e1c885cb6036ac0d"
     },
     "duplicates": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5e02762e55fc24e4d1fa32cf07c65264de9fed550133d005d6e9590d9dd8f4d6"
     },
     "edge_evidence": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "56ae8b669d95279b3986055a7514f59d46d3f628560f2dc8b808c1522f9f3da4"
     },
     "embedder_manifest": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4f6fbcdca60b4daa1f262d5b2516f6691ae924aa591394182d600edeca6efe12"
     },
     "embedding_contract": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d8d57fc6b9b365f3e87c8169d4b84f59b41c3bbbcce20f562d1ea6269bbc57ea"
     },
     "embedding_drift": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "bd50acd85fe220ff8b3bec05394b75638d3de782b11efd457e6153aec9239801"
     },
     "entity_card": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0a770c86955f2fc9041fa094844e689ecc488ea50435baaf18e2e6f05642f52c"
     },
     "entity_neighbors": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "bbdfda57db4494cb68766682661f3ba27c8cf8a84392ec8e449a53e5f6eeed30"
     },
     "entrypoints": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d61cf13fd585989781553a28e9416397e9d1aaea137c68e1f56ef3c2a133c5c0"
     },
     "excludes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c3a7269c4d0273a09aae0187a250a1cf994d3ce6cede1a9e75eb85caad01808f"
     },
+    "fact_approve": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "431cad8784241fca76676c6a577f7f5d2be55059f6340423ed24e8d919ad622f"
+    },
     "fact_asof": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "684e2ad70419b14f766f42fc5140ab81e9a674f50414d3787aff9c132f5a4364"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "809fe108d38a72cd7a5450295649958afdfb7a2a2f629c3c9617bd9685583cee"
+    },
+    "fact_consolidate": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "25c0d4f06131652941e1f6da05d8bfbc8c038320ce3d69b4e86be421c9a2d336"
     },
     "fact_contradictions": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "1673b256c89229c153af6be45e0e1f851bcdc86b7a173c25342a022fe4af1a6a"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "09e741c101afc2df15b7357acf82cf93421e4b6e1d7f47ff504c3f6dc73a84df"
     },
     "fact_erase": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "58f48a156d1b301408b1f8004fe60e33c5f5943a0608ea86e816b6a3d73e856b"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "062480f2afe0550ea2f93a05f4739346bfbfea9c11681993a7a2957f99f4cbe5"
     },
     "fact_export": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "385ee563c3b6409e2d9b8ab24eeccdbffe86e9186da80964bf00fe0927a9db82"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "6b48ee75a78e73fd51b1d913f3c1d8417a89055c1231ab76fce55719698ca07f"
     },
     "fact_forget": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "c417d150555b57dbc1ef56b2813f2fee2c3f7e3deb0a4db92fb765600afd9198"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "2cc957a5aa62478914090d9c89369d4954d0bbc213c73685a28d5f7c875217d9"
     },
     "fact_history": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "5736dbc81fc9ac6ee1051563013eaea55dbbd25550485c29461743172b108425"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "936e080248b3ca968e4a794b7223dea48d812d0f916a410590dab3ad5da84357"
+    },
+    "fact_neighbors": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "b87154a5bd93875d4e9c17ac1ea4846d7ac5e3baa85fc13aead4fb235c915f0c"
     },
     "fact_observe": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "bde3ce2f04958cd2374d72cdafd47cc5c1f94049703bd9e1de24df83b2ea18de"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "b857f4647d33cf3d2017bfb75aefe46d42066520d6ddb18ba44b290689ad0538"
     },
     "fact_recall": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "873aedcf702a66b07f2001e506de163ccf95afce4781c939b8d45cd78d793aec"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "b943f0bcbe5ecfb10d69b937ff02c36782b2d8fbe700c293f15c29df2752c470"
+    },
+    "fact_recall_many": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "5a21a68ae3300a4178f0358b848fc4dd72149bd0557ca5eba45c1f238e09ba0d"
+    },
+    "fact_reject": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "7d0b40415836d662437ce34a26012f94265b10c2b57f8a5545b838a03e02510d"
     },
     "fact_replace": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "37af377c21a880f4f80836b735ffaac35c454b7f1a64e4e5b7edcfa3314d187b"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "b1d5b8203afe19feb3599b3556b1841ef788b9eb01f9f2b9b664bebf1ec2da15"
     },
     "fact_store": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "56232f50df1d6079db02f6e27d4c3a26a05957d3c61f0064420664f673ba21fa"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "c8ed1dff971ae96fd16135792846ae1d730d45d07eef380b3923fa5c3f75df59"
     },
     "fact_supersede": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "b4fa003b688904d4a8a5a841de67e8a1db97964fd8173b97274dca81c8905496"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "c8d9439b2c9be6881341cb438d51d624668a15fa8722d2a7859420ea8b249b2b"
     },
     "fact_timeline": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "9d85926fe24ea5d0d1cace8de17f230268534049e5411c4c88dd3a40e59877a9"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "dacb673109e590914176ad588a42c79ba71b32d1bca49a2a3b151210a67ce401"
     },
     "freshness": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0c132ceefce3626d20d323be825f44c283e33462ec3767ceee8147d477dcca85"
     },
     "gate": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "607530830a60ffbf450cdc0c9a438e6cea6822b06b9957c04a101a918a89a007"
     },
     "global_overview": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "cbeebe086af2b73a342ffd929cf0a5feb4091415e79448656d4532188b26b6f7"
     },
     "graph_coverage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1cb6b9ce46118eec01823364810a4be62369bd8d6e7c30d482cf81e0efa38444"
     },
     "grep": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f0bdf4c81aa240d1bd794e2fd854640911a67d9c2b92d5b03d3ffddcbe313c44"
     },
     "impact": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0b202618f378b4862655f65a51325f1a7d6c023ad11fee720e6e984be8f44b56"
     },
     "index_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "89b74a8d2284b35c1ed8962af58dad3f5a84e2ba0fc1f85d933cd73e3c570cc7"
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "7c40dac103e2b7ef05849f8062880684ccc4dd0a8a868708bb74fba4ec80a969"
     },
     "invariant_list": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c11e5116829a159abacd3aadb6689be9677e65a757bf286f407196cfb3973259"
     },
     "invariant_mutation": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b0c033bb765e557522eca30a9c0751a589190a891d678e1c7233fa5719f6ae07"
     },
     "invariant_pin": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4d8af36db8d1aae233a26fb225137bbb552dd3f57cf66baa839476c9f1c4eb68"
     },
     "invariant_release": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "8e3954e39aa2998a189756fdc2c078dd3af9ee93c85a006ef041d891440acddb"
     },
     "invariant_unpin": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "cb653dff9e543b3146fe4a57ba1293992b393cf62107fb0f81f7141ddd467696"
     },
     "invariant_verify": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "619daebd07c99250d1376039978eb8408983f8944f51bfcafd2a94d8847bfde3"
     },
     "license_offline": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "61d6b5633e4c858767bd80b5d42a2ff9acef3bb5b4de057b36d17cfb256bcdf4"
     },
     "live_read": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5623753f9febf5e59611d9e7d3dc9b344bb7e5c26ace73f47773f811bd7aba88"
     },
     "neighbors": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6d5784e0d369e9b8f5df97e3e0e01fb640571be6dbd5612627d19887524ed33f"
     },
     "note": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "8a6c206ca67955cbf372e8ed0b7eeabb12ee1e6166cdf500b10b08a5c7546247"
     },
     "notes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "7c1a3d8f4da95e347b7bd7d25811c65fdcde5cca8bf799a5f9ccb51cdcd38439"
     },
     "policy_trace": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6431ebc7ad24653ad28fc757ac8c2be5f35963fe8b697dac37f39a04e773186c"
     },
     "preflight": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "66a8e9f30800d84d74f1b333f53148869e17c21c05647c453fb9eb90c32d5dc9"
     },
     "quality_diff": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "ed28e29a1f3cc8bb6cd3341ace748eda1f53c73316eae1211e17deb2adc4a65a"
     },
     "quality_pair": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "618123b53547700fb9ee097e89cb99ac99047feece860e1b415a444739e638ef"
     },
     "quality_prune": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a375a5f323577abded6d59995d43cfaad5003c2506556cd5594495c4393494da"
     },
     "quality_suite": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6ac9f564bf199c0b142aea5e6c78b90478e533a4f8d18ede250147782feff8f3"
     },
     "quality_trace": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "cb9f7f517dc4630e651890c7a5bda9b6938f8733c9f9ab409007694afcadbe14"
     },
     "ranking": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "58bd430d5bd278d0afe6bdddbbcd0adc3c7a9bcf873d894f828d74fc2c75d021"
     },
     "recheck": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "3486cf981bcfd3cd06bc501eb9964b1b37834260c19c443419c32e7318d25dd3"
     },
     "references": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9b41241d1da3ff9e4d6ba1f59c28c29e23745730405f7366453e595dfe1ba2f0"
     },
     "repo_map": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c8c8b962922b7d24c7bfcd39f48ff62d005fb81d1cdccfdd864f503dfebfc065"
     },
     "route": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a2c4687eb61278536b71991989d5f57b6fad87638925c4ae1f3682703b29db97"
     },
     "route_question": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c1c14c89ee963f5e9f52045368aa22cb92c7d0b438ec42855ea675f245d01061"
     },
     "routes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "814f9963d11ac80eac4f669ba2e2df41497d3ff2042cd33ab1076b83a6454774"
     },
     "schema": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e33a89688d1219691a1f5a757c0eb840cb323936c6fe73b196273c733a03bb48"
     },
     "search": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0eaecf0b997615e82ed5f911fcaeaa3c0a0115d1d674efa9818c126a5d9a1160"
     },
     "search_corpora": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b497a2afcd6a37a321a32740abdef8720065410dea599cba4883f8b4a343973d"
     },
     "search_multi": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e9d6e95846782e6c5b7e5f2f5bacedcce1f3700b82d3845ff7fc8843a63f61cb"
     },
     "shared_index_publish": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4bff1810e9d600106d68b8dd799b0030c1d6039fc10583603ab9082c60b0cea9"
     },
     "shared_index_query": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e05423e6d62ec5691fda3ec079e6e5ffe73fa135a24a768db10cf35f2a2c5cdf"
     },
     "shared_index_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "05d77a9b8b1122d6be502c049be445a88478895a6289536dc096780d11ab443c"
     },
     "siem_export": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "30edc80999f7088d9a953898054d7c92a1dec93927fd75c5348768578d2b7970"
     },
     "siem_test": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "338d92357a2909b0db871aa57f0256f301b830c4107bd238c84f178e8551109f"
     },
     "skill_catalog": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b18a8294904a808a98c90da660a5e5d5ba1683731f4bc1a17d0c7dc3e77496d8"
     },
     "skill_entry": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d5fe1deee6b9a3afbe3d8e4001a5014d5511fd68471578948402b6968c98c9ff"
     },
     "skill_export": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "2aee297456ca1519e82b290788884bb275eccf803e29628108ee85ce00c2d601"
     },
     "skill_import": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9b19592208ed07ce2d1a310966083af85b1414bedee10ebf9e17323f3181a4f5"
     },
     "skill_load": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "481b1d18b367b6b51205067c72eaa6320db34e7279155cd2f90727bda3f5c083"
     },
     "skill_reference": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4334e1023c0587910e36e80313dda681f58a5b3a554daac0fbd5c44d4cd2575b"
     },
     "skill_sign": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "194353f22dcc70d414ad272d76f6bd7f7ea2983dd6b69b85e54b195d7a79beda"
     },
     "skill_sources": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "309b02ad530a4f5002808a65484cff26b96f5dc919b32cbc9a2de937cc963975"
     },
     "skill_verify": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "61af5252ff818cc6752ddc16abaf7d70706b69ec0b6b4853e03c0f1eef379325"
     },
     "slice": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "236684cf1189e55830584c4304dd5e90f1c322a5c696eb72ad831d682b359cbe"
     },
+    "source_add": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "820f7a2081d4a1095b60d828bd8a7a671d0a642feaa8e4c3b015ec9a4c9384c8"
+    },
+    "source_import": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "3f65b824c7e47a9e6e3186477cb1ec5aa94096d408218c45ccc3f04d63395405"
+    },
+    "source_status": {
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "dae752505af6c434ceab635d4e99a07c05bcd817cd876e9a2517396865a9caef"
+    },
     "sso_login": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "996dd221f2702f4e15d03024e90020fcacc2a8b3d47993162863df56e5b67a3c"
     },
     "sso_map_roles": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c3954906a658bfbb973e03644bf0a8c825f3aaf5687cc66fae8a9e606db70db4"
     },
     "stale_cascade": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "ccfadd47d0666710fee8e4338116803bd0403ae9f03e27e94e0e97ed4de066a9"
     },
     "symbol": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a76712d9d2aeed5b8bf4ecab47c13d19f15b3b340984951c7b5240cfd892e7bc"
     },
     "table_usage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a38def355347af05c88f633fe30bb3ab195475160c59dfacf20190ccbc8e17ea"
     },
     "task_set": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "52fc28c7ba7a58134395ece5779375d63d7987597b0f8ed825a6246e30f11e80"
     },
     "task_stats": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "8c88dd963a94985a1a992edbfe2f883ceb16bcb2756bc5c6dad4894027bde61f"
     },
     "themes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1f6672496cbd1ec432a8524b3928fb2dc5262d2bbe47d59835376a6d551c0886"
     },
     "write_check": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:28+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "fa3fd8b37f3384df4c7e18c723b776f21940320ceaa39f48e1a32edcac1d4aff"
     }
   },
@@ -5667,6 +6110,33 @@
         "type": "object"
       }
     },
+    "ragraf_fact_approve": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "name": "ragraf_fact_approve",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
+          "fact_id": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact_id"
+        ],
+        "type": "object"
+      }
+    },
     "ragraf_fact_asof": {
       "annotations": {
         "destructiveHint": false,
@@ -5684,6 +6154,9 @@
               "number"
             ]
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "limit": {
             "type": "integer"
           },
@@ -5693,12 +6166,56 @@
           "predicate": {
             "type": "string"
           },
+          "scope_id": {
+            "type": "string"
+          },
           "subject": {
             "type": "string"
           }
         },
         "required": [
           "at"
+        ],
+        "type": "object"
+      }
+    },
+    "ragraf_fact_consolidate": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "name": "ragraf_fact_consolidate",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "type": "string"
+          },
+          "confirm_derived_depth": {
+            "default": false,
+            "type": "boolean"
+          },
+          "cross_scope": {
+            "type": "string"
+          },
+          "dry_run": {
+            "default": true,
+            "type": "boolean"
+          },
+          "max_outputs": {
+            "default": 3,
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "scope_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidates"
         ],
         "type": "object"
       }
@@ -5714,6 +6231,9 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
           "limit": {
             "type": "integer"
           },
@@ -5723,6 +6243,9 @@
             "type": "number"
           },
           "namespace": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "subject": {
@@ -5746,6 +6269,9 @@
           "confirm": {
             "type": "boolean"
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "fact_id": {
             "type": "string"
           },
@@ -5753,6 +6279,9 @@
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "subject": {
@@ -5776,10 +6305,16 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
           "fact_id": {
             "type": "string"
           },
           "namespace": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "subject": {
@@ -5800,6 +6335,9 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
           "expected_version": {
             "type": "integer"
           },
@@ -5807,6 +6345,9 @@
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           }
         },
@@ -5827,7 +6368,50 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
           "fact_id": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact_id"
+        ],
+        "type": "object"
+      }
+    },
+    "ragraf_fact_neighbors": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "name": "ragraf_fact_neighbors",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
+          "depth": {
+            "default": 1,
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "fact_id": {
+            "type": "string"
+          },
+          "include_pending": {
+            "default": false,
+            "type": "boolean"
+          },
+          "scope_id": {
             "type": "string"
           }
         },
@@ -5851,6 +6435,9 @@
           "author": {
             "type": "string"
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "expected_version": {
             "type": "integer"
           },
@@ -5858,6 +6445,9 @@
             "type": "string"
           },
           "note": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "source_kind": {
@@ -5899,7 +6489,13 @@
               "number"
             ]
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "include_expired": {
+            "type": "boolean"
+          },
+          "include_pending": {
             "type": "boolean"
           },
           "limit": {
@@ -5926,10 +6522,104 @@
           "query": {
             "type": "string"
           },
+          "scope_id": {
+            "type": "string"
+          },
           "tags": {
             "type": "string"
           }
         },
+        "type": "object"
+      }
+    },
+    "ragraf_fact_recall_many": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "name": "ragraf_fact_recall_many",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "cross_scope": {
+            "type": "string"
+          },
+          "include_expired": {
+            "type": "boolean"
+          },
+          "include_pending": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "min_confidence": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "order_by": {
+            "default": "updated",
+            "enum": [
+              "updated",
+              "confidence",
+              "relevance",
+              "importance"
+            ],
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "ragraf_fact_reject": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "name": "ragraf_fact_reject",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
+          "fact_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact_id",
+          "reason"
+        ],
         "type": "object"
       }
     },
@@ -5947,6 +6637,9 @@
           "confidence": {
             "type": "number"
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "expected_version": {
             "type": "integer"
           },
@@ -5959,6 +6652,9 @@
             "type": "integer"
           },
           "reason": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "ttl_days": {
@@ -5995,6 +6691,9 @@
           "confidence": {
             "type": "number"
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "importance": {
             "maximum": 10,
             "minimum": 1,
@@ -6010,6 +6709,9 @@
             "type": "string"
           },
           "reason": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "source_kind": {
@@ -6076,6 +6778,9 @@
           "confidence": {
             "type": "number"
           },
+          "cross_scope": {
+            "type": "string"
+          },
           "expected_version": {
             "type": "integer"
           },
@@ -6088,6 +6793,9 @@
             "type": "integer"
           },
           "reason": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "ttl_days": {
@@ -6119,6 +6827,9 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
           "fact_id": {
             "type": "string"
           },
@@ -6129,6 +6840,9 @@
             "type": "string"
           },
           "predicate": {
+            "type": "string"
+          },
+          "scope_id": {
             "type": "string"
           },
           "subject": {
@@ -7728,6 +8442,100 @@
         "type": "object"
       }
     },
+    "ragraf_source_add": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "name": "ragraf_source_add",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_ref": {
+            "type": "string"
+          },
+          "cross_scope": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "mbox",
+              "imap",
+              "chat-export"
+            ],
+            "type": "string"
+          },
+          "locator": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "locator"
+        ],
+        "type": "object"
+      }
+    },
+    "ragraf_source_import": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "name": "ragraf_source_import",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "type": "object"
+      }
+    },
+    "ragraf_source_status": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "name": "ragraf_source_status",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cross_scope": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
     "ragraf_sso_login": {
       "annotations": {
         "destructiveHint": false,
@@ -8050,653 +8858,693 @@
   "tool_diverged": [],
   "tool_pins": {
     "ragraf_answer": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f50d2fca27b5fc0e15802f7a769f336aefb21ae09c0556f90bcdfc19cea11215"
     },
     "ragraf_answer_rubric": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "dcd407786c63afc0053484350932d217b3494d74cfcfa0cdce944cd1259bc53b"
     },
     "ragraf_answer_validator_regressions": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "953c7fd69fdcd0a686b66f74d6cff2ed9bd48519f6242f6636abcf450e71de40"
     },
     "ragraf_attest_bundle": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a4949a58dcb4c77e3a1155473b83221133813758d2f0e4c8e6f1821efe105e95"
     },
     "ragraf_bench_run": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "afaabffee283c5e54cbb093d616d3d8a4bbd25c6d68a7b612bb25d9dffe7426a"
     },
     "ragraf_broker_issue": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "de653c9dc2753bcb1f6e576d6c09207ca5ef6c1920efe14c6a26f0d0d5b2d3c4"
     },
     "ragraf_broker_rotate": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0854696e1f40c22f81a1ccb04b5c56272baa1df8ba81fdfde99462df40bf44ef"
     },
     "ragraf_callees": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "035fc405fb9063955805fd22423b6d9becd29e8d36c74db131981c4ea1e0beed"
     },
     "ragraf_callers": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "cc906fd7ddbecbaeeff028feb61f72630675839e979b4efdb5334f85e9f76427"
     },
     "ragraf_catalog": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "7a3e9fe3914da36fe4f2dd78abd62a053562a988d5561e0b1f7fd6b88b8094ca"
     },
     "ragraf_class_usage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c505ef82c112d95f7540955d6937b2889f7ccf9af4d016b5a9af67244ecbd1db"
     },
     "ragraf_code": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "3cdce1a6601d968ba4410cd19c37949b1cf41f7994e3b158c0ad813e319388a7"
     },
     "ragraf_communities": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1d474ca2957d08529ab53056ce7db9a14e8f84b9012de4ba5131bde55a855329"
     },
     "ragraf_compact": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "027b1e7e93b377a822d899e25d37cebcd872edd8aa28ce0322c2fe1464b3790f"
     },
     "ragraf_context": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "ef00b3ce6127bd03378e738f538d189793c849b149d2bb6a95c0dbd060d8e87d"
     },
     "ragraf_contract_diff": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d7316f57c8f1cb186eb50d50ef2f4c6e63f4f12bed047f552aa81de1b31beabd"
     },
     "ragraf_contract_drift": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f71003362081e68ff76b379409eaab196ed4b28c7900934d14de38c0dc2ca310"
     },
     "ragraf_contract_pin_approve": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "7e4bb69a97ef9400c69062367f3a8354b0e51ee87f79d171c54d914779abfecb"
     },
     "ragraf_contract_pin_history": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "3f725f0fe09d65a7b26b70f2b218c7162e11a459b1d1f79e1f7ec5ae15501e93"
     },
     "ragraf_contract_pin_sample": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "68763c2a53199ddec2cc380a639eb31c72491c8ff6e568c439e8dfbeb94d61bb"
     },
     "ragraf_contract_pin_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9bc1107bea78b9e365d80b507e68e411665d159049f5976c9cc13a8a7e19b6a3"
     },
     "ragraf_corpora_map": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "44350d623457031ab8afae631bc1a279c7e735cfb974eb16f68b8f081815e23e"
     },
     "ragraf_db_cross": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "dff0a6c1dda0b663662845bfafcaacf416c026323531a52e537031eb4c869f09"
     },
     "ragraf_db_drift": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a61f4eddc8bc4d0ac6380a810b30ecb25dd7d880ce0ea3691f2daaf54504acf8"
     },
     "ragraf_db_relations": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "2f6e24d3d06b147fe023444e61ea928410d68a6754d465028b084d401b65e5c8"
     },
     "ragraf_db_sample": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d868212eec926fa4b1cbfadb80d2aa21fc67d4df7145bab839b76517192b3e75"
     },
     "ragraf_db_schema": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "32928ead09611e1824a2044d9a3ce3f1647647c1ef09fbc2ba22dd37d08bbb98"
     },
     "ragraf_db_table": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "2746d16eb2db62c3f7e2dd4a9a343625717fdf23d468251a8e7243158013686d"
     },
     "ragraf_dead_code": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "02ed19adffcb1c08952dd84440060a6b8b8a93afa09574406a0a131b427dafb8"
     },
     "ragraf_dependents": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a93069e3d3753f0c222b4700c8cd39489d442f726c512fc412340f4d942eb39b"
     },
     "ragraf_diff": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "8c68a8b5a63f7256701b4272713098d09cc2d92468922767942c573ab981461e"
     },
     "ragraf_doc_asof": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "95d457268dd38813ad145a22ad9ff127548338f9674818706cf4e8a71b78a429"
     },
     "ragraf_doc_crop": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "d56814d95b4056c49149f809562676ef32403e178771cbf0a6d64ee58976b007"
     },
     "ragraf_doc_get": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f1ac5b0a3be469503b1eed251d27be9981419ebd4e4f8f15d08f7001f7a3d786"
     },
     "ragraf_doc_ocr": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f806d445c0ea6fa9bd4098a912ad8fd31dd2648ebe3eca3f0e64f068cb3e2006"
     },
     "ragraf_doc_relations": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "96b8366702213caa6ceacd9e573980571e7a3b6a42b5205c99548cf9800d7ad0"
     },
     "ragraf_doc_search": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a8d3ca41119ff2c5f8ed32f7ab3f815096c54bc57a7202762bdd34cb99e9472f"
     },
     "ragraf_doc_search_levels": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "82f58666660715831b197135858c3a2c2f3c2cb1fdb06c16eed9c7a58f1332d1"
     },
     "ragraf_doc_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "48619b6e46d7e1337deb0cdb6bec38c45505659c838160177352f4d0f982cdaf"
     },
     "ragraf_doc_validate": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "446f0a324fd99c4cdb6c0d5cf687e013676922499f027bdc7a761551ee0e2b26"
     },
     "ragraf_drift_ack": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a82cf970ee5d8ee54cf187aa3dcbb9864b4ff7bbcfe642c9a49d06e5e6f70199"
     },
     "ragraf_drift_report": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9af3210567026c6f6c709068587ccff5d812ea3524a997263481619bb228480a"
     },
     "ragraf_duplicates": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c0cea6f402c9a363fd810baf881cd78efe5d1f2c558f77c0c498f89781b59827"
     },
     "ragraf_edge_evidence": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5877ee5585f2508261076c8da012a2ff5d07c274d8d11481040582d72fe343c2"
     },
     "ragraf_embedder_manifest": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "288e15325a61219227dc940d678528d2d28ce91ed5bc1b0fabc5120d7605c974"
     },
     "ragraf_embedding_contract": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "070a109616246c2462b905c15f3ce0d3bd82c433dcba2dd77e6e5174028c2d4b"
     },
     "ragraf_embedding_drift": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9bf30614d2520918839b92d8308910c51b507e6769a01cbe0c77dd649e56b391"
     },
     "ragraf_ensure": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "cae7ae97c73def620118ac27b0ff1a61ef050fdc9d0c7b0e714c5e34ff7885b3"
     },
     "ragraf_entity_card": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "830dd0bce6f54541eb006a2a43eff7b7a3afb9ab939c7f19e7c59da599218393"
     },
     "ragraf_entity_neighbors": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b0528e3533a030dfde4942b5790ca0a6e243390277bd8c8ebf78f7824dd39ceb"
     },
     "ragraf_entrypoints": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6ee3bed2343aaa84ab85b5228ca324efb29608eb09c986de32ff338585e45d3e"
     },
     "ragraf_excludes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9dacc5e202d95643038f099781a46e122fdd7eb4af0f5fcf9a8f673d3cdeaaa2"
     },
+    "ragraf_fact_approve": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "04e5dc4ec3744dc74f3dca3dc49d6f4ed74aaf2cff4fd94aae36221a47c502cf"
+    },
     "ragraf_fact_asof": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "8d9e2ced39f64ffa8af3c17a2291508a7a6b7a21ab4c48cc869925390d604724"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "6cc44e23b5be43f0649b98b8b81e41a509585085f04273da3998a3cc86ca4c0f"
+    },
+    "ragraf_fact_consolidate": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "670f4c2d88577b4443c3f3c6b96191e16e8f04d23cff5a8ec013dbe69d11bce4"
     },
     "ragraf_fact_contradictions": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "12f76ce03bf64831f6dda09dc4e87516aece99bced1054ae3038fa4d963ef2c0"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "49e126069ff59b3281adec672c8c76e256635ab2d4abc411872c6a906eedcbdd"
     },
     "ragraf_fact_erase": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "30734bb9a6c3c19c0221ff68d40d9f83a2a37dd312c64d08dd0437367d8379ee"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "67bce6445167a77515806aeba1758ab8aeb6546ee070c9f988828c521b9697f0"
     },
     "ragraf_fact_export": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "e6ae79aa432c35269de50744da9dd7f62a1d5bdbf90664b2fb4cd7b280394fd2"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "3fe5e9df13d56da76bcf396c26447c16a1f96a58001e6c579e1bbc394b75aed5"
     },
     "ragraf_fact_forget": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "6c560f3c2f42b6623073dc463222bae0a10f3cbc68e8c58eed268e1422f6b027"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "d693648cece54ef78afb2a2a845a50dd0f35bd6f598ea3718b0c5ba0ae0a7bdb"
     },
     "ragraf_fact_history": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "4018fa2c8a7a8bfafbd98235ce1865dd0f34a5aa44bb9534ebd01c2d5d9e07c5"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "6689baeb783be525a7e57750c4cf9bef09e9a7861d1a4e45940880d58b70f1c7"
+    },
+    "ragraf_fact_neighbors": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "8fd5549e9bacfb574f05e8af92d37c59a31ddbfa1c2f01a9c4cad31e987a5181"
     },
     "ragraf_fact_observe": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "4afda84e35d22d7a30a5b15cf4ca7e9c94a1a11fd760e85f9e4e8e9414133f4f"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "67ec411ddcb5ddb1ce919581bb975ff9120729aaf22bb12a2c3b926c1c644746"
     },
     "ragraf_fact_recall": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "421dcea4335c5071ac969b690d6fa2e5dedeb55278b7c7ffa184e7459fdb28e7"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "ba28eb84e4d8e78705c189be96deef041079570726ad9c3708cfc7e852d9b6fe"
+    },
+    "ragraf_fact_recall_many": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "9d816d64a89dad3043dc40863ff38e8e4559618225f140886289feb693c761ff"
+    },
+    "ragraf_fact_reject": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "ed70794d76824fb853050e71598059edc637250044de901e20d3cd627d9b58f4"
     },
     "ragraf_fact_replace": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "81da77ffeb183576c8da3b1bf097af8880958f8a9c03222fb7d720d724e2e39a"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "60c9b3ce47225bd35bb41df4f1feb351189be314b8435d809cf460303446cb79"
     },
     "ragraf_fact_store": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "c6275cffdb140a16c40f89c7aec7c3e510d34f0dc52adf136a59d2069f18e5f6"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "92934bc3370652ae828022d6de50f6b378d442a9e7141d3d4c312255a6d400e3"
     },
     "ragraf_fact_supersede": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "b2cae00292be3e3b89222f2d3f388d23606ab4f0f5454f777f23113d6a4e2484"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "0c925a838d6b6c533d383f2216a6f57df782f5a5afbb598b052253a6785c70c1"
     },
     "ragraf_fact_timeline": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
-      "hash": "a275ff14e2a1d87e8297254d9d6750452a0ec98f3eed4e32c7de5c583e0cd3c0"
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "7c30de33d950f6015eee3f3c771802feabdcc44427a6d1a06ed079d7fcf79004"
     },
     "ragraf_freshness": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b965a84fef1f0b8612963a91b7027646bfda1ef84040a378be40684e786489ad"
     },
     "ragraf_global_overview": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c7bf97894a13f98a955cca303bcefcea2a382863c60e4e43cb475a941fe97d3a"
     },
     "ragraf_graph_coverage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "70f7d37500531981efbf89465f8a8d877ca550703fade0b2041bb8d0aa8ad6cf"
     },
     "ragraf_grep": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9e89a1c2f1daac772af58949c6fdf20f46d7b619cc79d5be85528c47442146a5"
     },
     "ragraf_impact": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "7a5820eacf555e8408a1d7099e766a21228963088a04d1391015bd29716b941e"
     },
     "ragraf_index_status": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "49dd36f608573f72ba294788a9322231862a5efe3544f15ac2e9a810eb6e9097"
     },
     "ragraf_invariant_list": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a4809d3cad1f4f5740ec73762e6a3026778b0ece09700b7c426b1632d57e1f51"
     },
     "ragraf_invariant_mutation": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "942c10b3374d275df0d3f41161c85d736302d944639b227ac3adde28ce2cbd96"
     },
     "ragraf_invariant_pin": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9ecce150b29da3213a0a733200b4649324bb4049bc2bf4a584dcf8561634b0ce"
     },
     "ragraf_invariant_release": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1acf5da2dd4396f33cb7310e3b5d6d4cea625f2e154bfa86ecfcb58cfe7a24c3"
     },
     "ragraf_invariant_unpin": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "76781ed43cd8b22f753d6bfb2b9aacefd11dd0e63d072e5796f9cf4c31bf6422"
     },
     "ragraf_invariant_verify": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f4dd432f8d3528648820e0783495f576a8d401e2d2d24b0b75268222a39782cb"
     },
     "ragraf_license_offline": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0f9f70179ef6da9ceb69692c9cea78af6b31eb07b5417ffe631bd8721d7c7d78"
     },
     "ragraf_live_read": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "50ac8e35cdd60379307cbfd81f64c48a921fe69cf018b0af16169bc97a1c4171"
     },
     "ragraf_neighbors": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "07db84643703b23573ff17ece9968405c9ebc97bd4b57a520a8e03458da348bc"
     },
     "ragraf_note": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b5ff96d4e877170999a243794426f49dbfdfc3cc76e513491f8001099e3a4770"
     },
     "ragraf_notes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "065ea2a9f66db9c5a53e4f40cfa34123e492ede628e66be27a2485d5eb2296af"
     },
     "ragraf_policy_trace": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "a73e7e3ada29e11518cc1303e325ea4cfe2576cf6470f0162013ae01c6ad91a9"
     },
     "ragraf_preflight": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "852ededebd745049beea950287cd3e1a190d73ef8352b17c0fef1f841336a62b"
     },
     "ragraf_quality_diff": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e5a14282c062115fd33569cf8770b1688ec77d2b5efafbac88026bbbd9e5d7f5"
     },
     "ragraf_quality_pair": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e56f7fd640d3dd2be3429a32b568274f26be8939c75481ecdf40e26535b875dd"
     },
     "ragraf_quality_prune": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6dad7ed81c5941e19110ef82f43e708a85326e92b15a289a535958faf7838302"
     },
     "ragraf_quality_suite": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b16873b493b0dd2bfd79a16382aaebe1f6a8637ceb71d12e071bcc1301bc4143"
     },
     "ragraf_quality_trace": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "106d29b1f9a2836e1a4eccf7e15bdb72c369421e9754365cfa451269209a4834"
     },
     "ragraf_ranking": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f23c05aada688ca04c4d04d5e06c43c1b830bf78abdb325f2eb30f5ff1ccc415"
     },
     "ragraf_recheck": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "18ccf34cd1d7c60bc8d782b41f0fdc287c3b7d265d855d02a9f1d6eaa307a1c9"
     },
     "ragraf_references": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "59e5d7cc9292c6ac685bf71dea46a361cc4986d2c88e3bdb07bf7a759a605946"
     },
     "ragraf_repo_map": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1151b15dfa4361b90a42ef1e913fa1bada7e0ad74d36ffcf47834cb3a458ddea"
     },
     "ragraf_route": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "95bed9e6770d517b9df2f0387e2f2caea3e5e5ff49b5ef9a4e6f412c8f275691"
     },
     "ragraf_route_question": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "e0e29ab6a3797eb4620eeeca97608f689225a37f49a3916d22efe3f0a36a06e1"
     },
     "ragraf_routes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4539991420d1bbece56d0d60b3112da0fa930d9d957ce2ab4cdd4e65f83bca2e"
     },
     "ragraf_schema": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "52bd3b4ee6a64f2e1d4caa2453992be79abdd45bc63bad9889fd27ee52165fc7"
     },
     "ragraf_search": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "0636de5ae3fe6867243663432e85d9cbfc8dd833435d35b48776e20722a3d270"
     },
     "ragraf_search_corpora": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "40b5a4e29b1c181e9e86cc671d175a6ef02f7a2b324c629161803fe09d406cb4"
     },
     "ragraf_search_multi": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "fcdbec20e74307e67473ebe696431de997e285ce256fd6573a13863792722cdc"
     },
     "ragraf_secret_delete": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "9936f8de52f1203965f49f8ae50d008d3046fa2dd02fca45ba97ca0b91f3ddd1"
     },
     "ragraf_secret_grant": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "59249d861f0d8b9acd050814f67b0b34a81b4e41a147c673128599d3e605be8c"
     },
     "ragraf_secret_list": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "f1c42cf5db5928333321f3cbe76765e2244c4fbc7926252c269c37cfe3b56bcb"
     },
     "ragraf_secret_policy": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "4e548f8d528623ea275439f01fa4bda2a080987321f2d6d4936c5639811f236f"
     },
     "ragraf_secret_reveal": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "20c05d9dda688c7bb28fa003f3d9ba14636c501565bee0a21e48eb170b11a015"
     },
     "ragraf_secret_revoke": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5acd3cab15e88d2274c5329ae0dd2ff9b329bdc2fb3ab0986c5e91ef202ca9cc"
     },
     "ragraf_secret_set": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "7a6211ca7bf04d9104a136350829427ac608b6392018da1db82fe7b98dabf045"
     },
     "ragraf_secret_show": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "772b85c11209aa259c82fcd231097d0ea0ebe4cbb9876a03a047f22ea5fed6ed"
     },
     "ragraf_siem_export": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1ca44d61d4b458296d3db1060903e7d5a79fe599c5064ae16547651239a3e8fb"
     },
     "ragraf_siem_test": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "bfa4fa4a55c9053e6d1dfc13a41ab1aeec00e9957b67a82ba6fbfe8e6978df37"
     },
     "ragraf_skill_catalog": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "43b138ccc2cad45bbfd96d6ba3d5e27a0f562871462d21a8705f9a65e19e096b"
     },
     "ragraf_skill_entry": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5efbd8e9cd46807fddbaa4ed1ca4e17084232596897f7defdd7ddae9c7f35106"
     },
     "ragraf_skill_export": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c8b93fa858ed4459f7d64ccac31ac68af390be12cd971f627ec4fcb346284b18"
     },
     "ragraf_skill_import": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "dd4a74be11e5b341cdbb64d933e0de5fb94ec10d0b2b69aab6e5dcad6aaecfae"
     },
     "ragraf_skill_load": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c68dcba8d77c6a39347b9e6c127d9e896cda65050450242a715f1ab3cce1f18b"
     },
     "ragraf_skill_reference": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "5915d9bbc25b740ad53ce74cf1e8ed4abf3b4836f76f6280cb0bd4b4679e218f"
     },
     "ragraf_skill_sign": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "92852fecb2bcd54cb4478ed2462989740879cb770fefca25f8ed108e8a7b7bc7"
     },
     "ragraf_skill_sources": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "1873160937b3c2b99af01e410662d4601242c21cb976f241e581c85b9054aea1"
     },
     "ragraf_skill_verify": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "c9dc322df01b4a301242a49522619513a92db77f2b27abc6829686161e8dabfa"
     },
     "ragraf_slice": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "ada7e708a080611c04c602c9ecdfedfdb4475ec8869dae979e6e3b71cbeedc9b"
     },
+    "ragraf_source_add": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "86040c5eda505afd70075359e39efca99450de18f8d3653690e7d60945cf75ef"
+    },
+    "ragraf_source_import": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "3c3e072f28463efa8fae5347deca9a24b54a928686236bd3d927ada6d963d684"
+    },
+    "ragraf_source_status": {
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
+      "hash": "436ffd5e5b088547f6ffd08bc0250fd83cbd3e9c14edce0d33f12e819628c2b4"
+    },
     "ragraf_sso_login": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "032a02713386364743c7c0e596f62e6a8d27c1b5975f057c980b9c0ffdb9bb9a"
     },
     "ragraf_sso_map_roles": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "82c4532fc3f12be47c0c8f59ce98306c708c592cfe7fd06c7c235885a413e790"
     },
     "ragraf_stale_cascade": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "b90a8cd050dd546ecb6093e16131fb9f57e3d7ae6b8e1b948b6d1ee54550e1ac"
     },
     "ragraf_symbol": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6c4e6c0d32075cd7ddbb20c3ad6482df48018f3dfdbce898b2c087f546d483ce"
     },
     "ragraf_table_usage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "6ca0b5a5b1b95dc8567f812dbb74d797d5b114e08b2af89e6de439c9d49249db"
     },
     "ragraf_task": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "873e4d6fae0fd51600ff03aeab33aa1c8f7c4539f3c36810079b239483c103af"
     },
     "ragraf_task_stats": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "21ef4acac1a3396e0bdb07b4ccc250791f32e29862cc4b3a287a562916c5d68b"
     },
     "ragraf_themes": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "59e12d3d253c2a57a78c3421119dd65f9160375791bb1976a5d1ab4c1f9ca049"
     },
     "ragraf_usage": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "81d0e8756833eaecfbe106256c8b745f8447770895b5821b16c289d3319f47f7"
     },
     "ragraf_use_project": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "cdc710f4b8f69d2345ae36cbac70f9126e4b55a06b0d01c49ccab1168f5dcc8b"
     },
     "ragraf_write_check": {
-      "approved_at": "2026-12-27T21:40:00+03:00",
-      "approved_by": "Mikhail Deynekin",
+      "approved_at": "2026-12-29T00:11:29+03:00",
+      "approved_by": "MultiTool (dsh)",
       "hash": "55f9512198507b51aadd8d07fdda33401da0ac5a6b24b024aac19d7d9d470e8b"
     }
   },
@@ -8755,18 +9603,23 @@
     "ragraf_entity_neighbors": "b0528e3533a030dfde4942b5790ca0a6e243390277bd8c8ebf78f7824dd39ceb",
     "ragraf_entrypoints": "6ee3bed2343aaa84ab85b5228ca324efb29608eb09c986de32ff338585e45d3e",
     "ragraf_excludes": "9dacc5e202d95643038f099781a46e122fdd7eb4af0f5fcf9a8f673d3cdeaaa2",
-    "ragraf_fact_asof": "8d9e2ced39f64ffa8af3c17a2291508a7a6b7a21ab4c48cc869925390d604724",
-    "ragraf_fact_contradictions": "12f76ce03bf64831f6dda09dc4e87516aece99bced1054ae3038fa4d963ef2c0",
-    "ragraf_fact_erase": "30734bb9a6c3c19c0221ff68d40d9f83a2a37dd312c64d08dd0437367d8379ee",
-    "ragraf_fact_export": "e6ae79aa432c35269de50744da9dd7f62a1d5bdbf90664b2fb4cd7b280394fd2",
-    "ragraf_fact_forget": "6c560f3c2f42b6623073dc463222bae0a10f3cbc68e8c58eed268e1422f6b027",
-    "ragraf_fact_history": "4018fa2c8a7a8bfafbd98235ce1865dd0f34a5aa44bb9534ebd01c2d5d9e07c5",
-    "ragraf_fact_observe": "4afda84e35d22d7a30a5b15cf4ca7e9c94a1a11fd760e85f9e4e8e9414133f4f",
-    "ragraf_fact_recall": "421dcea4335c5071ac969b690d6fa2e5dedeb55278b7c7ffa184e7459fdb28e7",
-    "ragraf_fact_replace": "81da77ffeb183576c8da3b1bf097af8880958f8a9c03222fb7d720d724e2e39a",
-    "ragraf_fact_store": "c6275cffdb140a16c40f89c7aec7c3e510d34f0dc52adf136a59d2069f18e5f6",
-    "ragraf_fact_supersede": "b2cae00292be3e3b89222f2d3f388d23606ab4f0f5454f777f23113d6a4e2484",
-    "ragraf_fact_timeline": "a275ff14e2a1d87e8297254d9d6750452a0ec98f3eed4e32c7de5c583e0cd3c0",
+    "ragraf_fact_approve": "04e5dc4ec3744dc74f3dca3dc49d6f4ed74aaf2cff4fd94aae36221a47c502cf",
+    "ragraf_fact_asof": "6cc44e23b5be43f0649b98b8b81e41a509585085f04273da3998a3cc86ca4c0f",
+    "ragraf_fact_consolidate": "670f4c2d88577b4443c3f3c6b96191e16e8f04d23cff5a8ec013dbe69d11bce4",
+    "ragraf_fact_contradictions": "49e126069ff59b3281adec672c8c76e256635ab2d4abc411872c6a906eedcbdd",
+    "ragraf_fact_erase": "67bce6445167a77515806aeba1758ab8aeb6546ee070c9f988828c521b9697f0",
+    "ragraf_fact_export": "3fe5e9df13d56da76bcf396c26447c16a1f96a58001e6c579e1bbc394b75aed5",
+    "ragraf_fact_forget": "d693648cece54ef78afb2a2a845a50dd0f35bd6f598ea3718b0c5ba0ae0a7bdb",
+    "ragraf_fact_history": "6689baeb783be525a7e57750c4cf9bef09e9a7861d1a4e45940880d58b70f1c7",
+    "ragraf_fact_neighbors": "8fd5549e9bacfb574f05e8af92d37c59a31ddbfa1c2f01a9c4cad31e987a5181",
+    "ragraf_fact_observe": "67ec411ddcb5ddb1ce919581bb975ff9120729aaf22bb12a2c3b926c1c644746",
+    "ragraf_fact_recall": "ba28eb84e4d8e78705c189be96deef041079570726ad9c3708cfc7e852d9b6fe",
+    "ragraf_fact_recall_many": "9d816d64a89dad3043dc40863ff38e8e4559618225f140886289feb693c761ff",
+    "ragraf_fact_reject": "ed70794d76824fb853050e71598059edc637250044de901e20d3cd627d9b58f4",
+    "ragraf_fact_replace": "60c9b3ce47225bd35bb41df4f1feb351189be314b8435d809cf460303446cb79",
+    "ragraf_fact_store": "92934bc3370652ae828022d6de50f6b378d442a9e7141d3d4c312255a6d400e3",
+    "ragraf_fact_supersede": "0c925a838d6b6c533d383f2216a6f57df782f5a5afbb598b052253a6785c70c1",
+    "ragraf_fact_timeline": "7c30de33d950f6015eee3f3c771802feabdcc44427a6d1a06ed079d7fcf79004",
     "ragraf_freshness": "b965a84fef1f0b8612963a91b7027646bfda1ef84040a378be40684e786489ad",
     "ragraf_global_overview": "c7bf97894a13f98a955cca303bcefcea2a382863c60e4e43cb475a941fe97d3a",
     "ragraf_graph_coverage": "70f7d37500531981efbf89465f8a8d877ca550703fade0b2041bb8d0aa8ad6cf",
@@ -8822,6 +9675,9 @@
     "ragraf_skill_sources": "1873160937b3c2b99af01e410662d4601242c21cb976f241e581c85b9054aea1",
     "ragraf_skill_verify": "c9dc322df01b4a301242a49522619513a92db77f2b27abc6829686161e8dabfa",
     "ragraf_slice": "ada7e708a080611c04c602c9ecdfedfdb4475ec8869dae979e6e3b71cbeedc9b",
+    "ragraf_source_add": "86040c5eda505afd70075359e39efca99450de18f8d3653690e7d60945cf75ef",
+    "ragraf_source_import": "3c3e072f28463efa8fae5347deca9a24b54a928686236bd3d927ada6d963d684",
+    "ragraf_source_status": "436ffd5e5b088547f6ffd08bc0250fd83cbd3e9c14edce0d33f12e819628c2b4",
     "ragraf_sso_login": "032a02713386364743c7c0e596f62e6a8d27c1b5975f057c980b9c0ffdb9bb9a",
     "ragraf_sso_map_roles": "82c4532fc3f12be47c0c8f59ce98306c708c592cfe7fd06c7c235885a413e790",
     "ragraf_stale_cascade": "b90a8cd050dd546ecb6093e16131fb9f57e3d7ae6b8e1b948b6d1ee54550e1ac",
@@ -8834,7 +9690,7 @@
     "ragraf_use_project": "cdc710f4b8f69d2345ae36cbac70f9126e4b55a06b0d01c49ccab1168f5dcc8b",
     "ragraf_write_check": "55f9512198507b51aadd8d07fdda33401da0ac5a6b24b024aac19d7d9d470e8b"
   },
-  "tools_total": 130,
+  "tools_total": 138,
   "unpinned_total": 0,
-  "version": "0.38.0"
+  "version": "0.39.0"
 }

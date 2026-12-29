@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "counts": {
-    "ops": 123,
-    "tools": 130,
+    "ops": 131,
+    "tools": 138,
     "cli": 28,
     "tree": 29,
     "text": 41,
@@ -1362,6 +1362,28 @@
       "returns_from": "literal"
     },
     {
+      "name": "fact_approve",
+      "params": [
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
       "name": "fact_asof",
       "params": [
         {
@@ -1388,6 +1410,53 @@
           "name": "limit",
           "type": "int",
           "default": "50"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "fact_consolidate",
+      "params": [
+        {
+          "name": "candidates",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "dry_run",
+          "type": "bool",
+          "default": "True"
+        },
+        {
+          "name": "max_outputs",
+          "type": "int",
+          "default": "3"
+        },
+        {
+          "name": "confirm_derived_depth",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1415,6 +1484,16 @@
           "name": "limit",
           "type": "int",
           "default": "200"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1452,6 +1531,16 @@
           "name": "by",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1472,6 +1561,16 @@
         },
         {
           "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
           "type": "str",
           "default": "''"
         }
@@ -1496,6 +1595,16 @@
           "name": "expected_version",
           "type": "int | None",
           "default": "None"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1508,10 +1617,55 @@
           "name": "fact_id",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
       "returns_from": "variable"
+    },
+    {
+      "name": "fact_neighbors",
+      "params": [
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "depth",
+          "type": "int",
+          "default": "1"
+        },
+        {
+          "name": "include_pending",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [
+        "edges",
+        "nodes"
+      ],
+      "returns_from": "literal"
     },
     {
       "name": "fact_observe",
@@ -1550,6 +1704,16 @@
           "name": "expected_version",
           "type": "int | None",
           "default": "None"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1602,6 +1766,115 @@
           "name": "as_of",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "include_pending",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "fact_recall_many",
+      "params": [
+        {
+          "name": "scopes",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "query",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "namespace",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "tags",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "include_expired",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "include_pending",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "50"
+        },
+        {
+          "name": "now",
+          "type": "float | None",
+          "default": "None"
+        },
+        {
+          "name": "order_by",
+          "type": "str",
+          "default": "'updated'"
+        },
+        {
+          "name": "min_confidence",
+          "type": "float",
+          "default": "0.0"
+        },
+        {
+          "name": "as_of",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "fact_reject",
+      "params": [
+        {
+          "name": "fact_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "reason",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1647,6 +1920,16 @@
         },
         {
           "name": "valid_to",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
           "type": "str",
           "default": "''"
         }
@@ -1736,6 +2019,16 @@
           "name": "reason",
           "type": "str",
           "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1783,6 +2076,16 @@
           "name": "importance",
           "type": "int | None",
           "default": "None"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1815,6 +2118,16 @@
           "name": "limit",
           "type": "int",
           "default": "200"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
         }
       ],
       "returns": [],
@@ -1972,6 +2285,7 @@
         "embedding",
         "embedding_model",
         "graph_compute",
+        "index_rev_composite",
         "inlets",
         "lexvec",
         "parse",
@@ -3186,6 +3500,87 @@
       "returns_from": "literal"
     },
     {
+      "name": "source_add",
+      "params": [
+        {
+          "name": "kind",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "locator",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "consent_ref",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "source_import",
+      "params": [
+        {
+          "name": "source_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "default": "0"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
+      "name": "source_status",
+      "params": [
+        {
+          "name": "source_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "scope_id",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "cross_scope",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "returns": [],
+      "returns_from": "variable"
+    },
+    {
       "name": "sso_login",
       "params": [
         {
@@ -3492,14 +3887,19 @@
     "ragraf_entity_neighbors",
     "ragraf_entrypoints",
     "ragraf_excludes",
+    "ragraf_fact_approve",
     "ragraf_fact_asof",
+    "ragraf_fact_consolidate",
     "ragraf_fact_contradictions",
     "ragraf_fact_erase",
     "ragraf_fact_export",
     "ragraf_fact_forget",
     "ragraf_fact_history",
+    "ragraf_fact_neighbors",
     "ragraf_fact_observe",
     "ragraf_fact_recall",
+    "ragraf_fact_recall_many",
+    "ragraf_fact_reject",
     "ragraf_fact_replace",
     "ragraf_fact_store",
     "ragraf_fact_supersede",
@@ -3559,6 +3959,9 @@
     "ragraf_skill_sources",
     "ragraf_skill_verify",
     "ragraf_slice",
+    "ragraf_source_add",
+    "ragraf_source_import",
+    "ragraf_source_status",
     "ragraf_sso_login",
     "ragraf_sso_map_roles",
     "ragraf_stale_cascade",
@@ -3851,18 +4254,26 @@
       "edition": "pro",
       "status": "shipped",
       "operations": [
+        "fact_approve",
         "fact_asof",
+        "fact_consolidate",
         "fact_contradictions",
         "fact_erase",
         "fact_export",
         "fact_forget",
         "fact_history",
+        "fact_neighbors",
         "fact_observe",
         "fact_recall",
+        "fact_recall_many",
+        "fact_reject",
         "fact_replace",
         "fact_store",
         "fact_supersede",
-        "fact_timeline"
+        "fact_timeline",
+        "source_add",
+        "source_import",
+        "source_status"
       ]
     },
     {
@@ -4009,13 +4420,13 @@
     "formats": "src/ragraf/formats.py",
     "features": "src/ragraf/edition_baseline.json"
   },
-  "digest": "9cf93289d4620fdc806aaf7ac426826c0c1c55cb1d89f450f81691928dff3be2",
+  "digest": "859a5cb3819a5db6c8f7ebaad3b8ec4ed4b3039ce8ae20e3485fe6817a016900",
   "revision": {
-    "rev_id": "rev-2191",
-    "files": 1217,
-    "nodes": 9697,
-    "edges": 152445,
-    "sealed_at": "2026-12-27T21:15:23+03:00",
+    "rev_id": "rev-2264",
+    "files": 1303,
+    "nodes": 10279,
+    "edges": 161275,
+    "sealed_at": "2026-12-29T00:04:55+03:00",
     "source": "graph",
     "notes": []
   }

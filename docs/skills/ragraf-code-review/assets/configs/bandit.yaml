@@ -1,0 +1,5 @@
+# Профиль bandit для скилла ragraf-code-review (RAGRAF).
+# B404 (импорт subprocess) — чистый шум: RAGRAF штатно запускает git/Joern;
+# сами вызовы subprocess по-прежнему проверяются B603/B607/B605.
+skips:
+  - B404

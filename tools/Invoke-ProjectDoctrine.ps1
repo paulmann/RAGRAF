@@ -1900,6 +1900,30 @@ $documents = @(
         @{ Path = 'community/README.ru.md'; Pattern = ': (\d+) инструмент\w* MCP,'; Kind = 'tools'; Label = 'инструментов (alt ru)' },
         @{ Path = 'community/README.hi.md'; Pattern = ': (\d+) MCP टूल,'; Kind = 'tools'; Label = 'инструментов (alt hi)' },
         @{ Path = 'community/README.es.md'; Pattern = ': (\d+) herramientas MCP,'; Kind = 'tools'; Label = 'инструментов (alt es)' }
+        # Живое дерево: те же заявления о поверхности в справке, интеграции и навыке.
+        @{ Path = 'docs/AGENTS-context.md'; Pattern = '\*\*(\d+) операций фасада'; Kind = 'ops'; Label = 'операций фасада (AGENTS-context)' },
+        @{ Path = 'docs/AGENTS-context.md'; Pattern = '(\d+)\s+инструмент\w*\s+MCP'; Kind = 'tools'; Label = 'инструментов MCP (AGENTS-context)' },
+        @{ Path = 'docs/AGENTS-context.md'; Pattern = '`query` \((\d+) операций\)'; Kind = 'ops'; Label = 'операций query (AGENTS-context)' },
+        @{ Path = 'docs/03_implementation/INTEGRATION.md'; Pattern = '\*\*(\d+)\s+инструмент\w*\*\*'; Kind = 'tools'; Label = 'инструментов MCP (INTEGRATION)' },
+        @{ Path = 'docs/03_implementation/HARNESS_INTEGRATION.md'; Pattern = '\*\*(\d+)\s+инструмент\w*\*\*'; Kind = 'tools'; Label = 'инструментов MCP (HARNESS)' },
+        @{ Path = 'docs/03_implementation/HARNESS_INTEGRATION.md'; Pattern = 'фасад — (\d+) операций'; Kind = 'ops'; Label = 'операций фасада (HARNESS)' },
+        @{ Path = 'docs/03_implementation/HARNESS_INTEGRATION.md'; Pattern = 'CLI — (\d+) подкоманд'; Kind = 'subcommands'; Label = 'подкоманд CLI (HARNESS)' },
+        @{ Path = 'docs/03_implementation/AUTOCLAW_INTEGRATION.md'; Pattern = 'все \d+ подкоманд и (\d+) операций'; Kind = 'ops'; Label = 'операций фасада (AUTOCLAW)' },
+        @{ Path = 'docs/03_implementation/AUTOCLAW_INTEGRATION.md'; Pattern = 'фасад —\s*(\d+)\s+операций'; Kind = 'ops'; Label = 'операций фасада (AUTOCLAW)' },
+        @{ Path = 'docs/03_implementation/AUTOCLAW_INTEGRATION.md'; Pattern = '(\d+)\s+инструментов как операции'; Kind = 'tools'; Label = 'инструментов MCP (AUTOCLAW)' },
+        @{ Path = 'docs/03_implementation/AUTOCLAW_INTEGRATION.md'; Pattern = 'сервер отдаёт \*\*(\d+)\s+инструментов\*\*'; Kind = 'tools'; Label = 'инструментов MCP (AUTOCLAW)' },
+        @{ Path = 'docs/03_implementation/AUTOCLAW_INTEGRATION.md'; Pattern = 'все (\d+) подкоманд и \d+ операций'; Kind = 'subcommands'; Label = 'подкоманд CLI (AUTOCLAW)' },
+        @{ Path = 'docs/03_implementation/AUTOCLAW_INTEGRATION.md'; Pattern = 'CLI —\s*(\d+)\s+подкоманд'; Kind = 'subcommands'; Label = 'подкоманд CLI (AUTOCLAW)' },
+        @{ Path = 'docs/03_implementation/AGENTS_SETUP_AND_CAPABILITIES.md'; Pattern = '(\d+)\s+инструментов MCP'; Kind = 'tools'; Label = 'инструментов MCP (AGENTS_SETUP)' },
+        @{ Path = 'docs/03_implementation/AGENTS_SETUP_AND_CAPABILITIES.md'; Pattern = '(\d+)\s+операций фасада'; Kind = 'ops'; Label = 'операций фасада (AGENTS_SETUP)' },
+        @{ Path = 'docs/03_implementation/AGENTS_SETUP_AND_CAPABILITIES.md'; Pattern = '(\d+)\s+подкоманд'; Kind = 'subcommands'; Label = 'подкоманд CLI (AGENTS_SETUP)' },
+        @{ Path = 'docs/05_article/RAGRAF_ARTICLE.md'; Pattern = 'Фасад: (\d+) операций'; Kind = 'ops'; Label = 'операций фасада (article)' },
+        @{ Path = 'docs/skills/ragraf-core/SKILL.md'; Pattern = '\*\*(\d+)\s+инструмент\w*\*\*'; Kind = 'tools'; Label = 'инструментов MCP (SKILL)' },
+        @{ Path = 'docs/skills/ragraf-core/SKILL.md'; Pattern = '\*\*(\d+)\s+операций\*\*'; Kind = 'ops'; Label = 'операций фасада (SKILL)' },
+        @{ Path = 'docs/skills/ragraf-core/reference/operations.md'; Pattern = '\*\*(\d+)\s+операций\*\*'; Kind = 'ops'; Label = 'операций фасада (operations)' },
+        @{ Path = 'docs/skills/ragraf-core/reference/operations.md'; Pattern = '\*\*(\d+)\s+инструмент\w*\*\*'; Kind = 'tools'; Label = 'инструментов MCP (operations)' },
+        @{ Path = 'plugin/skills/ragraf-core/reference/operations.md'; Pattern = '\*\*(\d+)\s+операций\*\*'; Kind = 'ops'; Label = 'операций фасада (plugin operations)' },
+        @{ Path = 'plugin/skills/ragraf-core/reference/operations.md'; Pattern = '\*\*(\d+)\s+инструмент\w*\*\*'; Kind = 'tools'; Label = 'инструментов MCP (plugin operations)' }
     )
 
     if ($surface) {

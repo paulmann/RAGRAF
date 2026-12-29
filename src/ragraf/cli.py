@@ -60,10 +60,12 @@ OPS = [
     # P2: сравнение ревизий и память о решениях.
     "diff", "note", "notes",
     # Память фактов (уровень pro): версии, история замещений, срок жизни.
-    "fact_store", "fact_recall", "fact_replace", "fact_observe", "fact_forget",
-    "fact_history",
+    "fact_store", "fact_recall", "fact_recall_many", "fact_replace", "fact_observe",
+    "fact_forget", "fact_history", "fact_approve", "fact_reject",
+    "fact_consolidate", "fact_neighbors",
     "fact_asof", "fact_timeline", "fact_supersede", "fact_contradictions",
     "fact_export", "fact_erase",
+    "source_add", "source_import", "source_status",
     # Каталог навыков (уровень pro): что есть и что читать по требованию.
     "skill_catalog", "skill_load", "skill_reference",
     # Обмен навыками: источники и запись по SEP-2640 (community), бандл и
@@ -1771,6 +1773,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             author=getattr(args, "fact_author", "") or "",
             importance=int(getattr(args, "importance", 5) or 5),
             reason=getattr(args, "reason", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_recall":
         return fc.op_fact_recall(
@@ -1778,10 +1782,27 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             namespace=getattr(args, "namespace", "") or "",
             tags=getattr(args, "tags", "") or "",
             include_expired=bool(getattr(args, "include_expired", False)),
+            include_pending=bool(getattr(args, "include_pending", False)),
             limit=args.limit,
             order_by=getattr(args, "order_by", "updated") or "updated",
             min_confidence=float(getattr(args, "min_confidence", None) or 0.0),
             as_of=str(getattr(args, "asof", "") or ""),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
+        )
+    if op == "fact_recall_many":
+        return fc.op_fact_recall_many(
+            scopes=str(getattr(args, "scopes", "") or ""),
+            query=args.text or getattr(args, "name", None) or "",
+            namespace=getattr(args, "namespace", "") or "",
+            tags=getattr(args, "tags", "") or "",
+            include_expired=bool(getattr(args, "include_expired", False)),
+            include_pending=bool(getattr(args, "include_pending", False)),
+            limit=args.limit,
+            order_by=getattr(args, "order_by", "updated") or "updated",
+            min_confidence=float(getattr(args, "min_confidence", None) or 0.0),
+            as_of=str(getattr(args, "asof", "") or ""),
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_replace":
         confidence = getattr(args, "confidence", None)
@@ -1795,6 +1816,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
             importance=getattr(args, "importance", None),
             valid_to=str(getattr(args, "valid_to", "") or ""),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_observe":
         return fc.op_fact_observe(
@@ -1805,15 +1828,48 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             author=getattr(args, "fact_author", "") or "",
             note=getattr(args, "note", None) or getattr(args, "reason", "") or "",
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_forget":
         return fc.op_fact_forget(
             fact_id=getattr(args, "fact_id", "") or "",
             reason=getattr(args, "reason", "") or "",
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
+    if op == "fact_approve":
+        return fc.op_fact_approve(
+            fact_id=getattr(args, "fact_id", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
+    if op == "fact_reject":
+        return fc.op_fact_reject(
+            fact_id=getattr(args, "fact_id", "") or "",
+            reason=getattr(args, "reason", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
+    if op == "fact_consolidate":
+        return fc.op_fact_consolidate(
+            candidates=getattr(args, "candidates", "") or "",
+            dry_run=not bool(getattr(args, "apply", False)),
+            max_outputs=int(getattr(args, "max_outputs", 3) or 3),
+            confirm_derived_depth=bool(getattr(args, "confirm_derived_depth", False)),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
     if op == "fact_history":
-        return fc.op_fact_history(fact_id=getattr(args, "fact_id", "") or "")
+        return fc.op_fact_history(
+            fact_id=getattr(args, "fact_id", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
+    if op == "fact_neighbors":
+        return fc.op_fact_neighbors(
+            fact_id=getattr(args, "fact_id", "") or "",
+            depth=int(getattr(args, "depth", 1) or 1),
+            include_pending=bool(getattr(args, "include_pending", False)),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
     if op == "fact_asof":
         return fc.op_fact_asof(
             at=str(getattr(args, "asof", "") or ""),
@@ -1821,6 +1877,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             subject=getattr(args, "subject", "") or "",
             predicate=getattr(args, "predicate", "") or "",
             limit=int(getattr(args, "limit", 50) or 50),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_timeline":
         return fc.op_fact_timeline(
@@ -1829,6 +1887,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             subject=getattr(args, "subject", "") or "",
             predicate=getattr(args, "predicate", "") or "",
             limit=int(getattr(args, "limit", 50) or 50),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_supersede":
         confidence = getattr(args, "confidence", None)
@@ -1841,6 +1901,8 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             ttl_days=getattr(args, "ttl_days", None),
             expected_version=(int(getattr(args, "expected_version", 0) or 0) or None),
             importance=getattr(args, "importance", None),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_contradictions":
         return fc.op_fact_contradictions(
@@ -1848,12 +1910,16 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             subject=getattr(args, "subject", "") or "",
             min_confidence=float(getattr(args, "min_confidence", None) or 0.8),
             limit=int(getattr(args, "limit", 200) or 200),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_export":
         return fc.op_fact_export(
             namespace=getattr(args, "namespace", "") or "",
             subject=getattr(args, "subject", "") or "",
             fact_id=getattr(args, "fact_id", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
     if op == "fact_erase":
         return fc.op_fact_erase(
@@ -1862,7 +1928,27 @@ def dispatch_op(fc, args: argparse.Namespace) -> dict:
             namespace=getattr(args, "namespace", "") or "",
             reason=getattr(args, "reason", "") or "",
             confirm=bool(getattr(args, "confirm", False)),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "",
         )
+    if op == "source_add":
+        return fc.op_source_add(
+            kind=getattr(args, "source_kind_arg", "") or getattr(args, "kind", "") or "",
+            locator=getattr(args, "locator", "") or "",
+            consent_ref=getattr(args, "consent_ref", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
+    if op == "source_import":
+        return fc.op_source_import(
+            source_id=getattr(args, "source_id", "") or "",
+            limit=int(getattr(args, "limit", 0) or 0),
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
+    if op == "source_status":
+        return fc.op_source_status(
+            source_id=getattr(args, "source_id", "") or "",
+            scope_id=getattr(args, "scope_id", "") or "",
+            cross_scope=getattr(args, "cross_scope", "") or "")
     # --- каталог навыков (возможность skills-catalog, уровень pro) ---
     if op == "skill_catalog":
         return fc.op_skill_catalog()
@@ -3706,6 +3792,17 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--predicate", default="", help="fact_store: predicate ключа факта")
     pq.add_argument("--value", default="", help="fact_store/fact_replace: значение факта")
     pq.add_argument("--namespace", default="", help="факты: пространство имён")
+    pq.add_argument("--scope-id", dest="scope_id", default="",
+                    help="факты: область видимости (проект/домен/тенант); "
+                         "без него — область сессии")
+    pq.add_argument("--cross-scope", dest="cross_scope", default="",
+                    help="факты: причина доступа к чужой области (пишется в аудит)")
+    pq.add_argument("--scopes", default="",
+                    help="fact_recall_many: области через запятую")
+    pq.add_argument("--consent-ref", dest="consent_ref", default="",
+                    help="source_add: ссылка на согласие/основание")
+    pq.add_argument("--source-id", dest="source_id", default="",
+                    help="source_import/source_status: идентификатор источника")
     pq.add_argument("--confidence", type=float, default=None,
                     help="факты: достоверность 0..1")
     pq.add_argument("--ttl-days", dest="ttl_days", type=int, default=None,
@@ -3713,10 +3810,19 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--ttl-class", dest="ttl_class", default="",
                     help="fact_store: класс срока (identity 0, topic 90, stance 180, "
                          "tone 14, link 365, rule 0); явный --ttl-days переопределяет")
+    pq.add_argument("--candidates", default="",
+                    help="fact_consolidate: JSON-список кандидатов-выводов")
+    pq.add_argument("--max-outputs", dest="max_outputs", type=int, default=3,
+                    help="fact_consolidate: не больше N выводов за прогон (1..3)")
+    pq.add_argument("--confirm-derived-depth", dest="confirm_derived_depth",
+                    action="store_true", default=False,
+                    help="fact_consolidate: подтвердить derived_depth > 1")
     pq.add_argument("--fact-id", dest="fact_id", default="",
                     help="факты: идентификатор записи")
     pq.add_argument("--include-expired", dest="include_expired", action="store_true",
                     help="fact_recall: показать истёкшие")
+    pq.add_argument("--include-pending", action="store_true", default=False,
+                    help="fact_recall: показать кандидатов pending")
     pq.add_argument("--reason", default="",
                     help="fact_replace/fact_forget/fact_supersede: причина действия")
     pq.add_argument("--valid-to", dest="valid_to", default="",

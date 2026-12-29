@@ -77,7 +77,7 @@ class BlindKeyStore(facts_mod.FactStore):
     действительно закрыта ограничением базы.
     """
 
-    def _active_by_key(self, namespace, subject, predicate):
+    def _active_by_key(self, scope_id, namespace, subject, predicate):
         return None
 
 
