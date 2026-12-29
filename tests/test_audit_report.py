@@ -140,9 +140,17 @@ for rel, lines in src_files:
             current = None
     if current and len(lines) - current[1] > 120:
         long_funcs += 1
-print(f"  длинных функций: замер {long_funcs}, в отчёте 17")
-check(long_funcs == 17, "число длинных функций совпадает",
-      f"замер {long_funcs}, в отчёте 17")
+# Число берётся ИЗ ОТЧЁТА, как и у двух предыдущих величин: иначе проверка
+# застывает на значении дня, а отчёт может обновиться при изменении проекта.
+stated_long = -1
+m_long = re.search(r"(\d+)\s+функций длиннее 120 строк", text)
+if m_long:
+    stated_long = int(m_long.group(1))
+print(f"  длинных функций: замер {long_funcs}, в отчёте {stated_long}")
+check(stated_long > 0, "в отчёте названо число длинных функций",
+      "не найдена строка «N функций длиннее 120 строк»")
+check(long_funcs == stated_long, "число длинных функций совпадает",
+      f"замер {long_funcs}, в отчёте {stated_long}")
 
 print()
 print("=" * 78)

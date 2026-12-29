@@ -1,6 +1,6 @@
 # Read-back и лаг реплики: проверка применимости (readback-lag-consistency)
 
-Карточка 14j `readback-lag-consistency` (7/10, planned rev 1).
+Карточка `readback-lag-consistency` (7/10, planned rev 1).
 Проверка 28.12.2026: реплик и eventual consistency в RAGRAF нет; ближайшее —
 `recheck` читает ЖИВОЙ файл (primary), а вердикт `missing` выносится только по
 диску. Код не менялся; правило уже выполнено → предложено `disproved`.

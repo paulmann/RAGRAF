@@ -1,6 +1,6 @@
 # Сверка разобранной таблицы с картинкой её региона (table-region-check)
 
-Карточка 14j `table-region-check` (7/10, planned rev 2). Реализовано
+Карточка `table-region-check` (7/10, planned rev 2). Реализовано
 28.12.2026 как модуль + стенд (новой операции/инструмента поверхности нет):
 `src/ragraf/tablecheck.py`, `tools/measure_table_regions.py`, проверка
 `tests/test_table_region_check.py` (28 свойств, CORE).

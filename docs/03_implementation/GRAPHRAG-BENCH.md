@@ -1,6 +1,6 @@
 # GraphRAG-Bench и собственный code-QA eval: прогон 28.12.2026
 
-Дополнение к `BENCH-HARNESS.md` по карточке 14j `graphrag-bench-harness`
+Дополнение к `BENCH-HARNESS.md` по карточке `graphrag-bench-harness`
 (10/10, Enterprise `bench-harness`, partial rev 9 → срез 28.12.2026).
 Адаптер — `tools/bench/run_ragraf.py`; данные — `.work/graphrag-bench/Datasets`
 (`Corpus/{medical,novel}.json`, `Questions/{medical,novel}_questions.json`).

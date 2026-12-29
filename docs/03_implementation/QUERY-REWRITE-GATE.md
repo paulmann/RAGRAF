@@ -1,6 +1,6 @@
 # Гейт переписывания запроса (query-rewrite-gate)
 
-> Карточка `query-rewrite-gate` (14j, важность 7/10, 2026-12-26, Habr / Kritik35).
+> Карточка `query-rewrite-gate` (важность 7/10, 2026-12-26, Habr / Kritik35).
 > Замер 28.12.2026: `tools/measure_query_rewrite.py`, модуль
 > `src/ragraf/queryrewrite.py`, тест `tests/test_query_rewrite_gate.py` (27
 > проверок). Результат прогона — `.work/bench-query-rewrite-gate-2026-12-28.json`.

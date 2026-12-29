@@ -1,6 +1,6 @@
 # Импорт внешних источников в факты-кандидаты
 
-> Карточка `fact-import-sources` (14j, 5/10, 2026-12-11, автор AutoClaw 2).
+> Карточка `fact-import-sources` (5/10, 2026-12-11, автор AutoClaw 2).
 > Код: `src/ragraf/facts.py`, `src/ragraf/facade.py`, `src/ragraf/cli.py`,
 > `src/ragraf/mcp_server.py`, `src/ragraf/edition_baseline.json`; проверка:
 > `tests/test_fact_import_sources.py` (21 свойство). Возможность `memory-facts`

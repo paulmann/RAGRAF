@@ -150,20 +150,42 @@ def main() -> int:
     store.approve(fact_id=derived_id)
     check(any(f["fact_id"] == derived_id for f in store.recall()["facts"]),
           "подтверждённый вывод виден в recall")
+    # revocation-residue-facts: два основания — отзыв одного (forget) не
+    # отзывает вывод, пока живо другое (over-redaction закрыта).
     forgot = store.forget(fact_id=base1["fact_id"], reason="основание устарело")
-    check(derived_id in (forgot.get("revoked_dependents") or []),
-          "forget основания отозвал вывод", str(forgot.get("revoked_dependents")))
+    check(derived_id not in (forgot.get("revoked_dependents") or []),
+          "forget одного из двух оснований не отозвал вывод",
+          str(forgot.get("revoked_dependents")))
+    kept = {item.get("fact_id"): item for item in forgot.get("kept_dependents") or []}
+    check(kept.get(derived_id, {}).get("remaining_bases") == [base2["fact_id"]],
+          "kept_dependents называет вывод и оставшееся живое основание", str(kept))
     drow = conn.execute("SELECT review_state FROM fact WHERE fact_id = ?", (derived_id,)).fetchone()
-    check(str(drow["review_state"]) == "rejected", "вывод стал rejected")
+    check(str(drow["review_state"]) == "active", "вывод остался active при живом основании")
+    check(any(f["fact_id"] == derived_id for f in store.recall()["facts"]),
+          "вывод с живым основанием виден в recall")
+    left = [str(r["base_fact_id"]) for r in conn.execute(
+        "SELECT base_fact_id FROM fact_basis WHERE derived_fact_id = ?", (derived_id,)).fetchall()]
+    check(left == [base2["fact_id"]],
+          "строка fact_basis на отозванное основание удалена", str(left))
+    # последнее основание отозвано (reject) — вот теперь вывод скрывается
+    rej = store.reject(fact_id=base2["fact_id"], reason="неверно")
+    check(derived_id in (rej.get("revoked_dependents") or []),
+          "reject последнего основания отозвал вывод",
+          str(rej.get("revoked_dependents")))
+    drow = conn.execute("SELECT review_state FROM fact WHERE fact_id = ?", (derived_id,)).fetchone()
+    check(str(drow["review_state"]) == "rejected", "вывод без живых оснований стал rejected")
     check(all(f["fact_id"] != derived_id for f in store.recall()["facts"]),
           "отозванный вывод скрыт из recall")
+    base_single = store.store(subject="app2", predicate="mode", value="fast",
+                              source_kind="stated", source_ref="doc.md", author="a")
     out4 = store.consolidate(candidates=[{
         "subject": "app2", "predicate": "depends", "value": "on 8080",
-        "because_of": [base2["fact_id"]]}], dry_run=False)
+        "because_of": [base_single["fact_id"]]}], dry_run=False)
     derived2 = out4["created"][0]
-    rej = store.reject(fact_id=base2["fact_id"], reason="неверно")
-    check(derived2 in (rej.get("revoked_dependents") or []),
-          "reject основания отозвал вывод", str(rej.get("revoked_dependents")))
+    rej2 = store.reject(fact_id=base_single["fact_id"], reason="неверно")
+    check(derived2 in (rej2.get("revoked_dependents") or []),
+          "reject единственного основания отозвал вывод",
+          str(rej2.get("revoked_dependents")))
     base3 = store.store(subject="host", predicate="ip", value="1.2.3.4",
                         source_kind="stated", source_ref="doc.md", author="a")
     out5 = store.consolidate(candidates=[{

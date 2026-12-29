@@ -1,6 +1,6 @@
 # Глубина реранка и цена задержки (rerank-depth-and-cost)
 
-> Карточка `rerank-depth-and-cost` (14j, важность 7/10, 2026-12-26, Habr /
+> Карточка `rerank-depth-and-cost` (важность 7/10, 2026-12-26, Habr /
 > Kritik35; комментарий media-pulse: связанные статьи 1122210, 1125458).
 > Замер 28.12.2026: `tools/measure_rerank_depth.py`, модуль `src/ragraf/rerank.py`,
 > тест `tests/test_rerank_depth.py` (18 проверок). Результат —

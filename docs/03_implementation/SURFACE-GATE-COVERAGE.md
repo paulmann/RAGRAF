@@ -1,6 +1,6 @@
 # Покрытие гейта чисел поверхности
 
-> Карточка `surface-gate-coverage` (14j, 4/10, 2026-12-11, автор AutoClaw 2).
+> Карточка `surface-gate-coverage` (4/10, 2026-12-11, автор AutoClaw 2).
 > Код: `tools/Invoke-ProjectDoctrine.ps1`, `tests/test_surface_gate_coverage.py`
 > (20 свойств), обновлённые документы живого дерева.
 

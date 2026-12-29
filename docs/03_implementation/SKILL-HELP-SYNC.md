@@ -1,6 +1,6 @@
 # Навык, справка и телеметрия — по фактическому CLI
 
-Идея 14j `skill-help-telemetry-sync` (замер A/B MD.Viewer.Windows, 23.12.2026,
+Идея `skill-help-telemetry-sync` (замер A/B MD.Viewer.Windows, 23.12.2026,
 R13). До правки навык `ragraf-core` и его справочники описывали CLI и семантику
 телеметрии иначе, чем они работают:
 

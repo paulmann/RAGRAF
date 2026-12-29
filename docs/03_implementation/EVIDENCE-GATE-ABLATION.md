@@ -1,6 +1,6 @@
 # Абляция порога доказательства evidence_share/evidence_floor
 
-> Карточка `evidence-gate-ablation` (14j, 6/10, 2026-12-26).
+> Карточка `evidence-gate-ablation` (6/10, 2026-12-26).
 > Стенд: `src/ragraf/evidencegate.py`, `tools/measure_evidence_gate.py`;
 > проверка: `tests/test_evidence_gate_ablation.py` (9 свойств); отчёт:
 > `.work/bench-evidence-gate-ablation-2026-12-28.json`.

@@ -255,7 +255,7 @@ def _facade_path(root: str | Path) -> Path:
     tree = Path(root) / "src" / "ragraf" / "facade.py"
     if tree.is_file():
         return tree
-    return Path(__file__).resolve().parent / "facade.py"
+    return _MODULE_DIR / "facade.py"
 
 
 def description(op: dict[str, Any]) -> dict[str, Any]:
@@ -319,7 +319,7 @@ def _server_path(root: str | Path) -> Path:
     tree = Path(root) / "src" / "ragraf" / "mcp_server.py"
     if tree.is_file():
         return tree
-    return Path(__file__).resolve().parent / "mcp_server.py"
+    return _MODULE_DIR / "mcp_server.py"
 
 
 def _schema_form(node: Any) -> Any:
@@ -469,10 +469,9 @@ def split_hashes(root: str | Path, op: str, sample: Any,
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     """Создать таблицы пинов и событий в существующем журнале.
-
-    Колонка `kind` добавляется ДОГОНЯЮЩЕЙ миграцией: старые журналы не требуют
-    удаления, а их записи читаются как `op` — до X10 других видов и не было.
-    """
+    Готовая схема узнаётся по PRAGMA user_version — без DDL на каждом вызове."""
+    if _schema_ready(conn):
+        return
     conn.executescript(PIN_DDL)
     # У `op_pin` вид контракта — `kind`; у `pin_event` `kind` уже занято видом
     # события (pin_mismatch/pin_break), поэтому там колонка называется `contract`.
@@ -493,6 +492,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE pin_sample ADD COLUMN paths_json TEXT")
     except sqlite3.Error:
         pass
+    conn.execute(f"PRAGMA user_version = {_PIN_SCHEMA_VERSION}")
     conn.commit()
 
 
@@ -1450,3 +1450,27 @@ def status(conn: sqlite3.Connection, root: str | Path, *,
             "формулировка, а не форма",
         ],
     }
+
+
+#: Каталог модуля — вычисляется ОДИН раз. Раньше `Path(__file__).resolve()`
+#: вызывался на каждый хеш операции/инструмента: под нагрузкой (fan-out,
+#: 8 потоков) этот realpath на Windows давал всплески до 300–440 мс на быстром
+#: вызове `symbol` (замер 29.12.2026, test_mcp_concurrent.py).
+_MODULE_DIR = Path(__file__).resolve().parent
+
+#: Отметка готовности схемы пинов в заголовке журнала (`PRAGMA user_version`).
+#: Нужна, чтобы `ensure_schema` не выполнял `executescript(PIN_DDL)` и `commit`
+#: на каждом наблюдении: это был второй источник тех же всплесков задержки.
+_PIN_SCHEMA_VERSION = 1
+
+
+def _schema_ready(conn: sqlite3.Connection) -> bool:
+    """Готова ли схема пинов по отметке `user_version` (без DDL и записи)."""
+    try:
+        row = conn.execute("PRAGMA user_version").fetchone()
+    except sqlite3.Error:
+        return False
+    try:
+        return bool(row) and int(row[0] or 0) == _PIN_SCHEMA_VERSION
+    except (TypeError, ValueError, IndexError):
+        return False

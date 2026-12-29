@@ -1,6 +1,6 @@
 # Idempotency-ключ от pending id: проверка применимости (key-from-pending-id-not-payload-hash)
 
-Карточка 14j `key-from-pending-id-not-payload-hash` (7/10, planned rev 1).
+Карточка `key-from-pending-id-not-payload-hash` (7/10, planned rev 1).
 Проверка применимости 28.12.2026: механики, к которой относится правило, в
 RAGRAF нет — код не добавлялся, рекомендовано закрытие `rejected`.
 
@@ -20,7 +20,7 @@ Idempotency-ключ выводить из pending id, а не из timestamp/pa
     оптимистичная проверка версии (CAS), а не ключ идемпотентности.
   - `source_import` дедуплицирует сообщения по sha256 (kind+message_id+текст)
     (`FACT-IMPORT-SOURCES.md`) — это дедупликация импорта, не ретрай запроса.
-  - `Idempotency-Key` в 14j API — вне RAGRAF (сервер очереди идей).
+  - `Idempotency-Key` в API очереди идей — вне RAGRAF (сервер очереди идей).
 - Pending в RAGRAF — это `review_state='pending'` у факта-кандидата
   (`facts.py:73`), а не заявка с ретраем; у него нет операции «повторить с тем
   же ключом».
@@ -32,4 +32,4 @@ Idempotency-ключ выводить из pending id, а не из timestamp/pa
 `.work/wiki/87-Pending-Id-Key.md`. Код, тесты и CHANGELOG не менялись.
 
 Рекомендация: `close --status rejected` (причина: в RAGRAF нет операции с
-идемпотентным повтором и pending-сущностью; ключ ведётся в 14j API, не в ядре).
+идемпотентным повтором и pending-сущностью; ключ ведётся в API очереди идей, не в ядре).

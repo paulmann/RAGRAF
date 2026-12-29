@@ -64,8 +64,37 @@ def _access_value() -> str:
     return str(getattr(stored, "password", "") or "").strip()
 
 
+def _pg_value() -> str:
+    """Значение доступа PostgreSQL этой машины: окружение, затем хранилище.
+
+    MySQL и PostgreSQL — разные СУБД с разными значениями доступа; прежняя
+    подстановка MySQL-значения в PostgreSQL давала
+    `password authentication failed for user "postgres"` (замер 29.12.2026,
+    64/2). Здесь значение ищется там, где оно реально хранится на машине —
+    в хранилище секретов RAGRAF (запись с именем локального стенда), — и
+    выдаётся публичным путём с причиной, поэтому выдача попадает в аудит.
+    Нет значения — пустая строка: проба честно назовёт отказ, а не подставит
+    чужое значение.
+    """
+    direct = os.environ.get("RAGRAF_PG_PASSWORD", "").strip()
+    if direct:
+        return direct
+    try:
+        from ragraf import vault as vault_mod
+
+        box = vault_mod.Vault()
+        actor = vault_mod.actor_from_env(
+            "selftest", label="RAGRAF-test-db-index", client="cli")
+        out = box.reveal(
+            "PostgreSQL postgres @127.0.0.1:5432", actor=actor,
+            reason="tests/test_db_index.py: проверка слоя БД на локальной PostgreSQL")
+    except Exception:  # noqa: BLE001 — хранилища/записи может не быть
+        return ""
+    return str(out.get("value") or "").strip()
+
+
 MYSQL_PASSWORD = _access_value()
-PG_PASSWORD = os.environ.get("RAGRAF_PG_PASSWORD", "").strip() or MYSQL_PASSWORD
+PG_PASSWORD = _pg_value()
 
 
 def _drop_tmp(path) -> None:

@@ -49,6 +49,15 @@ python tools/ragraf.py -p config/ragraf.yaml query search "что ищем"
 | Как публикуется поставка | [Конвейер поставки](03_implementation/RELEASE-PIPELINE.md) |
 | Пароли и токены | [Хранилище секретов](03_implementation/SECRETS-VAULT.md) |
 | Условия использования | [Лицензирование](03_implementation/LICENSING.md) |
+| Как проверяется устойчивость RAG-пайплайна к мутациям | [Мутационное тестирование](03_implementation/RAG-MUTATIONS.md) |
+| Сколько правильных ответов прячется вне эталона code-QA | [Скрытые позитивы](03_implementation/HIDDEN-POSITIVES.md) |
+| Ловит ли лексический канал редкие идентификаторы | [Редкие идентификаторы](03_implementation/RARE-IDENTIFIER-RECALL.md) |
+| Что происходит, когда инструмент молчит, а пассажи правдоподобны | [Тихий отказ инструмента](03_implementation/SILENT-TOOL-FAILURE.md) |
+| Провенанс структуры документа | [DocLayout и провенанс](03_implementation/DOCLAYOUT-PROVENANCE.md) |
+| Пост-фильтрация абзацев cross-encoder | [LongRAG-фильтр](03_implementation/LONGRAG-FILTER.md) |
+| Квантование весов эмбеддера | [Квантованный эмбеддер](03_implementation/QUANTIZED-EMBEDDER.md) |
+| Временное направление в реранкинге | [Временное направление](03_implementation/TEMPORAL-DIRECTION.md) |
+| Версионированная память и преемники фактов | [Версионированная память](03_implementation/VERSIONED-MEMORY.md) |
 
 ## О языке документации
 

@@ -1,6 +1,6 @@
 """Профили точности векторов f32/f16/int8/binary (vector-precision-profile).
 
-Карточка `vector-precision-profile` (14j, 2026-12-26). Проверяется:
+Карточка `vector-precision-profile` (2026-12-26). Проверяется:
   1. bytes_per_vector: 1536 / 768 / 388 / 48 для dim=384; неизвестный профиль —
      исключение (приманка).
   2. encode_matrix: f32 и f16 сохраняют топ; int8 близок; binary — отдельный

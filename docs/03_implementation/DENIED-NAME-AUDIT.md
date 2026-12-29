@@ -1,6 +1,6 @@
 # Аудит отказа: запрещённое имя в model-visible тексте (denied-name-audit)
 
-> Карточка `denied-name-reached-prompt-audit` (14j, важность 7/10, Reddit /
+> Карточка `denied-name-reached-prompt-audit` (важность 7/10, Reddit /
 > Temporary_Papaya1058; комментарий `ragraf-dsh` от 26.12.2026 — arXiv
 > 2612.37218, 2608.24977, 2607.00422, 2607.14811). Сделано 28.12.2026:
 > `src/ragraf/deniedaudit.py`, поля журнала в `src/ragraf/telemetry.py` и

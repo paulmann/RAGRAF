@@ -81,7 +81,7 @@ CORE = [
     "test_resolve_external_nodes.py",
     # Слой ответа (answer-generation): промпт из пассажей, проверка цитат,
     # отказ без опоры и без модели. Набор герметичен (клиент-заглушка).
-    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_visual_crop.py", "test_embedding_parity.py",
+    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_answer_passages.py", "test_visual_crop.py", "test_embedding_parity.py",
     # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
     # фасада. Набор герметичен (только чистая функция).
     "test_routing.py", "test_graph_gate.py", "test_search_code_fetch.py",
@@ -116,6 +116,11 @@ CORE = [
     # самоподтверждения, лимит 1..3, derived_depth > 1; пишет только pending;
     # вывод отзывается вместе с основанием (forget/reject/erase). В памяти.
     "test_fact_consolidation.py",
+    # Отзыв по живому основанию (revocation-residue-facts, 29.12.2026): вывод
+    # с двумя основаниями не теряется при отзыве одного (over-redaction = 0),
+    # fact_erase стирает рёбра (включая :vN) и производные (over-retention = 0),
+    # kept_dependents/basis_removed/edges_removed в ответе. В памяти.
+    "test_fact_revocation.py",
     "test_fact_import_sources.py",
     "test_surface_gate_coverage.py",
     # PageRank/PPR по графу кода (graph-ranking-ppr): PPR от семян, reverse,
@@ -153,6 +158,40 @@ CORE = [
     # структурные проверки (ragged/empty/header), промпт и разбор ответа
     # модели, честная граница vision_unavailable, живой кроп XLSX docvisual.
     "test_table_region_check.py",
+    # Мутационное тестирование RAG-пайплайна (mutation-testing-rag-pipeline,
+    # 29.12.2026): операторы четырёх стадий (query/retrieval/context/generation
+    # и конфиг), заглушка модели, rubric без allowed_sources. Герметичный.
+    "test_rag_mutations.py",
+    # Скрытые позитивы code-QA наборов (hidden-positives-code-bench,
+    # 29.12.2026): эвристика релевантности кандидата, строгий и рыхлый recall,
+    # эталоны не меняются. Герметичный.
+    "test_hidden_positives.py",
+    # Канал редких идентификаторов (imprint-rare-identifier-recall,
+    # 29.12.2026): IDF-взвешенное точное совпадение, RRF, замер без модели.
+    "test_rare_identifier.py",
+    # Тихий отказ инструмента и абстиненция по доказательству
+    # (silent-tool-failure-abstain, 29.12.2026): удалённое свидетель,
+    # приманки, ворота evidence.judge, доля тихих ответов. Герметичный.
+    "test_silent_failure_abstain.py",
+    # Провенанс и структура документа в op_doc_search
+    # (doclayout-provenance-bench, 29.12.2026): locator/heading_chain/level,
+    # recall@k и Evidence@k на bench/eval_docs.yaml. Герметичный.
+    "test_doc_structure_provenance.py",
+    # Пост-фильтрация абзацев после RRF (longrag-postretrieval-filtering,
+    # 29.12.2026): абзацы, адаптивный порог τ(q), косинусная дедупликация,
+    # фильтр cross-encoder на подменном скорере. Герметичный.
+    "test_postretrieval_filter.py",
+    # Квантование эмбеддера (quantized-embedder-repair, 29.12.2026): граница
+    # GGUF (рантайма нет — причина названа), симметричная int8-квантизация
+    # вектора и весов, cosine и topk_flips. Герметичный.
+    "test_quantized_embedder.py",
+    # Временное направление в фактах (temporal-direction-rerank, 29.12.2026):
+    # date-swap на песочнице FactStore — recall/asof/history/timeline.
+    "test_temporal_direction.py",
+    # Версионированная память (versioned-memory-superseded, 29.12.2026): старый
+    # идентификатор поднимает преемника, ссылка на преемника, старая версия
+    # доступна, recall — только текущая. Песочница FactStore. Герметичный.
+    "test_versioned_memory.py",
     # Штатный перезапуск MCP-сервера: реестр PID, статус и restart. Набор
     # песочный (реестр в .ragraf/tmp) и не трогает живой реестр корпуса.
     "test_server_control.py",

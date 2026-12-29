@@ -5,9 +5,137 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.40.0] — 2026-12-30
+
+### Added
+
+- **Versioned memory: old identifier raises the successor
+  (`versioned-memory-superseded`, 6/10).**
+  `tools/measure_versioned_memory.py` runs an in-memory `FactStore` scenario
+  (fact `account:42 plan=free` @t0 superseded to `pro` @t1): the old fact_id
+  resolves to the current version, `superseded_by → v2` and
+  `active_version=2`, the old version stays reachable at t0 (asof → `free`),
+  `recall` returns only the current value, and the `supersedes` edge exists —
+  6/6. Nothing enabled, `src/` unchanged. Check
+  `tests/test_versioned_memory.py` (11 properties, CORE); document
+  `docs/03_implementation/VERSIONED-MEMORY.md`.
+
+- **Temporal direction measurement on facts (`temporal-direction-rerank`,
+  6/10).** `tools/measure_temporal_direction.py` runs a date-swap test on the
+  fact layer in-memory sandbox (v1 @t0 superseded by v2 @t1): `recall(now)`
+  returns only 2.0, `asof(t0+1)` → 1.0, `asof(t1+1)` → 2.0, `asof(t1−1)`
+  (swapped date) → 1.0, `history` names the predecessor with `superseded_by`
+  and `active_version=2`, `timeline` returns both intervals — 7/7. Direction
+  is distinguished; the reranker gets no time feature (facts are already
+  dated). Nothing enabled, `src/` unchanged. Check
+  `tests/test_temporal_direction.py` (12 properties, CORE); document
+  `docs/03_implementation/TEMPORAL-DIRECTION.md`.
+
+- **Quantized embedder measurement (`quantized-embedder-repair`, 6/10).**
+  `tools/measure_quantized_embedder.py`: GGUF runtime/model is absent
+  (`llama_cpp`, `gguf` missing) — Q8_0/Q4_K_M numbers are not invented; the
+  report names the boundary (`gguf.available=false`). `quantize_dynamic` is a
+  no-op in torch 2.11, so a manual symmetric per-tensor int8 weight
+  quantization (fake-quant, 73 nn.Linear) of the local
+  `paraphrase-multilingual-MiniLM-L12-v2` was measured on 40 chunks and 10
+  questions: min cosine 0.9784, mean 0.9847, top-1 flips 3/10, top-6 overlap
+  0.90, weight size ×0.25. Nothing enabled, `src/` unchanged. Check
+  `tests/test_quantized_embedder.py` (16 properties, CORE); document
+  `docs/03_implementation/QUANTIZED-EMBEDDER.md`.
+
+- **Post-retrieval paragraph filtering measurement
+  (`longrag-postretrieval-filtering`, 6/10).**
+  `tools/measure_postretrieval_filter.py` compares three variants on
+  `bench/eval_docs.yaml` (6 doc questions, limit=10): no filter
+  (recall@5 0.8333, prompt 28 696 chars, 878 ms), current
+  `evidence_share=0.5` (0.8333, 24 086, 545 ms) and paragraph cross-encoder
+  (`cross-encoder/ms-marco-MiniLM-L-6-v2`, adaptive τ(q)=max(τ_min, μ−ασ),
+  cosine dedup): recall@5 0.3333, prompt 13 180, 394 ms. Not confirmed as a
+  default improvement (long docs win by best paragraph; τ_min=0 lets too
+  many paragraphs through); nothing enabled, `src/` unchanged. Check
+  `tests/test_postretrieval_filter.py` (17 properties, CORE); document
+  `docs/03_implementation/LONGRAG-FILTER.md`.
+
+- **Document structure and provenance measurement
+  (`doclayout-provenance-bench`, 6/10).** `tools/measure_doc_structure.py`
+  checks `op_doc_search` hits on `bench/eval_docs.yaml` (6 questions): locator
+  resolves 30/30, lines 24/30, heading_chain 24/30, structure level 24/30,
+  extraction_ok 30/30, version_id 30/30 (the 6 fragment hits are `record`
+  entries of bench/eval_docs.yaml); recall@3 0.6667, recall@5 1.0, MRR 0.4555,
+  Evidence@5 1.0 with `text_width=1600` (default 240 clips the evidence
+  phrase). Core unchanged, nothing enabled. Check
+  `tests/test_doc_structure_provenance.py` (16 properties, CORE); document
+  `docs/03_implementation/DOCLAYOUT-PROVENANCE.md`.
+
+- **Silent tool failure measurement (`silent-tool-failure-abstain`, 7/10).**
+  `tools/measure_silent_failure.py` builds, for 12 answer scenarios, a variant
+  where witness passages (reference path or required fact) are removed and
+  plausible decoys remain, answers with a deterministic stub and judges with
+  the model-free rubric: silent failure answers in 4/12 (0.3333) and all 4
+  answered are wrong; the `evidence.judge` gate would abstain in 8/12
+  (0.6667) and misses decoys that repeat the question words (coverage 1.0).
+  The core is unchanged, nothing enabled by default. Check
+  `tests/test_silent_failure_abstain.py` (21 properties, CORE); document
+  `docs/03_implementation/SILENT-TOOL-FAILURE.md`.
+
+- **Rare identifier channel measurement (`imprint-rare-identifier-recall`,
+  7/10).** `tools/measure_rare_identifier.py` measures an IDF-weighted exact
+  match channel over identifier-like question tokens (snake_case, CamelCase,
+  paths, numbers) on 26 code-QA questions (9 with identifiers): baseline
+  recall@1/@5/@10 0.3077/0.5385/0.7692, channel alone 0.0385/0.1154/0.1538,
+  RRF fusion 0.3077/0.5769/0.7308 (1 up, 2 down). The channel is **not**
+  enabled: common identifiers appear in dozens of chunks (docs/tests), so IDF
+  does not tell a definition from a mention; conclusion recorded, no `src/`
+  change. Check `tests/test_rare_identifier.py` (21 properties, CORE);
+  document `docs/03_implementation/RARE-IDENTIFIER-RECALL.md`.
+
+- **Hidden positives in code-QA benchmarks (`hidden-positives-code-bench`,
+  7/10).** `tools/measure_hidden_positives.py` takes top-10 hits of each
+  `bench/eval.yaml` (16) and `.work/bench-questions-ragraf.json` (10) question,
+  judges candidates outside the reference with a deterministic heuristic
+  (`judge: heuristic`: question symbol in text, same reference file, a question
+  identifier, or ≥2 shared words in a code file) and counts hidden positives;
+  references are not changed — recall is reported as `strict_recall` and
+  `loose_recall`. Measured 29.12.2026 (rev-2290, top-10): eval 14/16 (0.875) →
+  16/16 (1.0), ragraf_json 6/10 (0.6) → 10/10 (1.0); hidden positives 97 and
+  35, in every question. Check `tests/test_hidden_positives.py` (20
+  properties, CORE); document `docs/03_implementation/HIDDEN-POSITIVES.md`.
+
+- **RAG pipeline mutation testing (`mutation-testing-rag-pipeline`, 7/10).**
+  `tools/measure_rag_mutations.py` runs nine mutation operators over the answer
+  pipeline (`op_search` → `passages_from_hits` → `build_prompt` → `validate` →
+  `run_rubric`, model-free judge) across query, retrieval, context, generation
+  and config stages with a deterministic stub model; a scenario that passed
+  the rubric without a mutation and fails after it counts as killed. Measured
+  29.12.2026 (rev-2288, 12 scenarios, 9 pass at baseline): query word loss and
+  both grounding-instruction mutations kill 7/9 (0.778), query noise 5/9,
+  `max_passages=1` 4/9, context mutations 1/9, `limit=1` 0/9. Nothing is
+  enabled by default; boundary `model: "stub"` and relaxed `allowed_sources`
+  are named in the report. Check `tests/test_rag_mutations.py` (24 properties,
+  CORE); document `docs/03_implementation/RAG-MUTATIONS.md`.
+
+- **Fact revocation by live basis (`revocation-residue-facts`, 7/10).** Two
+  revocation error classes measured on the fact layer and closed
+  (`tools/measure_fact_revocation.py`): **over-redaction** — a consolidated
+  fact with two bases was rejected after one basis was revoked while the other
+  lived (now kept: `kept_dependents` names it with `remaining_bases`, and
+  `fact_basis` rows pointing to non-live bases are removed, `basis_removed`);
+  a derived fact is rejected only when no live basis remains. **Over-retention**
+  — `fact_erase` left `fact_edge` rows (including `:vN` version refs) of the
+  erased fact in the table; now erased and counted in `edges_removed`, next to
+  history, observations, `fact_basis` and `fact_consolidation`. Responses of
+  `fact_forget`, reject and `fact_erase` carry `kept_dependents` and
+  `basis_removed`; no new operation, surface unchanged. `fact_edge` on soft
+  `forget`/`reject` stays and is hidden by `fact_neighbors`. Check
+  `tests/test_fact_revocation.py` (35 properties); updated
+  `tests/test_fact_consolidation.py` (two-basis derived survives one revoked
+  basis); document `docs/03_implementation/FACT-REVOCATION.md`.
+
 ## [0.39.0] — 2026-12-29
 
 ### Added
+
+- **Answer passage count measurement (`evidence-averaging-second-passage`).** `tools/measure_answer_passages.py` runs op_answer at max_passages 1/2/5/8 on an answer set built from bench/answer_rubric.yaml plus definition questions of bench/eval.yaml (required symbol and path source), judges with the model-free rubric and reports pass shares and per-question comparison. Measured 29.12.2026 (rev-2278, one run): 3/12, 5/12, 6/12, 6/12 — no question regressed, so the rule «one strong passage over two medium» is not introduced; note in ANSWER-BUDGET.md and section 11 of ANSWER-LAYER.md. Check — `tests/test_answer_passages.py` (22 properties, no network).
 
 - **Table region check (`table-region-check`, 7/10).** New module
   `src/ragraf/tablecheck.py` and stand `tools/measure_table_regions.py`:

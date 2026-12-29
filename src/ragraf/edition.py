@@ -712,8 +712,40 @@ class EditionState:
             "operations_declared": len(self.operations),
         }
 
+    def _op_index(self) -> dict[str, list[str]]:
+        """Операция → возможности: индекс строится один раз на состояние.
+
+        `decide` вызывается на КАЖДОЙ операции фасада. Пересборка двух словарей
+        из базовой линии на каждый вызов была лишней работой и аллокациями на
+        горячем пути (профиль 29.12.2026: `operations_index` — 3 мс на 25
+        вызовов `symbol`). Базовая линия неизменна на время жизни состояния,
+        поэтому индекс кэшируется в экземпляре отдельным атрибутом (не полем
+        dataclass, чтобы не менять сравнение и `to_dict`).
+        """
+        cached = getattr(self, "_op_index_cache", None)
+        if cached is None:
+            cached = operations_index(self._baseline)
+            self._op_index_cache = cached
+        return cached
+
+    def _feature_map(self) -> dict[str, dict[str, Any]]:
+        """Возможность → её описание; индекс строится один раз на состояние."""
+        cached = getattr(self, "_feature_map_cache", None)
+        if cached is None:
+            cached = feature_index(self._baseline)
+            self._feature_map_cache = cached
+        return cached
+
+    def _claim_sets(self) -> tuple[set[str], set[str]]:
+        """Множества операций сборки и доступных возможностей — без пересборки."""
+        cached = getattr(self, "_claim_sets_cache", None)
+        if cached is None:
+            cached = (set(self.operations), set(self.features))
+            self._claim_sets_cache = cached
+        return cached
+
     def feature_edition(self, feature: str) -> str:
-        item = feature_index(self._baseline).get(feature) or {}
+        item = self._feature_map().get(feature) or {}
         return str(item.get("edition") or "")
 
     def decide(self, operation: str, mode: str = "") -> dict[str, Any]:
@@ -745,7 +777,7 @@ class EditionState:
                 "feature": None,
                 "requires_edition": None,
             }
-        claims = operations_index(self._baseline).get(op) or []
+        claims = self._op_index().get(op) or []
         if not claims:
             return {
                 "allowed": False,
@@ -757,12 +789,11 @@ class EditionState:
                 "feature": None,
                 "requires_edition": None,
             }
-        build_ops = set(self.operations)
+        build_ops, available = self._claim_sets()
         op_missing = bool(build_ops) and op not in build_ops
-        available = set(self.features)
         if wanted:
             for name in claims:
-                feature = feature_index(self._baseline).get(name) or {}
+                feature = self._feature_map().get(name) or {}
                 buyer_modes = [str(x).strip().lower()
                                for x in (feature.get("buyer_modes") or [])]
                 if wanted in buyer_modes:
@@ -792,7 +823,7 @@ class EditionState:
         required = self.feature_edition(name)
         dropped = {str(item.get("name")): item for item in self.missing}
         absent = list((dropped.get(name) or {}).get("absent_operations") or [])
-        feature = feature_index(self._baseline).get(name) or {}
+        feature = self._feature_map().get(name) or {}
         status = str(feature.get("status") or "").strip()
         planned = str(feature.get("planned") or "").strip()
         if op_missing and status != "declared":

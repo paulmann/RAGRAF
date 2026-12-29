@@ -1,6 +1,6 @@
 # Карантин записи фактов: pending, approve, reject
 
-> Карточка `fact-quarantine` (14j, 6/10, 2026-12-11, автор AutoClaw 2).
+> Карточка `fact-quarantine` (6/10, 2026-12-11, автор AutoClaw 2).
 > Код: `src/ragraf/facts.py`, `src/ragraf/facade.py`, `src/ragraf/cli.py`,
 > `src/ragraf/mcp_server.py`, `src/ragraf/edition_baseline.json`,
 > `src/ragraf/telemetry.py`; проверка: `tests/test_fact_quarantine.py`

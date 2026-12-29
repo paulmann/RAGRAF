@@ -398,7 +398,7 @@ python tools/release/release.py --out D:\rel --approved-by "Михаил" \
 Пин ставится человеком на релиз, но без ворот это оставалось пожеланием: по
 замеру 10.11.2026 на живом корпусе `op_pin` = 0 и `pin_event` = 0, то есть
 механизм был и молчал. Теперь `tools/release/gate_release.py` проверяет
-состояние ДО сборки (`check_contract_pin`, `tools/release/gate_release.py:688`):
+состояние ДО сборки (`check_contract_pin`, `tools/release/gate_release.py:689`):
 
 - `diverged` и `partial` — публикация останавливается; в строке отказа имена
   разошедшихся операций, возраст пина и ОДНА готовая команда подтверждения
@@ -407,7 +407,7 @@ python tools/release/release.py --out D:\rel --approved-by "Михаил" \
 - `agreed` — проходит, в строке сказано, сколько операций принято и когда.
 
 Второй страж — после сборки (`check_pins_artifact`,
-`tools/release/gate_release.py:791`): `ops_pins.json` из поставки сверяется с
+`tools/release/gate_release.py:792`): `ops_pins.json` из поставки сверяется с
 кодом ПОСТАВКИ, а не источника. Файл пишет сборщик
 (`tools/release/build_release.py:284`) и объявляет артефактом в
 `tools/release/manifest.toml` — поэтому проверка полноты не считает его мусором.

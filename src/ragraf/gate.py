@@ -388,7 +388,7 @@ def _path_key(path: str | Path) -> str:
     try:
         from .catalog import _norm
 
-        return _norm(path)
+        return _norm_cached(path)
     except Exception:  # noqa: BLE001
         return str(path).replace("\\", "/").rstrip("/").lower()
 
@@ -756,11 +756,11 @@ def state_path() -> Path:
     override = (os.environ.get("RAGRAF_GATE_STATE") or "").strip()
     if override:
         return Path(override)
-    return Path(__file__).resolve().parents[2] / "catalog" / "gate_state.json"
+    return _DEFAULT_STATE_PATH
 
 
 def state() -> GateState:
-    return GateState(state_path())
+    return _cached_state(state_path())
 
 
 #: Сколько живёт сеанс, если считать по маркеру. Два часа: дольше задача по коду
@@ -1018,4 +1018,50 @@ def handle_payload(payload: dict, *, mode: str | None = None,
     decision = decide(facts, mode=use_mode)
     st.note_decision(decision, call, session_id=session_id, task=task)
     return decision
+
+
+#: Нормализованные пути — кэш: `os.path.realpath` на Windows стоит дорого
+#: (~0,5 мс), а один и тот же корень проверяется на каждом вызове операции.
+_NORM_CACHE: dict[str, str] = {}
+
+#: Разобранное состояние гейта по времени правки файла: чтение и разбор
+#: `gate_state.json` (десятки КБ) на каждом вызове не нужны, а метка задачи
+#: меняется редко. Отпечаток (mtime_ns, size) ловит запись из другого процесса.
+_STATE_CACHE: dict[str, tuple[tuple[int, int] | None, GateState]] = {}
+
+#: Путь состояния по умолчанию считается один раз: `Path.resolve()` в
+#: `state_path()` вызывался на каждом обращении.
+_DEFAULT_STATE_PATH = Path(__file__).resolve().parents[2] / "catalog" / "gate_state.json"
+
+
+def _norm_cached(path: str | Path) -> str:
+    key = str(path)
+    cached = _NORM_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        from .catalog import _norm
+
+        value = _norm(path)
+    except Exception:  # noqa: BLE001 — правило прежнее: лучшая доступная форма
+        value = key.replace("\\", "/").rstrip("/").lower()
+    if len(_NORM_CACHE) >= 1024:
+        _NORM_CACHE.clear()
+    _NORM_CACHE[key] = value
+    return value
+
+
+def _cached_state(path: Path) -> GateState:
+    key = str(path)
+    try:
+        info = os.stat(path)
+        stamp: tuple[int, int] | None = (info.st_mtime_ns, info.st_size)
+    except OSError:
+        stamp = None
+    slot = _STATE_CACHE.get(key)
+    if slot is not None and slot[0] == stamp:
+        return slot[1]
+    obj = GateState(path)
+    _STATE_CACHE[key] = (stamp, obj)
+    return obj
 

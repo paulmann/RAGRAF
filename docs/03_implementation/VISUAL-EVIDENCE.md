@@ -1,6 +1,6 @@
 # Визуальное доказательство документа: кроп страницы, листа, слайда, таблицы
 
-Карточка 14j: `visual-evidence-crop` (8/10, Enterprise, 02.12.2026). Прогон
+Карточка: `visual-evidence-crop` (8/10, Enterprise, 02.12.2026). Прогон
 26.12.2026 (суббота 01:30 MSK). Операция `doc_crop`, инструмент `ragraf_doc_crop`,
 возможность `visual-evidence` (Enterprise).
 

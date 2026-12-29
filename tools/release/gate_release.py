@@ -106,7 +106,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def run(script: str, *args: str) -> tuple[int, str]:
     command = [PY, str(Path(__file__).resolve().parent / script), *args]
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    completed = subprocess.run(command, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", check=False)
     return completed.returncode, (completed.stdout or "") + (completed.stderr or "")
 
 
@@ -159,7 +160,7 @@ def check_numbers(source: Path) -> tuple[int, str]:
         return 1, f"нет {tool} или {config}: числа README сверить не с чем"
     completed = subprocess.run(
         [PY, str(tool), "--project", str(config), "--match", f"{files},{nodes},{edges}"],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     payload = None
     for line in reversed((completed.stdout or "").splitlines()):

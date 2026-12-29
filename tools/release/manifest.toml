@@ -959,7 +959,22 @@ gate = "tools/Invoke-ProjectDoctrine.ps1"
 # table-region-check: кроп региона таблицы XLSX через docvisual, структурные
 # проверки разобранных строк и честная граница vision; класс measure_,
 # разовый замер, в ворота не входит).
-oneoff_shipped_now = 377
+# 29.12.2026: 378 — добавлен tools/measure_answer_passages.py (замер числа
+# пассажей контекста ответа: op_answer при max_passages 1/2/5/8 на наборе
+# рубрики и definitions eval.yaml; класс measure_, разовый замер, в ворота не
+# входит).
+# 29.12.2026: 380 — добавлены tools/measure_fact_revocation.py и
+# tools/measure_rag_mutations.py (пакет 5: отзыв фактов и мутации RAG-
+# пайплайна; класс measure_, разовые замеры, в ворота не входят).
+# 29.12.2026: 388 — добавлены tools/measure_hidden_positives.py,
+# tools/measure_rare_identifier.py, tools/measure_silent_failure.py,
+# tools/measure_doc_structure.py, tools/measure_postretrieval_filter.py,
+# tools/measure_quantized_embedder.py, tools/measure_temporal_direction.py,
+# tools/measure_versioned_memory.py (пакет 5 от 29.12: скрытые позитивы,
+# редкие идентификаторы, тихий отказ, структура документа, пост-фильтрация
+# абзацев, квантование эмбеддера, временное направление, версионированная
+# память; класс measure_, разовые замеры, в ворота не входят).
+oneoff_shipped_now = 388
 note = """Разовый инструмент объявлен группой темы; класс рабочего определяется
 достижимостью от гейта, поэтому «рабочий по имени» невозможен по построению."""
 

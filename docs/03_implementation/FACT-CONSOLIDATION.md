@@ -1,6 +1,6 @@
 # Консолидация фактов: приём готовых выводов в `pending` (fact-consolidation)
 
-Карточка 14j `fact-consolidation` (4/10, planned rev 3). Реализовано 28.12.2026:
+Карточка `fact-consolidation` (4/10, planned rev 3). Реализовано 28.12.2026:
 операция `fact_consolidate` принимает выводы-кандидаты **извне**, проверяет
 ограничения и пишет их только в `pending`. Модель внутри ядра не вызывается —
 это снимает противоречие постановки («предлагает выводы» против §9: RAGRAF не
@@ -42,12 +42,19 @@ rejected, rejected_reasons, step: dry_run|pending, source: "fact"}`.
 - Таблица `fact_consolidation(derived_fact_id, scope_id, derived_depth,
   created_at)` и `fact_basis(derived_fact_id, base_fact_id, scope_id)` (DDL в
   `facts.py`, содаётся `_ensure_schema`).
-- `_revoke_dependents(base_ids, scope, moment, reason)` вызывается при
-  `fact_forget`, `fact_reject` (`_decide_review`) и `fact_erase`: выводы,
-  ссылающиеся на отозванное основание, переводятся в `rejected` с причиной в
-  `fact_history` («основание отозвано (...): причина»); их список возвращается
-  в поле `revoked_dependents` ответа. При `erase` строки `fact_basis` /
-  `fact_consolidation` стёртых выводов удаляются.
+- `_revoke_dependents(base_ids, scope, moment, reason, skip, dead_bases)`
+  вызывается при `fact_forget`, `fact_reject` (`_decide_review`) и `fact_erase`:
+  вывод переводится в `rejected` с причиной в `fact_history` («основание
+  отозвано (...): причина») и попадает в `revoked_dependents` ТОЛЬКО когда у
+  него не осталось живого основания (revocation-residue-facts, 29.12.2026:
+  живое основание — факт существует, не удалён, `review_state='active'`, не в
+  отзываемых). Вывод с живым основанием остаётся активным и назван в
+  `kept_dependents` с `remaining_bases`; строки `fact_basis` на неживые
+  основания удаляются (`basis_removed`). `fact_erase` также стирает
+  `fact_edge` стёртых фактов (`edges_removed`) и строки
+  `fact_basis`/`fact_consolidation` стёртых выводов; `dead_bases=set(ids)` —
+  стираемые основания не считаются живыми. Замер обоих классов ошибок отзыва —
+  `docs/03_implementation/FACT-REVOCATION.md`.
 - `dry_run=true` по умолчанию: расписание и внешний генератор решают, когда
   звать с `dry_run=false`; интерактивный ответ операцию не запускает.
 

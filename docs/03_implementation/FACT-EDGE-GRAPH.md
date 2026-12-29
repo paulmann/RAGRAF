@@ -1,6 +1,6 @@
 # Граф связей между фактами: about, supersedes, fact_neighbors
 
-> Карточка `fact-edge-graph` (14j, 5/10, 2026-12-11, автор AutoClaw 2).
+> Карточка `fact-edge-graph` (5/10, 2026-12-11, автор AutoClaw 2).
 > Код: `src/ragraf/facts.py`, `src/ragraf/facade.py`, `src/ragraf/cli.py`,
 > `src/ragraf/mcp_server.py`, `src/ragraf/edition_baseline.json`; проверка:
 > `tests/test_fact_edge_graph.py` (26 свойств). Возможность `memory-facts`
@@ -73,5 +73,8 @@ cross_scope="")` (CLI `--fact-id`, `--depth`, `--include-pending`,
 - `about` связывает только одинаковый `namespace + subject`; близкие по
   смыслу субъекты («сервис» и «сервис API») без модели не связываются.
 - Старые версии читаются из `fact_history`; после физического стирания
-  (`fact_erase`) история удаляется вместе с фактом, и рёбра стираются не
-  отдельной операцией (в ответе `neighbors` они просто отсутствуют).
+  (`fact_erase`) история и рёбра `fact_edge` (включая ссылки версий `:vN`)
+  удаляются вместе с фактом — число снятых рёбер в `edges_removed`
+  (revocation-residue-facts, `FACT-REVOCATION.md`). На мягком `forget` и
+  `reject` рёбра остаются в таблице и скрываются `neighbors`
+  (`hidden.deleted/rejected`).

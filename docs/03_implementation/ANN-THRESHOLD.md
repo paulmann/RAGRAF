@@ -1,6 +1,6 @@
 # ANN-порог: exact KNN против приближённого поиска
 
-> Карточка `ann-threshold-measurement` (14j, 6/10, 2026-12-26).
+> Карточка `ann-threshold-measurement` (6/10, 2026-12-26).
 > Стенд: `src/ragraf/annthreshold.py`, `tools/measure_ann_threshold.py`;
 > проверка: `tests/test_ann_threshold.py` (19 свойств); отчёт:
 > `.work/bench-ann-threshold-2026-12-28.json`.

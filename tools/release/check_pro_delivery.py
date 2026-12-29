@@ -106,7 +106,8 @@ def expect(condition: bool, message: str) -> None:
 
 def run(script: pathlib.Path, *args: str) -> tuple[int, str]:
     completed = subprocess.run(
-        [sys.executable, str(script), *args], capture_output=True, text=True, check=False
+        [sys.executable, str(script), *args], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", check=False
     )
     return completed.returncode, (completed.stdout or "") + (completed.stderr or "")
 
@@ -453,7 +454,8 @@ def probe(tree: pathlib.Path, env_extra: dict[str, str]) -> tuple[int, dict | No
     env["PYTHONPATH"] = str(tree / "src")
     env["PYTHONIOENCODING"] = "utf-8"
     completed = subprocess.run(
-        [sys.executable, str(script)], capture_output=True, text=True, check=False,
+        [sys.executable, str(script)], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", check=False,
         cwd=str(tree), env=env,
     )
     output = (completed.stdout or "") + (completed.stderr or "")

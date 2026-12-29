@@ -5342,15 +5342,22 @@ class McpServer:
             from . import pin as pin_mod
             from . import store as store_mod
 
-            root = self.config().root
+            cfg = self.config()
+            root = cfg.root
             observed = pin_mod.tool_hash_of(root, str(name))
             if not observed:
                 return
             facade = self._facade
+            if facade is None:
+                selected = self._call_corpus.get()
+                if selected is not None:
+                    facade = selected.get("facade")
+                else:
+                    facade = self.facade()
             if facade is not None:
                 conn = facade.control.conn
             else:
-                conn = store_mod.connect(self.config().control_db)
+                conn = store_mod.connect(cfg.control_db)
                 fresh = True
             pin_mod.observe(conn, str(name), observed, root=root, kind="tool")
         except Exception:  # noqa: BLE001 — журнал не имеет права ломать ответ

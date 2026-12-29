@@ -1,6 +1,6 @@
 # TTL и состояния unknown/stale: проверка применимости (unknown-ttl-escalates-not-resolves)
 
-Карточка 14j `unknown-ttl-escalates-not-resolves` (7/10, planned rev 2).
+Карточка `unknown-ttl-escalates-not-resolves` (7/10, planned rev 2).
 Проверка применимости 28.12.2026: кода не добавлялось — правило уже выполнено
 по построению, а сущностей, которых карточка запрещает, в модели фактов нет.
 

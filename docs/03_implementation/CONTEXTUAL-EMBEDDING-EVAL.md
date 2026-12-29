@@ -1,6 +1,6 @@
 # Контекстные слои эмбеддинга на документном корпусе RAGRAF
 
-> Карточка `contextual-embedding-layer-eval` (14j, 6/10, 2026-12-26).
+> Карточка `contextual-embedding-layer-eval` (6/10, 2026-12-26).
 > Стенд: `src/ragraf/contextualeval.py`, `tools/measure_contextual_embedding.py`;
 > проверка: `tests/test_contextual_embedding_eval.py` (9 свойств); отчёт:
 > `.work/bench-contextual-embedding-eval-2026-12-28.json`.

@@ -164,7 +164,7 @@ class FacadePool:
         Windows не различает регистр, а `Path` сохраняет его как пришёл:
         без нормализации один корпус мог бы занять два места в пуле.
         """
-        return os.path.normcase(str(Path(cfg_path).expanduser().resolve()))
+        return _normalize_cached(cfg_path)
 
     def facade(self, cfg_path: str) -> Any:
         """Открыть или взять из пула фасад ЭТОГО потока."""
@@ -291,3 +291,20 @@ class FacadePool:
                     pass
                 store.slots.pop(key, None)
                 self._closes += 1
+
+
+#: Кэш нормализации пути конфигурации: `Path.resolve()` — это `realpath`, на
+#: Windows он стоит ~0,2–0,5 мс и вызывался на каждом обращении к пулу.
+_NORM_CACHE: dict[str, str] = {}
+
+
+def _normalize_cached(cfg_path: str | os.PathLike[str]) -> str:
+    key = str(cfg_path)
+    cached = _NORM_CACHE.get(key)
+    if cached is not None:
+        return cached
+    value = os.path.normcase(str(Path(cfg_path).expanduser().resolve()))
+    if len(_NORM_CACHE) >= 1024:
+        _NORM_CACHE.clear()
+    _NORM_CACHE[key] = value
+    return value

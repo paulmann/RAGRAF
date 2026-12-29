@@ -1,6 +1,6 @@
 # Абляция поиска по разделам (section-search-ablation)
 
-> Карточка `section-search-ablation` (14j, важность 7/10, 2026-12-26, Habr /
+> Карточка `section-search-ablation` (важность 7/10, 2026-12-26, Habr /
 > Kritik35). Замер 28.12.2026: `tools/measure_section_search.py`, модуль
 > `src/ragraf/sectioneval.py`, тест `tests/test_section_search_eval.py` (20
 > проверок). Результат —

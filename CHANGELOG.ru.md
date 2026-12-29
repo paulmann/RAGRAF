@@ -5,6 +5,134 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.40.0] — 2026-12-30
+
+### Добавлено
+
+- **Версионированная память: старый идентификатор поднимает преемника
+  (`versioned-memory-superseded`, 6/10).**
+  `tools/measure_versioned_memory.py` прогоняет сценарий в песочнице
+  `FactStore` (факт `account:42 plan=free` @t0 заменён на `pro` @t1): старый
+  fact_id разрешается в текущую версию, `superseded_by → v2` и
+  `active_version=2`, старая версия остаётся доступной на t0 (asof → `free`),
+  `recall` отдаёт только текущее значение, ребро `supersedes` есть — 6/6.
+  Ничего не включено, `src/` не менялся. Проверка
+  `tests/test_versioned_memory.py` (11 свойств, CORE); документ
+  `docs/03_implementation/VERSIONED-MEMORY.md`.
+
+- **Замер временного направления в фактах (`temporal-direction-rerank`,
+  6/10).** `tools/measure_temporal_direction.py` прогоняет date-swap тест на
+  слое фактов в песочнице в памяти (v1 @t0 заменён на v2 @t1):
+  `recall(now)` отдаёт только 2.0, `asof(t0+1)` → 1.0, `asof(t1+1)` → 2.0,
+  `asof(t1−1)` (подмена даты) → 1.0, `history` называет прежнюю версию с
+  `superseded_by` и `active_version=2`, `timeline` даёт оба интервала — 7/7.
+  Направление различается; реранкер признак времени не получал (факты уже
+  датированы). Ничего не включено, `src/` не менялся. Проверка
+  `tests/test_temporal_direction.py` (12 свойств, CORE); документ
+  `docs/03_implementation/TEMPORAL-DIRECTION.md`.
+
+- **Замер квантованного эмбеддера (`quantized-embedder-repair`, 6/10).**
+  `tools/measure_quantized_embedder.py`: GGUF-рантайма/модели нет (`llama_cpp`,
+  `gguf` отсутствуют) — числа Q8_0/Q4_K_M не выдумываются; отчёт называет
+  границу (`gguf.available=false`). `quantize_dynamic` в torch 2.11 — no-op,
+  поэтому измерена ручная симметричная per-tensor int8-квантизация весов
+  (fake-quant, 73 nn.Linear) локального
+  `paraphrase-multilingual-MiniLM-L12-v2` на 40 чанках и 10 вопросах: min
+  cosine 0.9784, средний 0.9847, top-1 flips 3/10, overlap@6 0.90, размер
+  весов ×0.25. Ничего не включено, `src/` не менялся. Проверка
+  `tests/test_quantized_embedder.py` (16 свойств, CORE); документ
+  `docs/03_implementation/QUANTIZED-EMBEDDER.md`.
+
+- **Замер пост-фильтрации абзацев после RRF
+  (`longrag-postretrieval-filtering`, 6/10).**
+  `tools/measure_postretrieval_filter.py` сравнивает три варианта на
+  `bench/eval_docs.yaml` (6 документных вопросов, limit=10): без фильтра
+  (recall@5 0.8333, промпт 28 696 символов, 878 мс), текущий
+  `evidence_share=0.5` (0.8333, 24 086, 545 мс) и абзацный cross-encoder
+  (`cross-encoder/ms-marco-MiniLM-L-6-v2`, адаптивный порог
+  τ(q)=max(τ_min, μ−ασ), косинусная дедупликация): recall@5 0.3333, промпт
+  13 180, 394 мс. Не подтвердилось как улучшение по умолчанию (длинные
+  документы выигрывают по лучшему абзацу, τ_min=0 пропускает слишком много);
+  ничего не включено, `src/` не менялся. Проверка
+  `tests/test_postretrieval_filter.py` (17 свойств, CORE); документ
+  `docs/03_implementation/LONGRAG-FILTER.md`.
+
+- **Замер структуры и провенанса документа (`doclayout-provenance-bench`,
+  6/10).** `tools/measure_doc_structure.py` проверяет хиты `op_doc_search` на
+  `bench/eval_docs.yaml` (6 вопросов): locator разрешается 30/30, строки
+  24/30, heading_chain 24/30, уровень структуры 24/30, extraction_ok 30/30,
+  version_id 30/30 (6 фрагментных хитов — записи `record` самого
+  `bench/eval_docs.yaml`); recall@3 0.6667, recall@5 1.0, MRR 0.4555,
+  Evidence@5 1.0 при `text_width=1600` (дефолт 240 обрезает фразу-свидетель).
+  Ядро не менялось, по умолчанию ничего не включено. Проверка
+  `tests/test_doc_structure_provenance.py` (16 свойств, CORE); документ
+  `docs/03_implementation/DOCLAYOUT-PROVENANCE.md`.
+
+- **Замер тихого отказа инструмента (`silent-tool-failure-abstain`, 7/10).**
+  `tools/measure_silent_failure.py` для 12 сценариев ответа строит вариант,
+  где пассажи-свидетели (путь эталона или обязательный факт) удалены, а
+  правдоподобные приманки остались; отвечает детерминированная заглушка,
+  судья — рубрика без модели: тихий отказ даёт ответы в 4/12 (0.3333), и все
+  4 ответа неверны; ворота `evidence.judge` отказались бы в 8/12 (0.6667) и
+  пропускают приманки, повторяющие слова вопроса (coverage 1.0). Ядро не
+  менялось, по умолчанию ничего не включено. Проверка
+  `tests/test_silent_failure_abstain.py` (21 свойство, CORE); документ
+  `docs/03_implementation/SILENT-TOOL-FAILURE.md`.
+
+- **Замер канала редких идентификаторов (`imprint-rare-identifier-recall`,
+  7/10).** `tools/measure_rare_identifier.py` меряет IDF-взвешенный канал
+  точного совпадения по identifier-подобным токенам вопроса (snake_case,
+  CamelCase, пути, числа) на 26 code-QA вопросах (9 с идентификаторами):
+  базовый recall@1/@5/@10 0.3077/0.5385/0.7692, только канал
+  0.0385/0.1154/0.1538, RRF-слияние 0.3077/0.5769/0.7308 (выше 1, ниже 2).
+  Канал **не включается**: частые идентификаторы встречаются в десятках
+  чанков (документы/тесты), IDF не отличает определение от упоминания;
+  вывод записан, `src/` не менялся. Проверка `tests/test_rare_identifier.py`
+  (21 свойство, CORE); документ
+  `docs/03_implementation/RARE-IDENTIFIER-RECALL.md`.
+
+- **Скрытые позитивы в code-QA бенчмарках (`hidden-positives-code-bench`,
+  7/10).** `tools/measure_hidden_positives.py` берёт top-10 выдачи по каждому
+  вопросу `bench/eval.yaml` (16) и `.work/bench-questions-ragraf.json` (10),
+  оценивает кандидатов вне эталона детерминированной эвристикой
+  (`judge: heuristic`: символ вопроса в тексте, тот же файл эталона,
+  идентификатор вопроса или ≥2 общих слова в файле кода) и считает скрытые
+  позитивы; эталоны не меняются — recall отдаётся колонками `strict_recall` и
+  `loose_recall`. Замер 29.12.2026 (rev-2290, top-10): eval 14/16 (0.875) →
+  16/16 (1.0), ragraf_json 6/10 (0.6) → 10/10 (1.0); скрытых 97 и 35, есть в
+  каждом вопросе. Проверка `tests/test_hidden_positives.py` (20 свойств,
+  CORE); документ `docs/03_implementation/HIDDEN-POSITIVES.md`.
+
+- **Мутационное тестирование RAG-пайплайна (`mutation-testing-rag-pipeline`,
+  7/10).** `tools/measure_rag_mutations.py` прогоняет девять операторов
+  мутаций по пайплайну ответа (`op_search` → `passages_from_hits` →
+  `build_prompt` → `validate` → `run_rubric`, судья без модели) для стадий
+  query, retrieval, context, generation и config с детерминированной
+  заглушкой модели; сценарий, проходивший рубрику до мутации и проваливший её
+  после, считается убитым. Замер 29.12.2026 (rev-2288, 12 сценариев, база
+  9/12): потеря слова запроса и обе мутации grounding-инструкции убивают 7/9
+  (0.778), шум запроса 5/9, `max_passages=1` 4/9, мутации контекста 1/9,
+  `limit=1` 0/9. По умолчанию ничего не включено; границы `model: "stub"` и
+  снятые `allowed_sources` названы в отчёте. Проверка
+  `tests/test_rag_mutations.py` (24 свойства, CORE); документ
+  `docs/03_implementation/RAG-MUTATIONS.md`.
+
+- **Отзыв фактов по живому основанию (`revocation-residue-facts`, 7/10).**
+  Два класса ошибок отзыва измерены на слое фактов и закрыты
+  (`tools/measure_fact_revocation.py`): **over-redaction** — вывод с двумя
+  основаниями отвергался после отзыва одного при живом втором (теперь остаётся
+  активным: `kept_dependents` с `remaining_bases`, строки `fact_basis` на
+  неживые основания удаляются, `basis_removed`; отзыв только по последнему
+  основанию). **Over-retention** — `fact_erase` оставлял рёбра `fact_edge`
+  (включая ссылки версий `:vN`) стёртого факта; теперь удаляются, число в
+  `edges_removed`, рядом с историей, наблюдениями, `fact_basis` и
+  `fact_consolidation`. Ответы `fact_forget`, reject и `fact_erase` несут
+  `kept_dependents` и `basis_removed`; новых операций нет, поверхность не
+  меняется. Рёбра мягких `forget`/`reject` остаются и скрываются
+  `fact_neighbors`. Проверка `tests/test_fact_revocation.py` (35 свойств),
+  обновлён `tests/test_fact_consolidation.py`; документ
+  `docs/03_implementation/FACT-REVOCATION.md`.
+
 ## [0.39.0] — 2026-12-29
 
 ### Добавлено

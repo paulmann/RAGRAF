@@ -1,6 +1,6 @@
 """Метрики и варианты абляции поиска по разделам (section-search-ablation).
 
-Карточка `section-search-ablation` (14j, 2026-12-26). Проверяется:
+Карточка `section-search-ablation` (2026-12-26). Проверяется:
   1. phrase_in_text: порог 0.8 слов фразы, регистр не важен.
   2. rank_of: подстрока пути и промах.
   3. evaluate/summarize: recall@1/@3/@5, MRR, Evidence@k, foreign_top1.

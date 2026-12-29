@@ -10,7 +10,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Idea for the queue
     url: https://github.com/paulmann/RAGRAF/discussions/categories/ideas
-    about: "Propose an idea. It is triaged into the public queue at 14j.ru/media/ragraf and, once implemented or refused, appears in the changelog with its evidence."
+    about: "Propose an idea. It is triaged into the public roadmap at https://raggraf.com/en/roadmap/ and, once implemented or refused, appears in the changelog with its evidence."
 
   - name: Documentation and wiki
     url: https://github.com/paulmann/RAGRAF/wiki

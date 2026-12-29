@@ -17,6 +17,7 @@ stdio-процесса, который запускает сам клиент. �
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import threading
@@ -39,7 +40,19 @@ TRANSPORT = os.environ.get("RAGRAF_MCP_TRANSPORT") or "stdio"
 #: Хвост инструментов на клиента: сколько имён хранить.
 TAIL = 20
 
+#: Как часто сбрасывать накопленные обращения на диск. Файл общий с панелью
+#: (другой процесс), но читать и перезаписывать его на КАЖДЫЙ вызов — это
+#: десятки дисковых операций в секунду на горячем пути MCP. Счётчики копятся в
+#: памяти и сбрасываются пачкой; `state()` и `mark_service()` сбрасывают
+#: немедленно, процесс — по `atexit`, поэтому панель отстаёт не больше чем на
+#: интервал, а счётчики не теряются при штатном выходе.
+FLUSH_INTERVAL_SEC = 0.25
+
 _LOCK = threading.Lock()
+_PENDING: dict[str, dict[str, Any]] = {}
+_PENDING_UPDATED_AT = 0.0
+_SERVICE: dict[str, Any] | None = None
+_LAST_FLUSH = 0.0
 
 
 def _read() -> dict[str, Any]:
@@ -65,6 +78,70 @@ def _write(payload: dict[str, Any]) -> None:
             pass
 
 
+def _flush_locked() -> bool:
+    """Сбросить накопленное на диск. Вызывается под `_LOCK`."""
+    global _PENDING, _PENDING_UPDATED_AT, _SERVICE, _LAST_FLUSH
+    if not _PENDING and _SERVICE is None:
+        _LAST_FLUSH = time.time()
+        return False
+    payload = _read()
+    clients = payload.setdefault("clients", {})
+    if not isinstance(clients, dict):
+        clients = {}
+        payload["clients"] = clients
+    for name, delta in _PENDING.items():
+        item = clients.get(name)
+        if not isinstance(item, dict):
+            item = {}
+            clients[name] = item
+        if delta.get("first_at") is not None:
+            item.setdefault("first_at", delta["first_at"])
+        last = float(delta.get("last_at") or 0.0)
+        if last:
+            item["last_at"] = max(float(item.get("last_at") or 0.0), last)
+        item["transport"] = delta.get("transport") or item.get("transport") or TRANSPORT
+        item["agent"] = name
+        if delta.get("client_info"):
+            item["client_info"] = delta["client_info"]
+        item["source"] = "client" if (delta.get("client_info") or item.get("client_info")) else "launch"
+        item["calls"] = int(item.get("calls") or 0) + int(delta.get("calls") or 0)
+        if "last_method" in delta:
+            item["last_method"] = delta["last_method"]
+        if delta.get("last_tool"):
+            item["last_tool"] = delta["last_tool"]
+        tools = item.get("tools")
+        if not isinstance(tools, list):
+            tools = []
+            item["tools"] = tools
+        for tool in delta.get("tools") or []:
+            if tool not in tools:
+                tools.append(tool)
+        del tools[:-TAIL]
+    if _PENDING_UPDATED_AT:
+        payload["updated_at"] = max(float(payload.get("updated_at") or 0.0),
+                                    _PENDING_UPDATED_AT)
+    if _SERVICE is not None:
+        payload["service"] = dict(_SERVICE)
+        _SERVICE = None
+    _PENDING = {}
+    _PENDING_UPDATED_AT = 0.0
+    _write(payload)
+    _LAST_FLUSH = time.time()
+    return True
+
+
+def flush() -> None:
+    """Сбросить ещё не записанные следы (панель, завершение процесса)."""
+    try:
+        with _LOCK:
+            _flush_locked()
+    except Exception:
+        pass
+
+
+atexit.register(flush)
+
+
 def record(agent: str, method: str, tool: str = "", transport: str = "",
            client_name: str = "") -> None:
     """Записать обращение клиента. Никогда не поднимает исключение.
@@ -74,17 +151,16 @@ def record(agent: str, method: str, tool: str = "", transport: str = "",
     поднимается с `--agent AutoClaw`, поэтому без отдельного признака
     чужой клиент выглядел бы как подключение AutoClaw.
     """
+    global _PENDING_UPDATED_AT
     name = (agent or "").strip() or "unknown"
     shown = (client_name or "").strip()
     move = (transport or TRANSPORT).strip() or "stdio"
     try:
+        now = time.time()
         with _LOCK:
-            payload = _read()
-            clients = payload.setdefault("clients", {})
-            item = clients.setdefault(name, {})
-            stamp = time.time()
-            item.setdefault("first_at", stamp)
-            item["last_at"] = stamp
+            item = _PENDING.setdefault(name, {})
+            item.setdefault("first_at", now)
+            item["last_at"] = now
             item["transport"] = move
             item["agent"] = name
             if shown:
@@ -98,20 +174,21 @@ def record(agent: str, method: str, tool: str = "", transport: str = "",
                 if tool not in tools:
                     tools.append(str(tool))
                     del tools[:-TAIL]
-            payload["updated_at"] = stamp
-            _write(payload)
+            _PENDING_UPDATED_AT = now
+            if now - _LAST_FLUSH >= FLUSH_INTERVAL_SEC:
+                _flush_locked()
     except Exception:
         pass
 
 
 def mark_service(port: int) -> None:
     """Отметить запуск HTTP-сервиса: панель отличает «поднят» от «не поднят»."""
+    global _SERVICE
     try:
         with _LOCK:
-            payload = _read()
-            payload["service"] = {"started_at": time.time(), "port": int(port),
-                                  "pid": os.getpid()}
-            _write(payload)
+            _SERVICE = {"started_at": time.time(), "port": int(port),
+                        "pid": os.getpid()}
+            _flush_locked()
     except Exception:
         pass
 
@@ -124,7 +201,12 @@ def state(within_seconds: int = 900) -> dict[str, Any]:
     не означает разрыв. Состояние «было, но давно» отличается от «не было никогда»:
     это разные выводы и разные подсказки владельцу.
     """
-    payload = _read()
+    try:
+        with _LOCK:
+            _flush_locked()
+            payload = _read()
+    except Exception:
+        payload = {"clients": {}}
     now = time.time()
     clients: list[dict[str, Any]] = []
     for name, item in (payload.get("clients") or {}).items():

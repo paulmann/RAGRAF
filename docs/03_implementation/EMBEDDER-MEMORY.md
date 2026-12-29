@@ -1,6 +1,6 @@
 # Память и время локального эмбеддера
 
-> Карточка `local-embedder-runtime-memory` (14j, 6/10, 2026-12-17).
+> Карточка `local-embedder-runtime-memory` (6/10, 2026-12-17).
 > Стенд: `src/ragraf/embeddermemory.py`, `tools/measure_embedder_memory.py`;
 > проверка: `tests/test_embedder_memory.py` (9 свойств); отчёт:
 > `.work/bench-local-embedder-memory-2026-12-28.json`.
