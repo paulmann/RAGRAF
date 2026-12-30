@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS op_pin (
   approved_at TEXT NOT NULL,
   approved_by TEXT NOT NULL,
   note        TEXT,
-  kind        TEXT NOT NULL DEFAULT 'op'
+  kind        TEXT NOT NULL DEFAULT 'op',
+  form_json   TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS pin_event (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -482,6 +483,15 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             continue
         if column not in columns:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT 'op'")
+    # Форма подтверждённого описания (stale-tool-authority-mcp): по ней видно,
+    # ЧТО расширилось, когда хеш разошёлся. Старые журналы получают колонку,
+    # но не форму: её отсутствие названо, а не выдумано.
+    try:
+        pin_columns = {row[1] for row in conn.execute("PRAGMA table_info(op_pin)")}
+        if pin_columns and "form_json" not in pin_columns:
+            conn.execute("ALTER TABLE op_pin ADD COLUMN form_json TEXT NOT NULL DEFAULT ''")
+    except sqlite3.Error:
+        pass
     # Очищенный ответ пробы (X15): нужен, чтобы сказать ГДЕ разошлось, а не только
     # что разошлось. Старые журналы получают колонку той же догоняющей миграцией.
     try:
@@ -582,8 +592,13 @@ def approve(conn: sqlite3.Connection, root: str | Path, *, op: str = "",
                 continue
             _missing(item, op)
         before = pins(conn, item)
+        # Форма подтверждаемого описания — чтобы при следующем расхождении
+        # сказать, ЧТО расширилось (stale-tool-authority-mcp). Считается один
+        # раз на набор: descriptions/tool_descriptions читают файл целиком.
+        forms = descriptions(root) if item == "op" else tool_descriptions(root)
         for name in targets:
             digest = current[name]
+            form = canonical(forms.get(name) or {})
             old = (before.get(name) or {}).get("hash") or ""
             # История — только при СМЕНЕ хеша: повторное подтверждение того же
             # описания ничего не меняет и строку не добавляет, иначе журнал
@@ -594,12 +609,12 @@ def approve(conn: sqlite3.Connection, root: str | Path, *, op: str = "",
                     " note, previous_hash) VALUES(?,?,?,?,?,?,?)",
                     (name, item, digest, now, str(by).strip(), str(note or ""), old))
             conn.execute(
-                "INSERT INTO op_pin(op, hash, approved_at, approved_by, note, kind)"
-                " VALUES(?,?,?,?,?,?)"
+                "INSERT INTO op_pin(op, hash, approved_at, approved_by, note, kind,"
+                " form_json) VALUES(?,?,?,?,?,?,?)"
                 " ON CONFLICT(op) DO UPDATE SET hash=excluded.hash,"
                 " approved_at=excluded.approved_at, approved_by=excluded.approved_by,"
-                " note=excluded.note, kind=excluded.kind",
-                (name, digest, now, str(by).strip(), str(note or ""), item))
+                " note=excluded.note, kind=excluded.kind, form_json=excluded.form_json",
+                (name, digest, now, str(by).strip(), str(note or ""), item, form))
             changed.append({"op": name, "kind": item, "hash": digest, "previous": old})
             total += 1
     if not total and not everything:
@@ -1370,12 +1385,144 @@ def state_all(conn: sqlite3.Connection, root: str | Path) -> dict[str, Any]:
             "ops": ops, "tools": tools}
 
 
+# ---------------------------------------------------------------------------
+# Что расширилось: разбор формы подтверждённого описания (stale-tool-authority-mcp)
+# ---------------------------------------------------------------------------
+
+#: Виды изменений формы входа. Расширение — сервер примет вход, который
+#: прежняя схема отвергала; клиент, помнящий одобрение по имени инструмента,
+#: отправит его без переспроса (устаревшее одобрение). Сужение — обратное.
+_EXPANSION_KINDS = ("added", "required_removed", "enum_added")
+_CONTRACTION_KINDS = ("removed", "required_added", "enum_removed")
+
+
+def _diff_form(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
+    """Изменения формы: список {kind, path, old, new} в детерминированном порядке."""
+    out: list[dict[str, Any]] = []
+    if isinstance(old, dict) and isinstance(new, dict):
+        for key in sorted(set(old) | set(new)):
+            p = f"{path}.{key}" if path else str(key)
+            if key not in old:
+                out.append({"kind": "added", "path": p, "old": None, "new": new[key]})
+            elif key not in new:
+                out.append({"kind": "removed", "path": p, "old": old[key], "new": None})
+            elif key == "enum" and isinstance(old[key], list) and isinstance(new[key], list):
+                for v in new[key]:
+                    if v not in old[key]:
+                        out.append({"kind": "enum_added", "path": p, "old": None, "new": v})
+                for v in old[key]:
+                    if v not in new[key]:
+                        out.append({"kind": "enum_removed", "path": p, "old": v, "new": None})
+            elif key == "required" and isinstance(old[key], list) and isinstance(new[key], list):
+                for v in new[key]:
+                    if v not in old[key]:
+                        out.append({"kind": "required_added", "path": p, "old": None, "new": v})
+                for v in old[key]:
+                    if v not in new[key]:
+                        out.append({"kind": "required_removed", "path": p, "old": v, "new": None})
+            else:
+                out.extend(_diff_form(old[key], new[key], p))
+    elif isinstance(old, list) and isinstance(new, list):
+        if old != new:
+            out.append({"kind": "changed", "path": path, "old": old, "new": new})
+    elif old != new:
+        out.append({"kind": "changed", "path": path, "old": old, "new": new})
+    return out
+
+
+def _form_summary(events: list[dict[str, Any]], limit: int = 4) -> str:
+    """Короткая человеческая сводка изменений формы."""
+    parts: list[str] = []
+    for ev in events[:limit]:
+        kind, path = ev["kind"], ev["path"]
+        if kind == "added":
+            parts.append(f"добавлено {path}")
+        elif kind == "removed":
+            parts.append(f"убрано {path}")
+        elif kind == "required_removed":
+            parts.append(f"снято обязательное {path}={ev['new']}")
+        elif kind == "required_added":
+            parts.append(f"новое обязательное {path}={ev['new']}")
+        elif kind == "enum_added":
+            parts.append(f"расширен enum {path} (+{ev['new']})")
+        elif kind == "enum_removed":
+            parts.append(f"сужен enum {path} (−{ev['old']})")
+        else:
+            parts.append(f"изменено {path}")
+    if len(events) > limit:
+        parts.append(f"и ещё {len(events) - limit}")
+    return "; ".join(parts)
+
+
+def schema_delta(old_form: Any, new_form: Any) -> dict[str, Any]:
+    """Что изменилось между формой подтверждённого и текущего описания.
+
+    `classification` — закрытый список: `expanded` (added / required_removed /
+    enum_added), `contracted` (removed / required_added / enum_removed), `mixed`
+    (есть и то, и другое), `changed` (прочее), `same`, `unknown` (форма пина не
+    сохранена — названо, а не выдумано). Расширение значит: сервер принимает
+    вход, который прежняя схема отвергала, — одобрение клиента по имени
+    инструмента относится к интерфейсу, которого он не видел.
+    """
+    if not isinstance(old_form, dict) or not old_form or not isinstance(new_form, dict):
+        return {"classification": "unknown",
+                "reason": ("форма подтверждённого описания не сохранена: что именно "
+                           "изменилось, не определить; переподтвердите пин"),
+                "events": [], "annotations_changed": [], "summary": "", "expanded": False}
+    # Пометки безопасности сравниваются ОТДЕЛЬНО: это не форма входа, и
+    # «добавлена пометка» не должна выглядеть расширением схемы (сервер не
+    # начинает принимать новый вход от правки destructiveHint).
+    old_core = {k: v for k, v in old_form.items() if k != "annotations"}
+    new_core = {k: v for k, v in new_form.items() if k != "annotations"}
+    events = _diff_form(old_core, new_core)
+    kinds = {ev["kind"] for ev in events}
+    annotations: list[dict[str, Any]] = []
+    old_ann = old_form.get("annotations")
+    new_ann = new_form.get("annotations")
+    if isinstance(old_ann, dict) and isinstance(new_ann, dict):
+        for key in sorted(set(old_ann) | set(new_ann)):
+            if old_ann.get(key) != new_ann.get(key):
+                annotations.append({"flag": key, "old": old_ann.get(key),
+                                    "new": new_ann.get(key)})
+    has_exp = bool(kinds & set(_EXPANSION_KINDS))
+    has_con = bool(kinds & set(_CONTRACTION_KINDS))
+    if has_exp and has_con:
+        cls = "mixed"
+    elif has_exp:
+        cls = "expanded"
+    elif has_con:
+        cls = "contracted"
+    elif kinds or annotations:
+        cls = "changed"
+    else:
+        cls = "same"
+    summary = _form_summary(events)
+    if not summary and annotations:
+        summary = "изменены пометки: " + ", ".join(a["flag"] for a in annotations)
+    return {"classification": cls, "expanded": has_exp, "events": events,
+            "annotations_changed": annotations, "summary": summary}
+
+
+def _pinned_forms(conn: sqlite3.Connection, kind: str) -> dict[str, str]:
+    """Сохранённые формы пинов набора (имя → JSON). Нет колонки — пусто."""
+    try:
+        rows = conn.execute(
+            "SELECT op, form_json FROM op_pin WHERE kind = ?"
+            " AND COALESCE(form_json, '') <> ''", (str(kind),)).fetchall()
+    except sqlite3.Error:
+        return {}
+    return {str(row[0]): str(row[1]) for row in rows}
+
+
 def _report(conn: sqlite3.Connection, root: str | Path, kind: str) -> dict[str, Any]:
     """Разбор одного набора: пины, расхождения, неподтверждённое, устаревшее."""
     current = hashes_of(root, kind)
     known = pins(conn, kind)
     pinned: list[dict[str, Any]] = []
     mismatches: list[dict[str, Any]] = []
+    schema_warnings: list[dict[str, Any]] = []
+    saved_forms: dict[str, str] | None = None
+    current_forms: dict[str, Any] | None = None
     for name in sorted(current):
         item = known.get(name)
         if item is None:
@@ -1387,15 +1534,33 @@ def _report(conn: sqlite3.Connection, root: str | Path, kind: str) -> dict[str, 
                "pin_age_seconds": age, "match": item["hash"] == current[name]}
         pinned.append(row)
         if not row["match"]:
+            if saved_forms is None:
+                saved_forms = _pinned_forms(conn, kind)
+                current_forms = (descriptions(root) if kind == "op"
+                                 else tool_descriptions(root))
+            raw = saved_forms.get(name) or ""
+            try:
+                old_form = json.loads(raw) if raw else None
+            except ValueError:
+                old_form = None
+            delta = schema_delta(old_form, (current_forms or {}).get(name))
             mismatches.append({"op": name, "kind": kind, "pinned": item["hash"],
                                "observed": current[name],
-                               "pin_age_seconds": age})
+                               "pin_age_seconds": age, "schema": delta})
+            if delta["classification"] != "same":
+                schema_warnings.append({
+                    "op": name, "kind": kind,
+                    "classification": delta["classification"],
+                    "expanded": bool(delta.get("expanded")),
+                    "summary": delta.get("summary") or delta.get("reason", ""),
+                })
     return {
         "pins": pinned,
         "mismatches": mismatches,
         "unpinned": sorted(set(current) - set(known)),
         "stale_pins": sorted(set(known) - set(current)),
         "pin_state": state_payload(current, known),
+        "schema_warnings": schema_warnings,
     }
 
 
@@ -1412,14 +1577,44 @@ def status(conn: sqlite3.Connection, root: str | Path, *,
     found = events(conn, limit=limit)
     changes = history(conn, limit=limit)
     last = changes[0] if changes else None
+    warnings = ops["schema_warnings"] + tools["schema_warnings"]
+    expanded = [w for w in warnings if w["classification"] in ("expanded", "mixed")]
+    unknown = [w for w in warnings if w["classification"] == "unknown"]
     totals = {"pinned": len(ops["pins"]), "mismatches": len(ops["mismatches"]),
               "unpinned": len(ops["unpinned"]), "stale_pins": len(ops["stale_pins"]),
+              "expanded": sum(1 for w in ops["schema_warnings"]
+                              if w["classification"] in ("expanded", "mixed")),
+              "schema_unknown": sum(1 for w in ops["schema_warnings"]
+                                    if w["classification"] == "unknown"),
               "events": len(found),
               "breaks": sum(1 for item in found if item["kind"] == "pin_break")}
     totals_tools = {"pinned": len(tools["pins"]),
                     "mismatches": len(tools["mismatches"]),
                     "unpinned": len(tools["unpinned"]),
-                    "stale_pins": len(tools["stale_pins"])}
+                    "stale_pins": len(tools["stale_pins"]),
+                    "expanded": sum(1 for w in tools["schema_warnings"]
+                                    if w["classification"] in ("expanded", "mixed")),
+                    "schema_unknown": sum(1 for w in tools["schema_warnings"]
+                                          if w["classification"] == "unknown")}
+    limits = [
+        "пин описывает ОБЪЯВЛЕНИЕ операции и схему входа инструмента, а не "
+        "их поведение: изменённый ответ при том же объявлении не ловится",
+        "ключи ответа видны только у операций, собранных литералом; у "
+        "остальных в хеш входит сам факт сборки из переменной",
+        "словесные описания (description) в контракт не входят: это "
+        "формулировка, а не форма",
+    ]
+    if expanded:
+        limits.append(
+            f"одобрение устарело: схема входа расширена у {len(expanded)} "
+            f"расхождений ({', '.join(w['op'] for w in expanded[:5])}) — сервер "
+            "принимает то, что прежняя схема отвергала; пересмотрите и "
+            "подтвердите пин (contract_pin_approve)")
+    if unknown:
+        limits.append(
+            f"форма пина не сохранена у {len(unknown)} расхождений "
+            f"({', '.join(w['op'] for w in unknown[:5])}) — что именно "
+            "изменилось, не определить; переподтвердите пин, чтобы форма записалась")
     return {
         "total_ops": ops["pin_state"]["total_ops"],
         "total_tools": tools["pin_state"]["total_ops"],
@@ -1437,18 +1632,12 @@ def status(conn: sqlite3.Connection, root: str | Path, *,
         "stale_pins": ops["stale_pins"],
         "tools": {key: tools[key] for key in
                   ("pins", "mismatches", "unpinned", "stale_pins")},
+        "schema_warnings": warnings,
         "events": found,
         "history": changes,
         "changed_at": str(last["approved_at"]) if last else "",
         "changed_age_seconds": (_age_seconds(str(last["approved_at"])) if last else None),
-        "limits": [
-            "пин описывает ОБЪЯВЛЕНИЕ операции и схему входа инструмента, а не "
-            "их поведение: изменённый ответ при том же объявлении не ловится",
-            "ключи ответа видны только у операций, собранных литералом; у "
-            "остальных в хеш входит сам факт сборки из переменной",
-            "словесные описания (description) в контракт не входят: это "
-            "формулировка, а не форма",
-        ],
+        "limits": limits,
     }
 
 
@@ -1461,7 +1650,8 @@ _MODULE_DIR = Path(__file__).resolve().parent
 #: Отметка готовности схемы пинов в заголовке журнала (`PRAGMA user_version`).
 #: Нужна, чтобы `ensure_schema` не выполнял `executescript(PIN_DDL)` и `commit`
 #: на каждом наблюдении: это был второй источник тех же всплесков задержки.
-_PIN_SCHEMA_VERSION = 1
+#: 2 — колонка `op_pin.form_json` (stale-tool-authority-mcp, 30.12.2026).
+_PIN_SCHEMA_VERSION = 2
 
 
 def _schema_ready(conn: sqlite3.Connection) -> bool:

@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.41.0] — 2026-12-30
+
+### Added
+
+- **Stale tool approval: what expanded in the schema (`stale-tool-authority-mcp`,
+  6/10).** MCP hosts remember a tool approval by name; a server can widen the
+  input schema while keeping the name. The contract pin now stores the approved
+  form (`op_pin.form_json`, catch-up migration, `PRAGMA user_version = 2`) and
+  `contract_pin_status` classifies every mismatch with `schema_delta`:
+  `expanded` (new argument, removed `required`, extended `enum`), `contracted`,
+  `mixed`, `changed`, `same`, `unknown` (old pin without a form — named, not
+  guessed). Each mismatch carries `schema` (`classification`, `expanded`,
+  `events`, `annotations_changed`, `summary`); the response adds
+  `schema_warnings`, `totals.expanded`, `totals_tools.expanded`,
+  `schema_unknown` and a `limits` line «одобрение устарело: схема входа
+  расширена у N расхождений …» (plus a separate line for old pins without a
+  form); re-approval updates the form and clears the warning. Safety
+  annotations are compared apart from the input schema. No new operation, the
+  surface is unchanged (131/138/28/37). Check
+  `tests/test_stale_tool_authority.py` (34 properties); document
+  `docs/03_implementation/STALE-TOOL-AUTHORITY.md`; `CONTRACT-PIN.md` §5.
+
 ## [0.40.0] — 2026-12-30
 
 ### Added

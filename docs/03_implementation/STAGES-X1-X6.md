@@ -204,13 +204,13 @@
 
 | что | где |
 |---|---|
-| каноническая запись описания для хеша | `src/ragraf/pin.py:222` |
-| описание операции: параметры и ключи ответа | `src/ragraf/pin.py:261` |
-| хеши всех операций (описание берётся из `surface`) | `src/ragraf/pin.py:285` |
-| подтверждение пина человеком | `src/ragraf/pin.py:554` |
-| наблюдение хеша на вызове и `pin_mismatch` | `src/ragraf/pin.py:620` |
-| `pin_break` — только после расхождения, и только первый вызов | `src/ragraf/pin.py:691` |
-| состояние пинов, расхождения, события | `src/ragraf/pin.py:1402` |
+| каноническая запись описания для хеша | `src/ragraf/pin.py:223` |
+| описание операции: параметры и ключи ответа | `src/ragraf/pin.py:262` |
+| хеши всех операций (описание берётся из `surface`) | `src/ragraf/pin.py:286` |
+| подтверждение пина человеком | `src/ragraf/pin.py:564` |
+| наблюдение хеша на вызове и `pin_mismatch` | `src/ragraf/pin.py:635` |
+| `pin_break` — только после расхождения, и только первый вызов | `src/ragraf/pin.py:706` |
+| состояние пинов, расхождения, события | `src/ragraf/pin.py:1567` |
 | догоняющая миграция колонки `observed_hash` | `src/ragraf/telemetry.py:623` |
 | операция `contract_pin_status` | `src/ragraf/facade.py:2722` |
 | операция `contract_pin_approve` | `src/ragraf/facade.py:2793` |

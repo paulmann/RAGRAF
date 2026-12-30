@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.41.0] — 2026-12-30
+
+### Добавлено
+
+- **Устаревшее одобрение инструмента: что расширилось в схеме
+  (`stale-tool-authority-mcp`, 6/10).** MCP-хосты помнят одобрение инструмента
+  по имени; сервер может расширить схему входа, сохранив имя. Пин контракта
+  теперь хранит форму подтверждённого описания (`op_pin.form_json`, догоняющая
+  миграция, `PRAGMA user_version = 2`), а `contract_pin_status` раскладывает
+  каждое расхождение через `schema_delta`: `expanded` (новый аргумент, снятое
+  обязательное, расширенный enum), `contracted`, `mixed`, `changed`, `same`,
+  `unknown` (старый пин без формы — названо, не выдумано). У mismatch поле
+  `schema` (`classification`, `expanded`, `events`, `annotations_changed`,
+  `summary`); в ответе — `schema_warnings`, `totals.expanded`,
+  `totals_tools.expanded`, `schema_unknown` и строка `limits` «одобрение
+  устарело: схема входа расширена у N расхождений …» (и отдельная для старых
+  пинов без формы); переподтверждение обновляет форму и снимает
+  предупреждение. Пометки безопасности сравниваются отдельно от схемы входа.
+  Новых операций нет, поверхность не менялась (131/138/28/37). Проверка
+  `tests/test_stale_tool_authority.py` (34 свойства); документ
+  `docs/03_implementation/STALE-TOOL-AUTHORITY.md`; `CONTRACT-PIN.md` §5.
+
 ## [0.40.0] — 2026-12-30
 
 ### Добавлено
