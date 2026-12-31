@@ -105,6 +105,23 @@ class Embedder:
         # embedding-backend-parity: отпечаток бэкенда, которым собран
         # последний вектор (каноническая строка compute.backend_fingerprint).
         self.last_backend_fingerprint: str = ""
+        # --- GGUF-эмбеддер (llama.cpp) ---
+        # Включённый бэкенд строит манифест по настоящему .gguf-файлу и
+        # получает собственное имя модели: `reuse_index` и vec_meta не должны
+        # смешивать его векторы с ONNX/torch-векторами.
+        self.gguf_enabled = bool(getattr(cfg.embedding, "gguf_enabled", False))
+        self.gguf_manifest: dict = {}
+        self.gguf_error: str = ""
+        self._gguf_backend = None
+        if self.gguf_enabled:
+            self.model_name = f"{cfg.embedding.model}#gguf"
+            try:
+                from . import ggufembed
+
+                self.gguf_manifest = ggufembed.manifest_for_config(cfg)
+                self.model_name = ggufembed.effective_model_name(cfg)
+            except Exception as exc:  # noqa: BLE001 — причина отказа, а не падение
+                self.gguf_error = str(exc) or type(exc).__name__
 
     @property
     def cache_dir(self) -> Path:
@@ -123,6 +140,13 @@ class Embedder:
         """Есть ли модель в кэше (без обращения к сети)."""
         import os
 
+        if self.gguf_enabled:
+            try:
+                from . import ggufembed
+
+                return ggufembed.resolve_model_path(self.cfg).is_file()
+            except Exception:  # noqa: BLE001 — нет модели/пути — значит не в кэше
+                return False
         if os.environ.get("RAGRAF_MODEL_CACHE_FORCE"):
             return True
         slug = self.model_name.replace("/", "--")
@@ -138,6 +162,12 @@ class Embedder:
     # ---- состояние ----
 
     def status(self) -> EmbeddingStatus:
+        if self.gguf_enabled:
+            reason = self._gguf_unavailable_reason()
+            if reason:
+                self._reason = reason
+                return EmbeddingStatus(False, self.model_name, self.dim, reason)
+            return EmbeddingStatus(True, self.model_name, self.dim)
         if self._model is not None:
             return EmbeddingStatus(True, self.model_name, self.dim)
         try:
@@ -146,6 +176,34 @@ class Embedder:
         except EmbeddingUnavailable as exc:
             self._reason = str(exc)
             return EmbeddingStatus(False, self.model_name, self.dim, str(exc))
+
+    def _gguf_unavailable_reason(self) -> str:
+        """Почему GGUF-бэкенд сейчас не может кодировать; пусто — может."""
+        if self.gguf_error:
+            return self.gguf_error
+        if not self.gguf_manifest:
+            return "GGUF-манифест не построен"
+        try:
+            from . import ggufembed
+
+            info = ggufembed.runtime_info()
+            if not info.get("available"):
+                llama = info.get("llama_cpp") or {}
+                return "llama-cpp-python недоступен: " + str(
+                    llama.get("error") or "модуль не установлен"
+                )
+            path = ggufembed.resolve_model_path(self.cfg)
+            if not path.is_file():
+                return f"файл GGUF-модели не найден: {path}"
+        except Exception as exc:  # noqa: BLE001 — причина словами важнее типа
+            return str(exc) or type(exc).__name__
+        return ""
+
+    def artifact_sha256(self) -> str:
+        """SHA-256 артефакта модели: у GGUF — из манифеста, иначе пусто."""
+        if self.gguf_enabled:
+            return str(self.gguf_manifest.get("gguf_sha256") or "")
+        return ""
 
     def available(self) -> bool:
         return self.status().available
@@ -241,7 +299,7 @@ class Embedder:
 
     # ---- кодирование ----
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
+    def embed(self, texts: list[str], role: str = "doc") -> list[list[float]]:
         """Кодировать тексты в векторы.
 
         Выбор вычислителя происходит здесь, один раз на процесс, и учитывает
@@ -257,9 +315,15 @@ class Embedder:
         под архитектуру sm_120 занимает 15 с, а кодирование — 0,35 мс на текст.
         На корпусе из 300 чанков выигрыш (0,3 с) меньше платы (15 с),
         то есть видеокарта была бы ВРЕДНА. Поэтому решение зависит от объёма.
+
+        `role` (`doc`|`query`) нужен GGUF-бэкенду, если включены роль-метки:
+        у ONNX-модели роль-меток нет, аргумент игнорируется.
         """
         if not texts:
             return []
+
+        if self.gguf_enabled:
+            return self._embed_gguf(texts, role=role)
 
         backend, _skip_reason = self._pick_backend(len(texts))
         if backend is not None:
@@ -301,8 +365,65 @@ class Embedder:
             "onnx", device="cpu", model=self.model_name)
         return out
 
+    def _embed_gguf(self, texts: list[str], role: str = "doc") -> list[list[float]]:
+        reason = self._gguf_unavailable_reason()
+        if reason:
+            raise EmbeddingUnavailable(reason)
+        try:
+            from . import ggufembed
+
+            if self._gguf_backend is None:
+                path = ggufembed.resolve_model_path(self.cfg)
+                self._gguf_backend = ggufembed.get_backend(
+                    self.cfg, self.gguf_manifest, path
+                )
+            backend = self._gguf_backend
+            vectors = backend.encode(texts, role=role)
+        except EmbeddingUnavailable:
+            raise
+        except Exception as exc:  # noqa: BLE001 — ошибка бэкенда это недоступность
+            raise EmbeddingUnavailable(str(exc) or type(exc).__name__) from exc
+        if not vectors:
+            return []
+        backend_device = str(getattr(backend, "device", "cpu") or "cpu")
+        self._compute_status = ComputeStatus(
+            backend="gguf-gpu" if backend_device != "cpu" else "gguf-cpu",
+            device=backend_device,
+            available=True,
+            reason=self.compute_status().reason,
+            ms_per_text=round(backend.last_seconds / max(1, len(texts)) * 1000, 3),
+        )
+        from . import compute as _compute_mod
+
+        self.last_backend_fingerprint = _compute_mod.backend_fingerprint(
+            "gguf",
+            device=backend.device,
+            model=self.model_name,
+            detail=self._gguf_manifest_fp()[:16],
+        )
+        return vectors
+
+    def _gguf_manifest_fp(self) -> str:
+        try:
+            from . import ggufmanifest as gm
+
+            return gm.fingerprint(self.gguf_manifest) if self.gguf_manifest else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
     def backend_fingerprint(self) -> str:
         """Отпечаток бэкенда: последний собранный вектор или планируемый по настройке."""
+        if self.gguf_enabled:
+            from . import compute as _compute_mod
+            from . import ggufembed
+
+            device = ggufembed.effective_device(
+                int(getattr(self.cfg.embedding, "gguf_n_gpu_layers", 0) or 0)
+            )
+            return _compute_mod.backend_fingerprint(
+                "gguf", device=device, model=self.model_name,
+                detail=self._gguf_manifest_fp()[:16],
+            )
         if self.last_backend_fingerprint:
             return self.last_backend_fingerprint
         from . import compute as _compute_mod
@@ -434,6 +555,38 @@ class Embedder:
         принудительно: если вычислитель ещё не выбран, возвращается описание
         настроек, а не факт.
         """
+        if self.gguf_enabled:
+            reason = self._gguf_unavailable_reason()
+            if reason:
+                return ComputeStatus(backend="gguf-unavailable", device="",
+                                     available=False, reason=reason)
+            layers = int(getattr(self.cfg.embedding, "gguf_n_gpu_layers", 0) or 0)
+            try:
+                from . import ggufembed
+
+                device = ggufembed.effective_device(layers)
+                runtime = ggufembed.runtime_info()
+                version = (runtime.get("llama_cpp") or {}).get("version") or "?"
+            except Exception:  # noqa: BLE001
+                device = "cpu"
+                version = "?"
+            manifest = self.gguf_manifest or {}
+            labels = manifest.get("role_labels") or {}
+            text = (
+                f"GGUF: llama_cpp {version}, квант {manifest.get('quant', '?')}, "
+                f"pooling {manifest.get('pooling_query', '?')}, "
+                f"окно {manifest.get('window', '?')}, "
+                f"роль-метки {'да' if labels.get('query') not in (None, '', '(none)') else 'нет'}, "
+                f"манифест {self._gguf_manifest_fp()[:12]}"
+            )
+            if layers > 0 and device == "cpu":
+                text += " (GPU-слои запрошены, но сборка llama.cpp без GPU — счёт на CPU)"
+            return ComputeStatus(
+                backend="gguf-gpu" if device != "cpu" else "gguf-cpu",
+                device=device,
+                available=True,
+                reason=text,
+            )
         if self._compute_status is not None:
             return self._compute_status
         emb = self.cfg.embedding
@@ -444,8 +597,8 @@ class Embedder:
                     if use_gpu else "видеокарта выключена в настройках"),
         )
 
-    def embed_one(self, text: str) -> list[float]:
-        vecs = self.embed([text])
+    def embed_one(self, text: str, role: str = "query") -> list[float]:
+        vecs = self.embed([text], role=role)
         if not vecs:
             raise EmbeddingUnavailable("пустой результат кодирования")
         return vecs[0]

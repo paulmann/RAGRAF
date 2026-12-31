@@ -5,6 +5,94 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.42.0] — 2026-12-31
+
+### Добавлено
+
+- **GGUF-эмбеддер подключён: бэкенд llama.cpp, манифест артефакта и настройки
+  (`gguf-embedder-manifest`).** Установлены `gguf` 0.19.0 и `llama-cpp-python`
+  0.3.38 (Vulkan-колесо под Python 3.14.7; RTX 5080, offload 13/13 слоёв); скачана модель
+  paraphrase-multilingual-MiniLM-L12-118M-v2 Q8_0 (384 измерения) в
+  `~/.ragraf/models/gguf`. `src/ragraf/ggufmanifest.py`: `runtime()`,
+  `read_gguf_info()` (SHA-256, архитектура, имя, окно, dim, квант,
+  токенизатор, special tokens; квант по тензорам, если `general.file_type`
+  отстаёт; отказ с причиной; файл не занят), `draft_from_gguf()`,
+  `verify_artifact()`/`artifact_refusal()`. Новый `src/ragraf/ggufembed.py`:
+  `manifest_for_config()` (манифест по файлу и настройкам, проверка
+  `validate`/`verify_artifact`), `effective_model_name()` (`base#gguf:quant:fp16`),
+  `GGUFBackend` через llama-cpp-python (L2-нормированные векторы, усечение
+  входа по окну, `n_ctx` выровнен до кратного 32, общий `Llama` на процесс).
+  `Embedder`, индексатор (`vec_meta.model/backend`, манифест в
+  `control.sqlite.meta`), поиск (паритет бэкендов), `index_status`
+  (`embedding.gguf`), `embedding_drift` (gguf-отпечаток, квант, окно, SHA) и
+  `embedding_contract` используют бэкенд; включение — настройка `gguf_enabled`
+  и параметры `gguf_model_path`, `gguf_pooling`, `gguf_role_prefixes`,
+  `gguf_projection`/`_path`, `gguf_llama_build`, `gguf_n_threads`,
+  `gguf_n_gpu_layers` в секции `embedding` и панели администратора;
+  `config_hash` и имя модели меняются при смене настроек, старые ONNX-векторы
+  не переиспользуются. Операция `embedder_manifest` не менялась — поверхность и
+  пин контракта прежние (131/138/28/37). Проверки:
+  `tests/test_gguf_embedder_manifest.py` — 83 свойства,
+  `tests/test_gguf_embedder.py` — 88 свойств (настройки, fake-бэкенд,
+  определение GPU-устройства, автоопределение, сквозной прогон на реальной
+  модели). Граница: модель и рантайм не скачиваются автоматически; GPU-слои
+  проверены через Vulkan на RTX 5080 (13/13 слоёв); CUDA-сборка проверена
+  отдельно с CUDA Toolkit 13.5.1 (prebuilt-колесо 0.3.37-cu132, 13/13 слоёв,
+  `device=cuda`), в `.venv` остаётся Vulkan 0.3.38; один `Llama` на процесс.
+  Документ `docs/03_implementation/GGUF-EMBEDDER.md`.
+
+- **Настройки GGUF в панели администратора с автоопределением; проверка
+  CUDA-сборки (31.12.2026).** В панели настроек появилась отдельная карточка
+  «GGUF embedder and GPU»: переключатель GGUF, все девять ключей `gguf_*` и
+  три ключа эмбеддера для видеокарты (`use_gpu`, `gpu_min_texts`,
+  `gpu_batch_size`) на вкладках «Defaults» и «By development». Кнопка
+  «Auto-detect optimal» обращается к `GET /api/settings/gguf-auto`
+  (только чтение, `ggufembed.optimal_settings()`): определяет сборку
+  llama.cpp (`cpu`/`vulkan`/`cuda`), CUDA у torch, путь модели и рантайм без
+  загрузки модели, заполняет форму (99 слоёв GPU на GPU-сборке, 0 на CPU), а
+  сохранение оставляет обычной кнопке «Сохранить». `tools/check_admin_frontend.mjs`
+  проверяет карточку, все ключи и подстановку (63 проверки). Установлен CUDA
+  Toolkit 13.5.1 (`nvcc` V13.5.79); prebuilt CUDA-колесо 0.3.37-cu132
+  проверено отдельно (CUDA0 = RTX 5080, offload 13/13 слоёв, `Embedder`
+  возвращает `gguf-gpu`/`device=cuda`, векторы 384, норма 1.0); в `.venv`
+  остаётся Vulkan 0.3.38; сборка из исходников не выполнялась — нет MSVC `cl`.
+
+- **Проверка закрытых карточек на отсутствующие зависимости (31.12.2026).**
+  Установлены `faiss-cpu` 1.16.1 и Vulkan-колесо `llama-cpp-python` 0.3.38;
+  `hnswlib` не собрался без MSVC Build Tools (граница названа).
+  `annthreshold.FaissHNSWIndex` измеряет настоящий HNSW: на 500k recall@10=0.056
+  (efSearch=64), точный numpy остаётся дешевле и точнее. GGUF Q8_0 и Q4_K_M
+  измерены в `measure_quantized_embedder.py` (Q8_0 min cos 0.8755, Q4_K_M
+  0.8694 к f32; Q4_K_M переквантован из Q8_0); исправлено сопоставление
+  `general.file_type` (`15 → Q4_K_M`, а не enum `gguf` Q8_K).
+  `bench_embedding_parity.py` добавил GGUF/Vulkan: gguf-vulkan против
+  ONNX/torch min_cos 0.4855 (ниже 0.999) на длинных текстах, не смешиваются.
+  `measure_query_rewrite.py --local-model` проверил Ollama
+  `ragraf-qwen35-9b`: выигрыша нет, ~15.5 с/запрос. Обновлены тесты:
+  test_gguf_embedder 82, test_ann_threshold 26, test_quantized_embedder 18.
+
+- **Аудит form bias в ранжировании (`form-bias-ranking`, 6/10).**
+  `tools/measure_form_bias.py` измеряет на top-10 `op_search` (набор RAGRAF из
+  10 вопросов и `bench/eval.yaml` из 16, режимы auto/code), как скор и ранг
+  связаны с длиной чанка, позицией первого термина, долей точного совпадения
+  слов (`lex_share`, та же основа 5 букв, что в `evidence.coverage`, без
+  округления), долей в префиксе 400 символов, стилем разметки
+  (fence/table/heading/list/prose) и material; два контроля формы
+  переранжируют выданные хиты без изменения индекса — `length_norm`
+  (score / (len/median)^0.5) и `truncate` (score × prefix/full) — с
+  overlap@k, сменой ранга-1 и золотыми recall@5/@10/MRR до/после. Замер
+  (rev-2303): лексическое совпадение влияет на скор везде (0.09–0.39); ранний
+  термин и свидетельство в префиксе заметны на eval auto (0.34 / 0.41); длина
+  почти не смещает RAGRAF (0.03–0.06) и заметнее на eval auto (0.23,
+  длина ранга-1 / средняя 0.24); `table`-чанки ниже в auto (средний
+  перцентиль 0.37–0.41). Оба контроля ухудшают золото в 7 из 8 пар
+  набор×контроль (например, eval auto MRR 0.539 → 0.278 при length_norm),
+  поэтому правило ранжирования не вводится; `src/` не менялся, поверхность
+  прежняя (131/138/28/37). Проверка `tests/test_form_bias.py` (39 свойств);
+  документ `docs/03_implementation/FORM-BIAS.md`.
+
+- **Контроль избыточности контекста (`redundancy-control-context`).** `src/ragraf/redundancy.py` и сборка контекста в `op_answer`: фрагмент отбрасывается, если дублирует уже оставленный — тот же путь с перекрывающимися строками, косинус чанка (`vec_chunk`) ≥ 0.92 или Jaccard значимых слов ≥ 0.8 при отсутствии векторов. Конверт ответа называет `redundancy.dropped`, `limits`, а `served_context` помечает `cut="redundant"` с `dup_of`; атрибут фасада `passage_dedup=false` отключает его для замера (отдельный ключ кэша). Замер 30.12.2026 (rev-2301): RAGRAF 2/256 дублирующих хитов (0.8 %, 0.4 % текста), CONBAT 7/98 (7.1 %, 8.5 % текста), same-path 0 в обоих; ответы на рубричном наборе не изменились (3/12, 5/12, 6/12, 6/12 при 1/2/5/8 фрагментах). Инструмент — `tools/bench_context_redundancy.py`, проверка — `tests/test_redundancy_context.py` (26 свойств).
+
 ## [0.41.0] — 2026-12-30
 
 ### Добавлено

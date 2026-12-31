@@ -807,29 +807,37 @@ KEY_RE = re.compile(r"^(?P<indent>\s*)(?P<key>[a-z_][a-z0-9_]*)\s*:\s*(?P<value>
 
 
 def read_project_settings(config_path: Path) -> dict[str, Any]:
-    """Прочитать настройки секции `index` из конфигурации корпуса.
+    """Прочитать настройки корпуса из секций `index` и `embedding`.
 
     Значения возвращаются в том же виде, что глобальные настройки: интерфейсу
-    не нужно знать, откуда они пришли.
+    не нужно знать, откуда они пришли. Ключи эмбеддера (`use_gpu`,
+    `gguf_enabled`, …) живут в секции `embedding`; при наличии обоих
+    источников побеждает `embedding`, как и при чтении конфига.
     """
-    out: dict[str, Any] = {}
+    index_vals: dict[str, Any] = {}
+    emb_vals: dict[str, Any] = {}
     try:
         text = Path(config_path).read_text(encoding="utf-8")
     except OSError:
-        return out
-    in_index = False
+        return {}
+    section = ""
     for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            top = KEY_RE.match(line)
+            section = top.group("key") if top and not top.group("value").strip() else ""
+            continue
         m = KEY_RE.match(line)
         if not m:
             continue
         key = m.group("key")
-        if key == "index" and not line.startswith(" "):
-            in_index = True
-            continue
-        if in_index and not line.startswith(" "):
-            break   # секция закончилась: следующий ключ верхнего уровня
-        if in_index and key in EDITABLE:
-            out[key] = _parse_value(m.group("value"))
+        if section == "index" and key in EDITABLE:
+            index_vals[key] = _parse_value(m.group("value"))
+        elif section == "embedding" and key in EMBEDDING_KEYS:
+            emb_vals[key] = _parse_value(m.group("value"))
+    out = dict(index_vals)
+    out.update(emb_vals)
     return out
 
 
@@ -872,58 +880,61 @@ def write_project_settings(config_path: Path, values: dict[str, Any]) -> dict[st
     backup = path.with_name(f"{path.name}.bak.{stamp}-settings")
     backup.write_text(text, encoding="utf-8", newline="\n")
 
-    # Границы секции index.
-    start = None
-    end = len(lines)
-    for i, line in enumerate(lines):
-        m = KEY_RE.match(line)
-        if m and m.group("key") == "index" and not line.startswith(" "):
-            start = i
-            continue
-        if start is not None and i > start and line.strip() and not line.startswith(" "):
-            end = i
-            break
-
-    if start is None:
-        # Секции нет: она добавляется в конец с пояснением.
-        lines.append("")
-        lines.append("# Пороги авто-реиндексации: значения по умолчанию, изменение —")
-        lines.append("# через интерфейс администратора RAGRAF или правкой этого файла.")
-        lines.append("index:")
-        for key, value in values.items():
-            lines.append(f"  {key}: {_format_value(value)}")
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-        return dict(values)
-
     written: dict[str, Any] = {}
-    present: set[str] = set()
-    for i in range(start + 1, end):
-        line = lines[i]
-        m = KEY_RE.match(line)
-        if not m or not line.startswith(" "):
+    targets: dict[str, dict[str, Any]] = {"index": {}, "embedding": {}}
+    for key, value in values.items():
+        section = "embedding" if key in EMBEDDING_KEYS else "index"
+        targets[section][key] = value
+    for section in ("embedding", "index"):
+        part = targets[section]
+        if not part:
             continue
-        key = m.group("key")
-        if key in values:
-            # Значение заменяется, комментарий в конце строки сохраняется.
-            tail = ""
-            if "#" in line:
-                tail = "  #" + line.split("#", 1)[1]
-            lines[i] = f"{m.group('indent')}{key}: {_format_value(values[key])}{tail}"
-            written[key] = values[key]
-            present.add(key)
-
-    # Недостающие ключи добавляются в конец секции.
-    missing = [(k, v) for k, v in values.items() if k not in present]
-    if missing:
-        insert_at = end
-        add: list[str] = []
-        for key, value in missing:
-            if key in DESCRIPTIONS:
-                add.append(f"  # {DESCRIPTIONS[key]}")
-            add.append(f"  {key}: {_format_value(value)}")
-        lines[insert_at:insert_at] = add
-        for key, value in missing:
-            written[key] = value
+        start = None
+        end = len(lines)
+        for i, line in enumerate(lines):
+            m = KEY_RE.match(line)
+            if m and m.group("key") == section and not line.startswith(" "):
+                start = i
+                continue
+            if (start is not None and i > start and line.strip()
+                    and not line.startswith(" ")
+                    and not line.lstrip().startswith("#")):
+                end = i
+                break
+        if start is None:
+            lines.append("")
+            lines.append(f"# Настройки секции {section}: изменение — через интерфейс")
+            lines.append("# администратора RAGRAF или правкой этого файла.")
+            lines.append(f"{section}:")
+            for key, value in part.items():
+                if key in DESCRIPTIONS:
+                    lines.append(f"  # {DESCRIPTIONS[key]}")
+                lines.append(f"  {key}: {_format_value(value)}")
+                written[key] = value
+            continue
+        present: set[str] = set()
+        for i in range(start + 1, end):
+            line = lines[i]
+            m = KEY_RE.match(line)
+            if not m or not line.startswith(" "):
+                continue
+            key = m.group("key")
+            if key in part:
+                tail = ""
+                if "#" in line:
+                    tail = "  #" + line.split("#", 1)[1]
+                lines[i] = f"{m.group('indent')}{key}: {_format_value(part[key])}{tail}"
+                written[key] = part[key]
+                present.add(key)
+        missing = [(k, v) for k, v in part.items() if k not in present]
+        if missing:
+            add: list[str] = []
+            for key, value in missing:
+                if key in DESCRIPTIONS:
+                    add.append(f"  # {DESCRIPTIONS[key]}")
+                add.append(f"  {key}: {_format_value(value)}")
+                written[key] = value
+            lines[end:end] = add
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return written
@@ -1586,4 +1597,86 @@ DESCRIPTIONS.update({
 })
 
 STORE_KEYS = EDITABLE + GLOBAL_ONLY
-
+# ---------------------------------------------------------------------------
+# GGUF-эмбеддер (llama.cpp): включение, параметры и отключение
+# ---------------------------------------------------------------------------
+# Включатель и параметры живут в настройках корпуса (секция embedding) и в
+# глобальных умолчаниях: панель администратора пишет их в секцию embedding, а
+# config.load читает их оттуда, из index и из catalog/settings.json.
+_GGUF_DEFAULTS = {
+    # Включение GGUF-бэкенда. Выключено по умолчанию: прежний ONNX/torch-путь
+    # не меняется, пока владелец не решит перейти на GGUF.
+    "gguf_enabled": False,
+    # Путь к .gguf; пусто — RAGRAF_GGUF_MODEL или единственный .gguf в кэше.
+    "gguf_model_path": "",
+    # Сборка llama.cpp в манифесте; пусто — версия llama-cpp-python.
+    "gguf_llama_build": "",
+    # Pooling llama.cpp: mean / cls / last / none.
+    "gguf_pooling": "mean",
+    # Добавлять ли роль-метки [Q]/[D] к текстам.
+    "gguf_role_prefixes": False,
+    # Проекция: none / builtin / external (с отдельным файлом).
+    "gguf_projection": "none",
+    "gguf_projection_path": "",
+    # Потоки CPU (0 — авто) и слоёв на видеокарту (0 — только CPU).
+    "gguf_n_threads": 0,
+    "gguf_n_gpu_layers": 0,
+}
+DEFAULTS.update(_GGUF_DEFAULTS)
+EDITABLE = EDITABLE + tuple(_GGUF_DEFAULTS)
+BOOLEAN_KEYS = BOOLEAN_KEYS + ("gguf_enabled", "gguf_role_prefixes")
+ENUM_KEYS.update({
+    "gguf_pooling": ("mean", "cls", "last", "none"),
+    "gguf_projection": ("none", "builtin", "external"),
+})
+BOUNDS.update({
+    "gguf_n_threads": (0, 256),
+    "gguf_n_gpu_layers": (0, 999),
+})
+STRING_KEYS = STRING_KEYS + (
+    "gguf_model_path", "gguf_llama_build", "gguf_projection_path",
+)
+DESCRIPTIONS.update({
+    "gguf_enabled":
+        "Считать векторы локальной GGUF-моделью через llama.cpp "
+        "(llama-cpp-python) вместо ONNX/torch. Выключено — прежний путь. "
+        "При включённом бэкенде без модели или рантайма статус называет "
+        "причину отказа, а не молча подменяет модель: векторы от разных "
+        "сборок и квантов несравнимы.",
+    "gguf_model_path":
+        "Путь к файлу .gguf. Пусто — переменная RAGRAF_GGUF_MODEL или "
+        "единственный .gguf в каталоге ~/.ragraf/models/gguf. Модель обязана "
+        "давать 384 измерения: схема vec0 зафиксирована.",
+    "gguf_llama_build":
+        "Сборка llama.cpp для манифеста (например, llama_cpp-0.3.38). "
+        "Пусто — берётся версия установленного llama-cpp-python. Входит в "
+        "отпечаток модели: другая сборка — другое пространство векторов.",
+    "gguf_pooling":
+        "Как GGUF-модель сворачивает скрытые состояния в вектор: mean, cls, "
+        "last или none. Неверный pooling даёт косинус ~0.95 при почти тех же "
+        "метриках поиска, поэтому значение входит в манифест и отпечаток.",
+    "gguf_role_prefixes":
+        "Добавлять ли роль-метки [Q]/[D] к запросу и документу. По умолчанию "
+        "выключено: контракт вывода — роль-метки не добавлять; при включении "
+        "метки входят в манифест и меняют пространство векторов.",
+    "gguf_projection":
+        "Проекция выхода: none — без отдельной головы, builtin — проекция "
+        "внутри GGUF, external — отдельный файл projection head (путь ниже); "
+        "его SHA-256 сверяется с манифестом.",
+    "gguf_projection_path":
+        "Путь к отдельному файлу projection head при gguf_projection=external. "
+        "Обязателен для external; SHA-256 файла входит в манифест.",
+    "gguf_n_threads":
+        "Сколько потоков CPU использует llama.cpp. 0 — автоматически. "
+        "Число не меняет векторы, только скорость.",
+    "gguf_n_gpu_layers":
+        "Сколько слоёв GGUF-модели выгрузить на видеокарту. 0 — только CPU. "
+        "Число не меняет манифест, но отпечаток бэкенда различает устройство.",
+})
+EMBEDDING_KEYS = frozenset({
+    "use_gpu", "gpu_min_texts", "gpu_batch_size",
+    "gguf_enabled", "gguf_model_path", "gguf_llama_build", "gguf_pooling",
+    "gguf_role_prefixes", "gguf_projection", "gguf_projection_path",
+    "gguf_n_threads", "gguf_n_gpu_layers",
+})
+STORE_KEYS = EDITABLE + GLOBAL_ONLY

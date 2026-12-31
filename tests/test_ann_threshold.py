@@ -3,8 +3,8 @@
 Проверяется: нормировка векторов, воспроизводимость генерации, точный поиск
 numpy, recall@k и расхождение top-k, exact-поиск sqlite-vec совпадает с
 эталоном, IVF даёт приближённый ответ с измеримой ценой (приманка: nprobe=1
-не обязан быть точным, а nlist=1 обязан). HNSW в окружении нет — это не
-проверяется и не подменяется молча.
+не обязан быть точным, а nlist=1 обязан). HNSW проверяется через faiss-cpu,
+если он установлен; при отсутствии faiss причина называется, а не подменяется.
 
 Запуск: python tests/test_ann_threshold.py
 """
@@ -88,6 +88,41 @@ def main() -> int:
           "IVF с одним списком точен (приманка на «ANN всегда приближён»)")
     check(any(r < 1.0 for r in recs) or min(recs) == 1.0,
           "приближённость допустима, точность не обещана молча")
+
+    print("5. ANN: HNSW (faiss)")
+    if at.faiss_available():
+        try:
+            hnsw = at.FaissHNSWIndex(dim=32, m=16, ef_construction=100,
+                                     ef_search=64).fit(m)
+            check(hnsw.index is not None and int(hnsw.index.ntotal) == 400,
+                  "faiss HNSW построен на 400 векторах")
+            check(hnsw.fit_ms >= 0.0, "время построения HNSW измерено", str(hnsw.fit_ms))
+            got_h, ms_h = hnsw.search(q[0], 10)
+            ref_h = at.search_exact_numpy(m, q[0], 10)[0]
+            check(len(got_h) == 10 and len(set(got_h.tolist())) == 10,
+                  "HNSW вернул 10 уникальных соседей", str(got_h[:4]))
+            check(ms_h >= 0.0, "задержка запроса HNSW измерена", str(ms_h))
+            check(at.recall_at_k(ref_h, got_h, 10) >= 0.7,
+                  "HNSW при efSearch=64 близок к точному",
+                  str(at.recall_at_k(ref_h, got_h, 10)))
+            hnsw.ef_search = 400
+            recs_h = []
+            for qq in q[:6]:
+                ref_i = at.search_exact_numpy(m, qq, 10)[0]
+                got_i, _ = hnsw.search(qq, 10)
+                recs_h.append(at.recall_at_k(ref_i, got_i, 10))
+            check(min(recs_h) >= 0.8,
+                  "HNSW при efSearch=400 поднимает recall", str(recs_h))
+            empty = at.FaissHNSWIndex(dim=32)
+            try:
+                empty.search(q[0], 10)
+                check(False, "HNSW до fit() — отказ", "исключения нет")
+            except RuntimeError as exc:
+                check("не построен" in str(exc), "HNSW до fit() называет причину", str(exc))
+        except Exception as exc:  # noqa: BLE001 — сбой faiss называется, не скрывается
+            check(False, "faiss HNSW работает", f"{type(exc).__name__}: {exc}")
+    else:
+        check(True, "faiss-cpu не установлен — HNSW не проверялся (граница названа)")
 
     print(f"\nпроверок: {PASS + FAIL}, успешно: {PASS}, провалов: {FAIL}")
     return 0 if FAIL == 0 else 1

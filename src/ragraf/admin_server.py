@@ -1448,6 +1448,33 @@ class Handler(BaseHTTPRequestHandler):
             entries = {str(e.get("category")): e for e in catalog.summary()["entries"]}
             self._send_json({"ok": True, "settings": settings_mod.state(entries).to_dict()})
             return
+        if path == "/api/settings/gguf-auto":
+            # Автоопределение оптимальных значений для формы настроек. Это
+            # чтение: ничего не записывает; клиент подставляет значения и
+            # сохраняет их обычной кнопкой. category=... учитывает конфиг
+            # разработки (относительный путь модели считается от него).
+            query = parse_qs(parsed.query or "")
+            category = str((query.get("category") or [""])[0] or "").strip()
+            current: dict[str, Any] = {}
+            config_path: Path | None = None
+            try:
+                current = dict(settings_mod.SettingsStore().load())
+                if category:
+                    entry = catalog_mod.Catalog().get(category)
+                    if entry is not None:
+                        config_path = Path(entry.config)
+                        if config_path.exists():
+                            current.update(settings_mod.read_project_settings(config_path))
+                from ragraf import ggufembed as ggufembed_mod
+                result = ggufembed_mod.optimal_settings(
+                    current, config_path=config_path)
+                self._send_json(result)
+            except Exception as exc:  # noqa: BLE001 — причина названа в ответе
+                self._send_json(
+                    {"ok": False,
+                     "error": f"автоопределение настроек не удалось: {type(exc).__name__}: {exc}"},
+                    500)
+            return
         if path == "/api/excludes":
             # Профиль исключений корпуса: что исключено и (по запросу) чего стоит
             # включение. `impact=1` сканирует корпус, поэтому он не по умолчанию.

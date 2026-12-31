@@ -3055,6 +3055,42 @@ function settingControl(key, value, meta, opts) {
     + '</div>';
 }
 
+/** Ключи блока эмбеддера: включение/параметры GGUF и видеокарта. */
+function isEmbedderSetting(key) {
+  return key === 'use_gpu' || key === 'gpu_min_texts' || key === 'gpu_batch_size'
+    || key.indexOf('gguf_') === 0;
+}
+
+/** Отдельная карточка эмбеддера с кнопкой автоопределения оптимальных значений. */
+function renderEmbedderCard(meta, values, opts) {
+  const o = opts || {};
+  const keys = (meta.editable || []).filter(isEmbedderSetting);
+  if (!keys.length) return '';
+  const project = o.project || '';
+  const scope = project ? 'project' : 'global';
+  const statusId = scope === 'project'
+    ? ('gguf-auto-status-' + project) : 'gguf-auto-status';
+  const data = scope === 'project'
+    ? { scope: 'project', id: project } : { scope: 'global' };
+  const fields = keys.map(function (key) {
+    const controlOpts = scope === 'project'
+      ? { project: project, id: 'p-' + project + '-' + key } : {};
+    return settingControl(key, values[key], meta, controlOpts);
+  }).join('');
+  return card({
+    icon: 'cpu',
+    title: t('GGUF embedder and GPU'),
+    desc: t('Enable GGUF and auto-detect optimal settings for this machine'),
+    actions: button({
+      v: 'ghost', s: 'sm', icon: 'spark', label: t('Auto-detect optimal'),
+      action: 'gguf-auto', data: data,
+    }),
+    body: '<div class="grid-2">' + fields + '</div>'
+      + '<p class="small muted" id="' + esc(statusId) + '" role="status" aria-live="polite">'
+      + esc(t('Click Auto-detect optimal to fill recommended values')) + '</p>',
+  });
+}
+
 /**
  * Значение поля в его собственном типе.
  *
@@ -3177,6 +3213,67 @@ async function saveGlobal() {
     showMessage(reason, 'bad');
     toast({ tone: 'bad', title: t('save error'), desc: reason });
   }
+}
+
+/**
+ * Заполнить поля эмбеддера оптимальными значениями для этой машины.
+ * Сервер только читает окружение и модель; запись сделает обычная кнопка
+ * «Сохранить», поэтому автоопределение ничего не меняет без подтверждения.
+ */
+async function ggufAuto(trigger) {
+  const scope = trigger.getAttribute('data-scope') === 'project' ? 'project' : 'global';
+  const project = trigger.getAttribute('data-id') || '';
+  const statusId = scope === 'project'
+    ? ('gguf-auto-status-' + project) : 'gguf-auto-status';
+  const status = document.getElementById(statusId);
+  if (status) status.textContent = t('Detecting…');
+  const query = scope === 'project' && project
+    ? ('?category=' + encodeURIComponent(project)) : '';
+  const data = await api('/api/settings/gguf-auto' + query, { method: 'GET' });
+  if (!data || !data.ok) {
+    const reason = serverText((data && data.error) || t('unknown reason'));
+    const text = t('Detection failed: {reason}', { reason: reason });
+    if (status) status.textContent = text;
+    showMessage(text, 'bad');
+    return;
+  }
+  const values = data.values || {};
+  const selector = scope === 'project' ? '[data-project]' : '[data-global]';
+  const fields = Array.prototype.slice.call(document.querySelectorAll(selector))
+    .filter(function (el) {
+      return scope !== 'project' || el.getAttribute('data-project') === project;
+    });
+  fields.forEach(function (el) {
+    const key = scope === 'project'
+      ? el.getAttribute('data-key') : el.getAttribute('data-global');
+    if (!Object.prototype.hasOwnProperty.call(values, key)) return;
+    const value = values[key];
+    if (el.tagName === 'SELECT') {
+      el.value = typeof value === 'boolean' ? String(value) : String(value);
+    } else if (el.type === 'checkbox') {
+      el.checked = !!value;
+    } else {
+      el.value = value === null || value === undefined ? '' : String(value);
+    }
+  });
+  const detected = data.detected || {};
+  let backend = detected.gpu_runtime === 'vulkan' ? 'Vulkan'
+    : detected.gpu_runtime === 'cuda' ? 'CUDA' : t('backend CPU');
+  if (detected.gpu_name) backend += ' (' + detected.gpu_name + ')';
+  let text;
+  if (detected.available) {
+    const name = String(detected.model_path || '').split(/[\\/]/).pop();
+    text = t('Optimal values applied: {backend}, model {model}. Save to persist.',
+      { backend: backend, model: name || '—' });
+  } else {
+    const reason = (detected.runtime && detected.runtime.available === false)
+      ? t('llama-cpp-python is not installed')
+      : t('GGUF model is not found');
+    text = t('Optimal values applied, but GGUF is unavailable: {reason}.',
+      { reason: reason });
+  }
+  if (status) status.textContent = text;
+  showMessage(text, detected.available ? 'ok' : 'warn');
 }
 
 /** Сделать копии сейчас: какие типы пора, решает сервер. */
@@ -3363,185 +3460,6 @@ function renderFormats(meta, head, panelOpen, panelClose) {
   return '<section class="section" data-section="settings">' + head
     + panelOpen
     + (writeAllowed() ? '' : deniedCallout())
-    + card({
-      icon: 'layers', title: t('Data formats'),
-      desc: t('languages, documents and data — one registry'),
-      actions: searchField({
-        action: 'formats-filter', value: UI.settings.fmtQ,
-        placeholder: t('Filter formats'), aria: t('Filter formats'),
-      }),
-      body: '<div class="stack">'
-        + '<div class="fmt-tools">'
-        + '<span class="mono" id="formats-count">' + esc(t('formats enabled')) + '</span>'
-        + '<span class="small muted">' + esc(t('Found')) + ': '
-        + '<span id="formats-found">' + num(list.length) + '</span></span>'
-        + button({ s: 'sm', icon: 'check', label: t('enable all'),
-          action: 'formats-all' })
-        + button({ s: 'sm', icon: 'x', label: t('disable all'),
-          action: 'formats-none' })
-        + '</div>'
-        + '<p class="notice notice--warn" id="formats-empty-hint" hidden>'
-        + esc(t('Pick at least one format: an empty list is not a valid setting.'))
-        + '</p>'
-        + (sections || emptyHtml({ icon: 'search',
-          title: t('Nothing found for the given conditions') }))
-        + '<p class="small muted" id="formats-nothing" hidden>'
-        + esc(t('Nothing found for the given conditions')) + '</p>'
-        + '</div>',
-      foot: button({
-        v: 'primary', s: 'md', icon: 'check', label: t('Save formats'),
-        action: 'save-formats', id: 'save-formats', disabled: !writeAllowed(),
-      }) + '<span class="small muted">'
-        + esc(t('Turning a format off changes the corpus on the next freshness check and triggers reindexing.'))
-        + '</span>',
-    })
-    + panelClose
-    + '</section>';
-}
-
-/**
- * Вкладка «Знания агентов»: встроенная читалка промта и research.
- *
- * Почему iframe, а не разметка в этом файле: документы большие (≈80 КиБ),
- * а состояние панели перерисовывается целиком. Отдельная страница `/knowledge`
- * держит собственное оглавление, поиск и кнопки копирования, поэтому в панели
- * остаётся только рамка. `?embed=1` убирает её шапку и подвал: снаружи уже
- * есть заголовок «Настройки».
- */
-function renderKnowledge(head, panelOpen, panelClose) {
-  return '<section class="section" data-section="settings">' + head
-    + panelOpen
-    + '<div class="stack">'
-    + card({
-      icon: 'file',
-      title: t('Agent knowledge'),
-      desc: t('prompt, research and a checklist for launching the agent knowledge contour'),
-      actions: '<a class="btn btn--ghost btn--sm" href="/knowledge" target="_blank"'
-        + ' rel="noopener">' + esc(t('Open in a new tab')) + '</a>',
-      flush: true,
-      // Внутри — только место под рамку: сама рамка создаётся ОДИН раз и
-      // переносится при перерисовке (см. attachKnowledgeFrame).
-      body: '<div data-knowledge-host></div>',
-    })
-    + '</div>' + panelClose + '</section>';
-}
-
-/**
- * Рамка страницы знаний: создаётся один раз и переживает перерисовку панели.
- *
- * Замер 11.12.2026: `render()` заменяет разметку целиком, поэтому каждый
- * опрос состояния пересоздавал `<iframe>` — страница внутри него загружалась
- * заново и возвращалась на «Обзор»: выбранная вкладка (например Research)
- * терялась через несколько секунд. Перенос УЗЛА (appendChild уже созданной
- * рамки) не перезагружает документ, а `&tab=` в адресе возвращает выбор, если
- * рамка всё-таки создаётся заново (перезагрузка самой панели).
- */
-let knowledgeFrame = null;
-
-function knowledgeTabFromChild() {
-  const tab = UI.knowledgeTab || 'overview';
-  return tab === 'overview' ? '' : '&tab=' + encodeURIComponent(tab);
-}
-
-function attachKnowledgeFrame() {
-  const host = document.querySelector('[data-knowledge-host]');
-  if (!host) return;
-  if (!knowledgeFrame) {
-    knowledgeFrame = document.createElement('iframe');
-    knowledgeFrame.className = 'knowledge-frame';
-    knowledgeFrame.title = t('Agent knowledge');
-    knowledgeFrame.setAttribute('allow', 'clipboard-write');
-    knowledgeFrame.setAttribute('loading', 'lazy');
-    knowledgeFrame.style.cssText = 'width:100%;height:calc(100vh - 205px);min-height:620px;'
-      + 'border:0;display:block;background:var(--background)';
-    knowledgeFrame.src = '/knowledge?embed=1' + knowledgeTabFromChild();
-  }
-  if (knowledgeFrame.parentNode !== host) host.appendChild(knowledgeFrame);
-}
-
-// Страница знаний сообщает выбранную вкладку: без этого после перезагрузки
-// рамки (или панели) выбор снова был бы «Обзор».
-window.addEventListener('message', function (event) {
-  if (event.origin !== location.origin) return;
-  const data = event.data || {};
-  if (data.type === 'ragraf:knowledge-tab' && typeof data.tab === 'string') {
-    UI.knowledgeTab = data.tab;
-    try { window.localStorage.setItem('ragraf-knowledge-tab', data.tab); } catch (e) { /* ignore */ }
-  }
-});
-
-/**
- * Вкладка «Резервные копии»: путь, расписание и что уже лежит на диске.
- *
- * Копию делает сервер (`/api/backups/run`), панель показывает состояние и
- * сохраняет настройки тем же путём, что и остальные глобальные значения.
- * Чекбоксы, а не выпадающие списки: владелец просил включатели, и четыре
- * галочки видны сразу, без раскрытия каждого поля.
- */
-function bytesLabel(bytes) {
-  const value = num(bytes || 0);
-  if (value >= 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(1) + ' ' + t('GB');
-  if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' ' + t('MB');
-  if (value >= 1024) return Math.round(value / 1024) + ' ' + t('KB');
-  return value + ' ' + t('B');
-}
-
-function backupKindLabel(kind) {
-  const names = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
-  return t(names[kind] || kind);
-}
-
-/* --------------------------------------------------------------------------
-   Вкладка «Исключения»: что не попадает в индекс и чего стоит добавление.
-   --------------------------------------------------------------------------
-   Список читается из состояния (`per_project`), а запись идёт через
-   `/api/excludes` — тот же путь, что у операции `excludes`: если каталог
-   содержит файлы кода, сервер отказывает, и панель показывает причину, а не
-   молча меняет конфиг.
-   -------------------------------------------------------------------------- */
-function renderExcludes(head, panelOpen, panelClose) {
-  const meta = (currentState && currentState.settings) || {};
-  const perProject = meta.per_project || {};
-  const names = Object.keys(perProject).sort();
-  if (!names.length) {
-    return '<section class="section" data-section="settings">' + head + panelOpen
-      + card({ body: emptyHtml({ icon: 'box', title: t('No developments') }) })
-      + panelClose + '</section>';
-  }
-  const selected = names.indexOf(UI.settings.sel) >= 0 ? UI.settings.sel : names[0];
-  UI.settings.sel = selected;
-  const project = perProject[selected] || {};
-  const enabled = project.exclude_noisy_enabled === true;
-  const dirs = String(project.exclude_noisy_dirs || '').split(',')
-    .map(function (s) { return s.trim(); }).filter(Boolean);
-
-  const aside = card({
-    cls: 'split__aside',
-    body: '<div class="scroller list">' + names.map(function (name) {
-      return '<button type="button" class="list__item'
-        + (name === selected ? ' list__item--active' : '') + '"'
-        + ' data-action="settings-select" data-id="' + esc(name) + '"'
-        + (name === selected ? ' aria-current="true"' : '') + '>'
-        + icon('box', 'h-3.5 w-3.5')
-        + '<span class="min-w-0 flex-1"><span class="list__name">' + esc(name) + '</span></span>'
-        + '</button>';
-    }).join('') + '</div>',
-  });
-
-  const rows = dirs.length
-    ? '<div class="table-wrap"><table><thead><tr>'
-      + '<th scope="col">' + esc(t('Directory')) + '</th><th scope="col"></th>'
-      + '</tr></thead><tbody>' + dirs.map(function (name) {
-        return '<tr><td class="mono">' + esc(name) + '</td><td>'
-          + button({ v: 'ghost', s: 'sm', icon: 'trash', label: t('Remove'),
-            action: 'excludes-remove', data: { id: name }, disabled: !writeAllowed() })
-          + '</td></tr>';
-      }).join('') + '</tbody></table></div>'
-    : '<p class="small muted">' + esc(t('nothing is excluded by the profile')) + '</p>';
-
-  return '<section class="section" data-section="settings">' + head
-    + panelOpen
-    + (writeAllowed() ? '' : deniedCallout())
     + '<div class="split">' + aside
     + card({
       icon: 'box',
@@ -3618,6 +3536,77 @@ async function excludesImpact() {
   setStatus(note, tone);
   showMessage(note + ' — ' + serverText(impact.verdict || ''), tone);
 }
+
+/**
+ * Вкладка «Знания агентов»: встроенная читалка промта и research.
+ *
+ * Почему iframe, а не разметка в этом файле: документы большие (≈80 КиБ),
+ * а состояние панели перерисовывается целиком. Отдельная страница `/knowledge`
+ * держит собственное оглавление, поиск и кнопки копирования, поэтому в панели
+ * остаётся только рамка. `?embed=1` убирает её шапку и подвал: снаружи уже
+ * есть заголовок «Настройки».
+ */
+function renderKnowledge(head, panelOpen, panelClose) {
+  return '<section class="section" data-section="settings">' + head
+    + panelOpen
+    + '<div class="stack">'
+    + card({
+      icon: 'file',
+      title: t('Agent knowledge'),
+      desc: t('prompt, research and a checklist for launching the agent knowledge contour'),
+      actions: '<a class="btn btn--ghost btn--sm" href="/knowledge" target="_blank"'
+        + ' rel="noopener">' + esc(t('Open in a new tab')) + '</a>',
+      flush: true,
+      // Внутри — только место под рамку: сама рамка создаётся ОДИН раз и
+      // переносится при перерисовке (см. attachKnowledgeFrame).
+      body: '<div data-knowledge-host></div>',
+    })
+    + '</div>' + panelClose + '</section>';
+}
+
+/**
+ * Рамка страницы знаний: создаётся один раз и переживает перерисовку панели.
+ *
+ * Замер 11.12.2026: `render()` заменяет разметку целиком, поэтому каждый
+ * опрос состояния пересоздавал `<iframe>` — страница внутри него загружалась
+ * заново и возвращалась на «Обзор»: выбранная вкладка (например Research)
+ * терялась через несколько секунд. Перенос УЗЛА (appendChild уже созданной
+ * рамки) не перезагружает документ, а `&tab=` в адресе возвращает выбор, если
+ * рамка всё-таки создаётся заново (перезагрузка самой панели).
+ */
+let knowledgeFrame = null;
+
+function knowledgeTabFromChild() {
+  const tab = UI.knowledgeTab || 'overview';
+  return tab === 'overview' ? '' : '&tab=' + encodeURIComponent(tab);
+}
+
+function attachKnowledgeFrame() {
+  const host = document.querySelector('[data-knowledge-host]');
+  if (!host) return;
+  if (!knowledgeFrame) {
+    knowledgeFrame = document.createElement('iframe');
+    knowledgeFrame.className = 'knowledge-frame';
+    knowledgeFrame.title = t('Agent knowledge');
+    knowledgeFrame.setAttribute('allow', 'clipboard-write');
+    knowledgeFrame.setAttribute('loading', 'lazy');
+    knowledgeFrame.style.cssText = 'width:100%;height:calc(100vh - 205px);min-height:620px;'
+      + 'border:0;display:block;background:var(--background)';
+    knowledgeFrame.src = '/knowledge?embed=1' + knowledgeTabFromChild();
+  }
+  if (knowledgeFrame.parentNode !== host) host.appendChild(knowledgeFrame);
+}
+
+// Страница знаний сообщает выбранную вкладку: без этого после перезагрузки
+// рамки (или панели) выбор снова был бы «Обзор».
+window.addEventListener('message', function (event) {
+  if (event.origin !== location.origin) return;
+  const data = event.data || {};
+  if (data.type === 'ragraf:knowledge-tab' && typeof data.tab === 'string') {
+    UI.knowledgeTab = data.tab;
+    try { window.localStorage.setItem('ragraf-knowledge-tab', data.tab); } catch (e) { /* ignore */ }
+  }
+});
 
 function renderBackups(head, panelOpen, panelClose) {
   const meta = (currentState && currentState.settings) || {};
@@ -3735,6 +3724,7 @@ function renderSettings() {
   });
   const names = Object.keys(perProject);
   const tab = UI.settings.tab;
+  const embedderKeys = editable.filter(isEmbedderSetting);
 
   const tabs = tabsHtml({
     group: 'settings', value: tab, label: t('Settings'), panel: 'settings-panel',
@@ -3778,14 +3768,20 @@ function renderSettings() {
   }
 
   if (tab === 'global') {
+    const query = UI.settings.q.trim().toLowerCase();
+    const embedderVisible = !query || embedderKeys.some(function (key) {
+      return key.toLowerCase().indexOf(query) >= 0
+        || serverText((meta.descriptions || {})[key] || '').toLowerCase().indexOf(query) >= 0;
+    });
     const visible = editable.filter(function (key) {
-      const query = UI.settings.q.trim().toLowerCase();
+      if (isEmbedderSetting(key)) return false;
       return !query || key.toLowerCase().indexOf(query) >= 0
         || serverText((meta.descriptions || {})[key] || '').toLowerCase().indexOf(query) >= 0;
     });
     return '<section class="section" data-section="settings">' + head
       + panelOpen
       + (writeAllowed() ? '' : deniedCallout())
+      + (embedderVisible ? renderEmbedderCard(meta, global, {}) : '')
       + card({
         icon: 'sliders', title: t('Defaults'),
         desc: t('they apply to developments where the key is not set separately'),
@@ -3819,6 +3815,10 @@ function renderSettings() {
   const selected = names.indexOf(UI.settings.sel) >= 0 ? UI.settings.sel : names[0];
   UI.settings.sel = selected;
   const project = perProject[selected] || {};
+  const embedderVisible = !query || embedderKeys.some(function (key) {
+    return key.toLowerCase().indexOf(query) >= 0
+      || serverText((meta.descriptions || {})[key] || '').toLowerCase().indexOf(query) >= 0;
+  });
 
   const aside = card({
     cls: 'split__aside',
@@ -3840,7 +3840,9 @@ function renderSettings() {
         + '</div></div>',
   });
 
-  const rows = editable.map(function (key) {
+  const rows = editable.filter(function (key) {
+    return !isEmbedderSetting(key);
+  }).map(function (key) {
     const source = serverText(project[key + '__source'] || '—');
     const overridden = String(project[key + '__source'] || '') === 'проект';
     return '<tr>'
@@ -3865,6 +3867,7 @@ function renderSettings() {
   return '<section class="section" data-section="settings">' + head
     + panelOpen
     + (writeAllowed() ? '' : deniedCallout())
+    + (embedderVisible ? renderEmbedderCard(meta, project, { project: selected }) : '')
     + '<div class="split">' + aside
     + card({
       icon: 'sliders', title: selected + ' — '
@@ -5379,6 +5382,7 @@ function installActions() {
       case 'excludes-impact': excludesImpact(); break;
       case 'excludes-off': excludesChange('disable', ''); break;
       case 'save-global': saveGlobal(); break;
+      case 'gguf-auto': ggufAuto(el); break;
       case 'backup-run': runBackup(); break;
       case 'save-formats': saveFormats(); break;
       case 'formats-all': setAllFormats(true); break;

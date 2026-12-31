@@ -95,9 +95,37 @@ mismatch, пустой вход → причина); таблица (поряд�
 паритета → новые векторы не создаются, причина в notes; с записью паритета
 создаются.
 
+## Обновление 31.12.2026: GGUF/Vulkan
+
+В `.venv` установлено Vulkan-колесо `llama-cpp-python` 0.3.38 и появился
+GGUF-бэкенд RAGRAF; `tools/bench_embedding_parity.py` получил
+`--gguf-gpu-layers` (по умолчанию 99 при GPU-сборке) и запускает один
+GGUF-backend за процесс. Замер `--texts 12` на rev-2316:
+
+| бэкенд | мс/текст | RSS | отпечаток |
+|---|---:|---:|---|
+| `gguf-vulkan` (RTX 5080) | 89.6 | 2908.1 МБ | `gguf\|device=vulkan\|llama_cpp=0.3.38\|manifest=110a41835919d81e` |
+| ONNX CPU | 7.44 | 686.4 МБ | `onnx\|device=cpu\|onnxruntime=1.30.0` |
+| torch CPU | 7.7 | 2133.4 МБ | `torch\|device=cpu\|torch=2.11.0+cu128` |
+| torch CUDA:0 | 13.92 | 3043.4 МБ | `torch\|device=cuda:0\|torch=2.11.0+cu128\|cuda=12.8\|gpu=…` |
+
+ONNX↔torch CPU и ONNX↔CUDA — `min_cos=0.999997`, top1/top6=0 (паритет);
+torch CPU↔CUDA — 1.0 (паритет). **GGUF/Vulkan с ONNX/torch паритет не
+прошёл**: `min_cos=0.4855`, `max_abs_diff=1.0529`, top1=3/12, top6=6/12.
+Причина видна по текстам: короткие тексты (`vec_embed_text` длиной 19–88
+символов) дают косинус 0.98–0.998, а три длинных (1047–2021 символа)
+опускают минимум до 0.485 из-за отличий окна/токенизации GGUF от
+sentence-transformers. Пары GGUF↔ONNX/torch не записывались
+(`parity_ok=False`), поэтому гейт `parity_allows` по-прежнему запрещает
+смешивать GGUF-индекс с ONNX/torch-запросом без переиндексации. Отчёт:
+`.work/bench-embedding-parity-2026-12-31.json`; `tests/test_embedding_parity.py`
+— 43/43 (без изменений).
+
 ## Пределы
 
-- Vulkan/llama.cpp в RAGRAF нет — в матрице назван недоступным с причиной.
+- GGUF/Vulkan теперь есть в RAGRAF, но паритет с ONNX/torch не подтверждён
+  на длинных текстах (см. выше); смешивать индексы без переиндексации нельзя.
+  CUDA-сборка llama.cpp не проверялась (нет CUDA toolkit); измерен Vulkan.
 - `op_neighbors` (соседние корпуса) векторный бэкенд не проверяет: у соседа
   свой индекс и своя проверка модели; это названо пределом.
 - Старые векторы без отпечатка (NULL) считаются совместимыми (иначе первый

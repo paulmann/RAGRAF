@@ -16,6 +16,12 @@
      обслуживает несколько проектов, и смена обязана быть видна в ответе
      (ревизия берётся у НОВОГО корпуса, а не у прежнего).
 
+  4. Живой MCP-хост держит stdin ОТКРЫТЫМ. Замер 31.12.2026 (Windows,
+     Python 3.14.7): пока главный поток заблокирован на чтении stdin,
+     импорт numpy в рабочем потоке не завершается — первый `tools/call`
+     не отвечает. `communicate()` закрывает stdin и дефект маскирует,
+     поэтому проверка с открытым каналом — отдельная.
+
 Запуск: python tests/test_mcp_compat.py
 """
 
@@ -25,6 +31,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 # Тот же урок, что и у сервера: проверка печатает русский текст, а локаль
@@ -139,6 +147,75 @@ def run_session(requests: list[dict], cwd: Path, project: str | None,
         except json.JSONDecodeError:
             pass
     return responses, err.decode("utf-8", "replace"), proc.returncode
+
+
+def live_session(requests: list[dict], cwd: Path, project: str | None,
+                 interpreter: Path | None = None,
+                 timeout: float = 45.0) -> tuple[list[dict], str, bool]:
+    """Прогон как у настоящего MCP-клиента: stdin ОСТАЁТСЯ открытым.
+
+    `run_session` пишет всё и закрывает stdin (`communicate`) — на Windows
+    это маскирует дефект: главный поток не ждёт новую строку, импорт numpy
+    в рабочем потоке успевает завершиться. Здесь канал открыт, как его
+    держит MCP-хост, и ответ на `tools/call` обязан прийти, пока stdin
+    ещё ждёт следующую строку.
+    """
+    argv = [str(interpreter or pick_interpreter()), str(SERVER)]
+    if project is not None:
+        argv += ["--project", project]
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        cwd=str(cwd), env=scrubbed_env(),
+    )
+    payload = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in requests)
+    assert proc.stdin is not None
+    proc.stdin.write(payload.encode("utf-8"))
+    proc.stdin.flush()  # stdin НЕ закрывается: так работает MCP-хост
+
+    responses: list[dict] = []
+    stderr_lines: list[str] = []
+
+    def _read_stdout() -> None:
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            text = raw.decode("utf-8", "replace").strip()
+            if not text:
+                continue
+            try:
+                responses.append(json.loads(text))
+            except json.JSONDecodeError:
+                pass
+
+    def _read_stderr() -> None:
+        assert proc.stderr is not None
+        for raw in proc.stderr:
+            stderr_lines.append(raw.decode("utf-8", "replace"))
+
+    threading.Thread(target=_read_stdout, daemon=True).start()
+    threading.Thread(target=_read_stderr, daemon=True).start()
+
+    wanted = [r.get("id") for r in requests if "id" in r]
+
+    def _got_all() -> bool:
+        return all(any(x.get("id") == i for x in responses) for i in wanted)
+
+    deadline = time.time() + timeout
+    while time.time() < deadline and proc.poll() is None and not _got_all():
+        time.sleep(0.1)
+    got_all = _got_all()
+
+    try:
+        proc.stdin.close()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+    time.sleep(0.1)
+    return responses, "".join(stderr_lines), got_all
 
 
 def text_of(response: dict) -> str:
@@ -320,6 +397,24 @@ def main() -> int:
             f"{tool}: шапка называет операцию, а не op=None",
             text_of(resp)[:120],
         )
+
+    print("\n=== живой клиент держит stdin открытым (дедлок импорта) ===")
+    responses, stderr, got_all = live_session(
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+             "params": {"protocolVersion": "2024-11-05", "capabilities": {}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "ragraf_index_status", "arguments": {}}},
+        ],
+        cwd=REPO, project=str(OWN_CONFIG),
+    )
+    status = next((r for r in responses if r.get("id") == 2), None)
+    check(
+        got_all and "rev=" in first_line(text_of(status or {})),
+        "tools/call отвечает, пока stdin открыт (импорт numpy в рабочем потоке не висит)",
+        f"ответ: {first_line(text_of(status or {}))!r}; stderr: {stderr[:300]!r}",
+    )
 
     print("\n" + "=" * 78)
     print(f"ИТОГ: пройдено {PASSED}, провалено {FAILED}")

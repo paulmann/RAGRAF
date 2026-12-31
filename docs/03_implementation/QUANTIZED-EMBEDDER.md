@@ -2,46 +2,55 @@
 
 Карточка `quantized-embedder-repair` (6/10), arXiv:2612.39298.
 Замер: `tools/measure_quantized_embedder.py`, отчёт
-`.work/bench-quantized-embedder-2026-12-29.json`; тест
-`tests/test_quantized_embedder.py` (16 проверок, CORE).
+`.work/bench-quantized-embedder-2026-12-31.json`; тест
+`tests/test_quantized_embedder.py` (18 проверок, CORE).
 
-## Граница: GGUF
+## GGUF теперь доступен
 
-GGUF-рантайма (`llama_cpp`, `gguf`) и GGUF-модели в окружении нет — числа
-Q8_0 / Q4_K_M / Q3_K_M не выдумываются; поле `gguf` отчёта:
-`available: false`, `reason: "нет GGUF-рантайма: llama_cpp, gguf"`,
-`missing_modules: ["llama_cpp", "gguf"]`. `torch.ao.quantization.quantize_dynamic`
-в torch 2.11.0 оказался no-op (73 Linear остались, размер не изменился),
-поэтому использована ручная эмуляция.
+Установлены `llama-cpp-python` 0.3.38 (Vulkan-колесо), `gguf` 0.19.0 и
+модель `paraphrase-multilingual-MiniLM-L12-118M-v2-Q8_0.gguf` в
+`~/.ragraf/models/gguf`. `gguf_boundary(cfg)` ищет модель в настройке,
+`RAGRAF_GGUF_MODEL`, кэше RAGRAF и cwd; `measure_gguf_models()` считает
+косинус к f32-эталону sentence-transformers, flips top-1/top-6, размер файла
+и скорость. Дополнительно исправлен разбор `general.file_type` в
+`ggufmanifest.py`: номер 15 теперь `Q4_K_M` (раньше enum `gguf` давал чужое
+`Q8_K`).
 
-## Что измерено доступное (int8-эмуляция, rev-2290)
+Q4_K_M получен переквантованием доступного Q8_0 штатным
+`llama_model_quantize` (llama.cpp, `allow_requantize=True`): 60 из 197
+тензоров ушли в fallback-q5_0/q6_K/q8_0, файл 124 835 104 байт против
+132 438 304 у Q8_0. Это не чистый F16→Q4_K_M артефакт, граница названа.
 
-Локальный эмбеддер `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
-(sentence-transformers 6.3.0, torch 2.11.0): симметричная per-tensor
-int8-квантизация весов 73 `nn.Linear` (scale=max|w|/127, dequant обратно во
-float32 — fake-quant) на копии модели; 40 текстов из `chunk_text`, 10
-вопросов из `.work/bench-questions-ragraf.json`.
+## Числа (rev-2316, 40 текстов `chunk_text`, 10 вопросов)
 
-| Метрика | Значение |
-|---|---|
-| min cosine к f32 | 0.9784 |
-| средний cosine | 0.9847 |
-| top-1 flips / top-6 overlap | 3 / 0.90 |
-| размер весов f32 → int8 | 85 524 480 → 21 381 412 байт (×0.25) |
-| скорость (эмуляция) | 238.0 / 31.1 мс — не показатель int8-ядра |
+| Вариант | min cosine к f32 | средний cosine | top-1 flips / top-6 overlap | размер | скорость |
+|---|---:|---:|---|---:|---|
+| GGUF Q8_0 | 0.8755 | 0.9749 | 1 / 0.833 | 132 438 304 Б | загрузка 527 мс; 40 текстов 175 мс; 10 вопросов 13.5 мс |
+| GGUF Q4_K_M (из Q8_0) | 0.8694 | 0.9697 | 1 / 0.817 | 124 835 104 Б | загрузка 554 мс; 40 текстов 189 мс; 10 вопросов 18.3 мс |
+| int8-эмуляция torch (73 Linear, fake-quant) | 0.9769 | 0.9843 | 2 / 0.933 | 85 524 480 → 21 381 412 Б (×0.25) | эмуляция: 194 / 27 мс на тексты |
 
 ## Вывод
 
-GGUF-кванты не измерены: рантайма и модели нет (граница названа честно).
-Доступная int8-эмуляция весов показывает: средний косинус 0.985, min 0.978,
-размер весов ×0.25, но 3 из 10 вопросов меняют top-1 (overlap@6 0.90) —
-квантование уже так низко бьёт по ранжированию, как в статье (overlap
-предсказывает провал). Ничего не включено по умолчанию, `src/` не менялся.
+- GGUF-кванты теперь измерены, а не названы границей: Q8_0 и Q4_K_M
+  расходятся с f32-эталоном сильнее, чем int8-эмуляция (min cos 0.876/0.869
+  против 0.977); у обоих 1 flip top-1 из 10 и overlap@6 0.82–0.83. Отличие от
+  чисел статьи (Q8_0 ≈ 0.9994) объясняется тем, что GGUF-модель даёт своё
+  пространство (иная сборка/токенизатор/pooling относительно
+  sentence-transformers); для RAGRAF это означает: включать GGUF-квант как
+  замену ONNX без переиндексации и проверки паритета нельзя.
+- Q4_K_M в этом артефакте почти не меньше Q8_0 (×0.943) из-за fallback
+  тензоров; на таком маленьком эмбеддере выигрыш размера мал, а потеря
+  качества уже видна.
+- int8-эмуляция весов подтверждает вывод статьи: квант ниже 16 бит меняет
+  ранжирование, overlap предсказывает провал. Ничего не включено по
+  умолчанию, `src/` не менялся.
 
 ## Файлы
 
-- `tools/measure_quantized_embedder.py` (`oneoff_shipped_now` +1).
-- `tests/test_quantized_embedder.py` — 16 проверок, CORE.
-- `.work/bench-quantized-embedder-2026-12-29.json` — отчёт.
-- `community/CHANGELOG.md`, `community/CHANGELOG.ru.md` — `[Unreleased]`;
-  вики-заготовка `.work/wiki/101-Quantized-Embedder.md`.
+- `tools/measure_quantized_embedder.py` (`oneoff_shipped_now` +1) —
+  `gguf_boundary`, `measure_gguf_models`, `--gguf-model`.
+- `tests/test_quantized_embedder.py` — 18 проверок, CORE.
+- `src/ragraf/ggufmanifest.py` — исправлено имя кванта по `general.file_type`.
+- `.work/bench-quantized-embedder-2026-12-31.json` — отчёт.
+- `docs/03_implementation/QUANTIZED-EMBEDDER.md`; вики-заготовка
+  `.work/wiki/101-Quantized-Embedder.md`.

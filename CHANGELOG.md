@@ -5,6 +5,94 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.42.0] — 2026-12-31
+
+### Added
+
+- **GGUF embedder is wired in: llama.cpp backend, artifact manifest and settings
+  (`gguf-embedder-manifest`).** `gguf` 0.19.0 and `llama-cpp-python` 0.3.38
+  (Vulkan wheel for Python 3.14.7; RTX 5080 offload 13/13 layers) are installed; the
+  paraphrase-multilingual-MiniLM-L12-118M-v2 Q8_0 model (384 dims) is
+  downloaded to `~/.ragraf/models/gguf`. `src/ragraf/ggufmanifest.py`:
+  `runtime()`, `read_gguf_info()` (SHA-256, architecture, name, window, dim,
+  quant, tokenizer, special tokens; quant from tensors when
+  `general.file_type` lags; refusal names the reason; the file is not held),
+  `draft_from_gguf()`, `verify_artifact()`/`artifact_refusal()`. New
+  `src/ragraf/ggufembed.py`: `manifest_for_config()` (manifest from the file
+  and settings, checked with `validate`/`verify_artifact`),
+  `effective_model_name()` (`base#gguf:quant:fp16`), `GGUFBackend` through
+  llama-cpp-python (L2-normalised vectors, input truncated to the window,
+  `n_ctx` aligned up to a multiple of 32, one shared `Llama` per process).
+  `Embedder`, indexing (`vec_meta.model/backend`, manifest in
+  `control.sqlite.meta`), search (backend parity), `index_status`
+  (`embedding.gguf`), `embedding_drift` (gguf fingerprint, quant, window, SHA)
+  and `embedding_contract` use the backend; enable via `gguf_enabled` and
+  `gguf_model_path`, `gguf_pooling`, `gguf_role_prefixes`,
+  `gguf_projection`/`_path`, `gguf_llama_build`, `gguf_n_threads`,
+  `gguf_n_gpu_layers` in the `embedding` section and admin panel;
+  `config_hash` and the model name change with settings so old ONNX vectors
+  are not reused. The `embedder_manifest` operation is unchanged — surface
+  and contract pin stay the same (131/138/28/37). Checks:
+  `tests/test_gguf_embedder_manifest.py` — 83 properties,
+  `tests/test_gguf_embedder.py` — 88 properties (settings, fake backend,
+  GPU device detection, auto-detect, real model end-to-end). Boundary: model
+  and runtime are not downloaded automatically; Vulkan GPU layers verified on
+  RTX 5080 (13/13 layers); CUDA build verified separately with CUDA Toolkit
+  13.5.1 (prebuilt 0.3.37-cu132 wheel, 13/13 layers, `device=cuda`), `.venv`
+  keeps Vulkan 0.3.38; one `Llama` per process. Document
+  `docs/03_implementation/GGUF-EMBEDDER.md`.
+
+- **GGUF settings in the admin panel with auto-detect; CUDA build checked
+  (31.12.2026).** The settings panel now has a dedicated “GGUF embedder and
+  GPU” card containing the GGUF switch, all nine `gguf_*` keys and the three
+  GPU embedder keys (`use_gpu`, `gpu_min_texts`, `gpu_batch_size`) on both the
+  Defaults and By development tabs. “Auto-detect optimal” calls the read-only
+  `GET /api/settings/gguf-auto` (`ggufembed.optimal_settings()`): it detects
+  the llama.cpp build (`cpu`/`vulkan`/`cuda`), torch CUDA, model path and
+  runtime without loading the model, fills the form (99 GPU layers on a GPU
+  build, 0 on CPU) and leaves persistence to the normal Save button.
+  `tools/check_admin_frontend.mjs` verifies the card, all keys and the fill
+  action (63 checks). CUDA Toolkit 13.5.1 (`nvcc` V13.5.79) is installed;
+  the prebuilt CUDA wheel 0.3.37-cu132 was tested separately (CUDA0 = RTX
+  5080, offload 13/13 layers, `Embedder` reports `gguf-gpu`/`device=cuda`,
+  384-d vectors norm 1.0); `.venv` stays on Vulkan 0.3.38; building from
+  sources was not attempted because MSVC `cl` is absent.
+
+- **Closed-card verification against missing dependencies (31.12.2026).**
+  Installed `faiss-cpu` 1.16.1 and the Vulkan `llama-cpp-python` 0.3.38 wheel;
+  `hnswlib` could not be built without MSVC Build Tools (named boundary).
+  `annthreshold.FaissHNSWIndex` measures real HNSW: at 500k recall@10=0.056
+  (efSearch=64), exact numpy stays cheaper and more accurate. GGUF Q8_0 and
+  Q4_K_M are measured in `measure_quantized_embedder.py` (Q8_0 min cos 0.8755,
+  Q4_K_M 0.8694 vs f32; Q4_K_M requantized from Q8_0); `general.file_type`
+  mapping fixed (`15 → Q4_K_M`, not enum `gguf`'s Q8_K).
+  `bench_embedding_parity.py` adds GGUF/Vulkan: gguf-vulkan vs ONNX/torch
+  min_cos 0.4855 (below 0.999) on long texts, not mixed.
+  `measure_query_rewrite.py --local-model` tests Ollama
+  `ragraf-qwen35-9b`: no gain, ~15.5 s/query. Tests updated:
+  test_gguf_embedder 82, test_ann_threshold 26, test_quantized_embedder 18.
+
+- **Form bias ranking audit (`form-bias-ranking`, 6/10).**
+  `tools/measure_form_bias.py` measures, on `op_search` top-10 (RAGRAF
+  10-question set and `bench/eval.yaml` 16 questions, modes auto/code), how
+  score and rank relate to chunk length, first term position, exact word share
+  (`lex_share`, same 5-letter stem as `evidence.coverage`, unrounded), prefix
+  share (first 400 chars), markup style (fence/table/heading/list/prose) and
+  material; two form controls re-rank the returned hits without touching the
+  index — `length_norm` (score / (len/median)^0.5) and `truncate`
+  (score × prefix/full ratio) — with overlap@k, rank-1 changes and gold
+  recall@5/@10/MRR before/after. Measured (rev-2303): lexical match drives
+  score everywhere (0.09–0.39); early term and prefix evidence are visible on
+  eval auto (0.34 / 0.41); length bias is weak on RAGRAF (0.03–0.06) and
+  stronger on eval auto (0.23, rank-1 length ratio 0.24); `table` chunks sit
+  lower in auto (mean percentile 0.37–0.41). Both controls degrade gold in 7
+  of 8 set×control pairs (e.g. eval auto MRR 0.539 → 0.278 under length_norm),
+  so no ranking rule is introduced; `src/` unchanged, surface unchanged
+  (131/138/28/37). Check `tests/test_form_bias.py` (39 properties);
+  document `docs/03_implementation/FORM-BIAS.md`.
+
+- **Context redundancy control (`redundancy-control-context`).** `src/ragraf/redundancy.py` + context assembly in `op_answer`: a passage is dropped when it duplicates an already kept one — same path with overlapping lines, chunk cosine (`vec_chunk`) ≥ 0.92, or Jaccard of significant words ≥ 0.8 when vectors are absent. The answer envelope names `redundancy.dropped`, `limits` and `served_context` marks `cut="redundant"` with `dup_of`; facade attribute `passage_dedup=false` disables it for measurement (separate cache key). Measured 30.12.2026 (rev-2301): RAGRAF 2/256 duplicate hits (0.8 %, 0.4 % text), CONBAT 7/98 (7.1 %, 8.5 % text), same-path 0 on both; answers on the rubric set unchanged (3/12, 5/12, 6/12, 6/12 at 1/2/5/8 passages). Tool — `tools/bench_context_redundancy.py`, check — `tests/test_redundancy_context.py` (26 properties).
+
 ## [0.41.0] — 2026-12-30
 
 ### Added

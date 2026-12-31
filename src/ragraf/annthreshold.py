@@ -180,3 +180,53 @@ class IVFIndex:
         idx = cand_ids[part][order][:k]
         elapsed = (time.perf_counter() - started) * 1000.0
         return idx.astype(np.int64), elapsed
+
+
+def faiss_available() -> bool:
+    """Установлен ли faiss-cpu для настоящего HNSW-замера."""
+    try:
+        import faiss  # noqa: F401
+        return hasattr(faiss, "IndexHNSWFlat")
+    except Exception:  # noqa: BLE001 — отсутствие faiss названо границей
+        return False
+
+
+class FaissHNSWIndex:
+    """HNSW через faiss-cpu: граф M/efConstruction и параметр efSearch.
+
+    Индекс строится по L2-нормированным векторам с внутренним произведением
+    (`METRIC_INNER_PRODUCT`): для единичных векторов это косинус. Замер честный:
+    граф HNSW строится faiss, а не имитируется IVF. При отсутствии faiss
+    `fit` называет причину через ImportError.
+    """
+
+    def __init__(self, dim: int = DIM, m: int = 32,
+                 ef_construction: int = 200, ef_search: int = 64) -> None:
+        self.dim = int(dim)
+        self.m = max(1, int(m))
+        self.ef_construction = max(1, int(ef_construction))
+        self.ef_search = max(1, int(ef_search))
+        self.index = None
+        self.fit_ms = 0.0
+
+    def fit(self, matrix: np.ndarray) -> "FaissHNSWIndex":
+        import faiss  # type: ignore
+
+        started = time.perf_counter()
+        data = np.ascontiguousarray(matrix, dtype=np.float32)
+        index = faiss.IndexHNSWFlat(self.dim, self.m, faiss.METRIC_INNER_PRODUCT)
+        index.hnsw.efConstruction = self.ef_construction
+        index.add(data)
+        self.index = index
+        self.fit_ms = (time.perf_counter() - started) * 1000.0
+        return self
+
+    def search(self, query: np.ndarray, top_k: int = 10) -> tuple[np.ndarray, float]:
+        if self.index is None:
+            raise RuntimeError("HNSW-индекс не построен: сначала fit()")
+        started = time.perf_counter()
+        self.index.hnsw.efSearch = self.ef_search
+        q = np.asarray(query, dtype=np.float32).reshape(1, -1)
+        _dist, ids = self.index.search(np.ascontiguousarray(q), int(top_k))
+        elapsed = (time.perf_counter() - started) * 1000.0
+        return np.asarray(ids[0], dtype=np.int64), elapsed

@@ -4422,11 +4422,11 @@
   },
   "digest": "859a5cb3819a5db6c8f7ebaad3b8ec4ed4b3039ce8ae20e3485fe6817a016900",
   "revision": {
-    "rev_id": "rev-2264",
-    "files": 1303,
-    "nodes": 10279,
-    "edges": 161275,
-    "sealed_at": "2026-12-29T00:04:55+03:00",
+    "rev_id": "rev-2309",
+    "files": 1346,
+    "nodes": 10626,
+    "edges": 165372,
+    "sealed_at": "2026-12-31T01:34:19+03:00",
     "source": "graph",
     "notes": []
   }

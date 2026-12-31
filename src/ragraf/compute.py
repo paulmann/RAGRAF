@@ -220,14 +220,18 @@ PARITY_DDL = """CREATE TABLE IF NOT EXISTS embedding_parity (
 )"""
 
 
-def backend_fingerprint(kind: str, device: str = "cpu", model: str = "") -> str:
+def backend_fingerprint(kind: str, device: str = "cpu", model: str = "",
+                        detail: str = "") -> str:
     """Канонический отпечаток бэкенда эмбеддера: имя, сборка библиотеки, устройство.
 
     Детерминирован (от версий и устройства, без времени и случайности):
-    `onnx|device=cpu|onnxruntime=1.30.0` или
-    `torch|device=cuda:0|torch=2.11.0+cu128|cuda=12.8|gpu=<имя>`.
+    `onnx|device=cpu|onnxruntime=1.30.0`,
+    `torch|device=cuda:0|torch=2.11.0+cu128|cuda=12.8|gpu=<имя>` или
+    `gguf|device=cpu|llama_cpp=0.3.38|manifest=<отпечаток манифеста>`.
     `model` в отпечаток не входит намеренно: он уже лежит в vec_meta.model;
     отпечаток отвечает на вопрос «какой вычислитель и какой его билд».
+    `detail` — необязательная сборка GGUF-манифеста: квант, pooling и сборка
+    llama.cpp меняют пространство векторов, и отпечаток обязан это различать.
     """
     name = str(kind or "").strip().lower() or "unknown"
     dev = str(device or "cpu").strip() or "cpu"
@@ -239,6 +243,15 @@ def backend_fingerprint(kind: str, device: str = "cpu", model: str = "") -> str:
             parts.append(f"onnxruntime={getattr(onnxruntime, '__version__', '?')}")
         except Exception:  # noqa: BLE001 — без библиотеки отпечаток всё равно свой
             parts.append("onnxruntime=?")
+    elif name == "gguf":
+        try:
+            import llama_cpp  # type: ignore
+
+            parts.append(f"llama_cpp={getattr(llama_cpp, '__version__', '?')}")
+        except Exception:  # noqa: BLE001
+            parts.append("llama_cpp=?")
+        if detail:
+            parts.append(f"manifest={detail}")
     elif name == "torch":
         try:
             import torch  # type: ignore

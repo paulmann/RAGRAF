@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import sys
+from pathlib import Path
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
@@ -44,10 +45,23 @@ def check(cond: bool, label: str, detail: str = "") -> None:
 def main() -> int:
     print("\n=== 1. Граница GGUF ===")
     b = M.gguf_boundary()
-    check(isinstance(b, dict) and "available" in b, "gguf_boundary отдаёт флаг")
-    check(b["available"] is False and "reason" in b,
-          "в этом окружении GGUF недоступен, причина названа", str(b))
-    check("missing_modules" in b, "список недостающих модулей назван")
+    check(isinstance(b, dict) and "available" in b and "missing_modules" in b,
+          "gguf_boundary отдаёт флаг и список недостающих модулей")
+    if b["available"]:
+        paths = b.get("gguf_models") or []
+        check(bool(paths) and all(str(p).lower().endswith(".gguf") for p in paths),
+              "GGUF-модель найдена в кэше/каталоге и путь назван", str(paths)[:200])
+        check(not b.get("missing_modules"),
+              "GGUF-рантайм (llama_cpp, gguf) установлен", str(b.get("missing_modules")))
+        check(Path(b.get("model_path") or "").is_file(),
+              "model_path указывает на существующий файл", str(b.get("model_path")))
+    else:
+        check("reason" in b and bool(b.get("reason")),
+              "GGUF недоступен — причина названа", str(b))
+        check(bool(b.get("missing_modules")) or "нет GGUF-модели" in str(b.get("reason")),
+              "причина называет модули или отсутствие модели", str(b))
+    check(callable(getattr(M, "measure_gguf_models", None)),
+          "функция замера GGUF-квантов присутствует")
 
     print("\n=== 2. int8 квантизация вектора ===")
     vec = [1.0, -0.5, 0.25, 0.0]

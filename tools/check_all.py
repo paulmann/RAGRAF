@@ -81,7 +81,7 @@ CORE = [
     "test_resolve_external_nodes.py",
     # Слой ответа (answer-generation): промпт из пассажей, проверка цитат,
     # отказ без опоры и без модели. Набор герметичен (клиент-заглушка).
-    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_answer_passages.py", "test_visual_crop.py", "test_embedding_parity.py",
+    "test_generate.py", "test_answer_cache.py", "test_answer_budget.py", "test_answer_passages.py", "test_redundancy_context.py", "test_visual_crop.py", "test_embedding_parity.py",
     # Маршрут вопроса (query-router): правила режимов, ключи, план из операций
     # фасада. Набор герметичен (только чистая функция).
     "test_routing.py", "test_graph_gate.py", "test_search_code_fetch.py",
@@ -95,6 +95,7 @@ CORE = [
     "test_graph_coverage.py",
     "test_embedding_drift.py",
     "test_gguf_embedder_manifest.py",
+    "test_gguf_embedder.py",
     "test_embedding_contract.py",
     "test_named_doc_boost.py",
     "test_doc_chunk_budget.py",
@@ -173,6 +174,11 @@ CORE = [
     # (silent-tool-failure-abstain, 29.12.2026): удалённое свидетель,
     # приманки, ворота evidence.judge, доля тихих ответов. Герметичный.
     "test_silent_failure_abstain.py",
+    # Form bias в ранжировании (form-bias-ranking, 30.12.2026): связь скора и
+    # ранга с длиной, позицией термина, долей слов вопроса и стилем; контроли
+    # формы (нормировка длины, обрезка) на выданных хитах — без правки поиска.
+    # Герметичный (FakeFacade/FakeLexvec).
+    "test_form_bias.py",
     # Провенанс и структура документа в op_doc_search
     # (doclayout-provenance-bench, 29.12.2026): locator/heading_chain/level,
     # recall@k и Evidence@k на bench/eval_docs.yaml. Герметичный.

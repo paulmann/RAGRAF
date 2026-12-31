@@ -178,8 +178,10 @@ def main() -> int:
     ap.add_argument("--label", default="ragraf")
     ap.add_argument("--top", type=int, default=10)
     ap.add_argument("--modes", default="auto,code")
+    ap.add_argument("--local-model", default="",
+                    help="какая модель Ollama для локального rewrite (по умолчанию первая chat)")
     ap.add_argument("--no-llm", action="store_true",
-                    help="не вызывать модель (только детерминированные варианты)")
+                    help="не вызывать внешнюю сильную модель (локальная остаётся)")
     args = ap.parse_args()
 
     payload = json.loads(Path(args.questions).read_text(encoding="utf-8"))
@@ -191,8 +193,16 @@ def main() -> int:
 
     local = _local_probe()
     strong_client, strong_reason = (None, "--no-llm") if args.no_llm else _make_llm_client()
+    local_name = str(args.local_model or "").strip()
+    if not local_name:
+        for candidate in local.get("models") or []:
+            if "embed" not in candidate.lower():
+                local_name = candidate
+                break
+        if not local_name and local.get("models"):
+            local_name = str(local["models"][0])
     local_client, local_reason = (None, "локальный провайдер недоступен") if not local["available"] else _make_llm_client(
-        local_model=local["models"][0] if local["models"] else "")
+        local_model=local_name)
     if local_client is None and local["available"]:
         local_reason = local_reason or "локальная модель не настроена"
 
@@ -257,16 +267,16 @@ def main() -> int:
                 "reason": strong_reason or "сильная модель не настроена",
             }
 
-        # 4. Локальные 4B/35B.
-        for name, label_model in (("llm_local_4b", "4B"), ("llm_local_35b", "35B")):
-            if local_client is None:
-                mode_results[name] = {
-                    "variant": name, "available": False,
-                    "reason": local_reason if not local["available"]
-                    else f"локальная модель {label_model} не обнаружена",
-                    "local_probe": local,
-                }
-                continue
+        # 4. Локальная модель через OpenAI-совместимый провайдер (Ollama).
+        name = "llm_local"
+        if local_client is None:
+            mode_results[name] = {
+                "variant": name, "available": False,
+                "reason": local_reason if not local["available"]
+                else "локальная модель не обнаружена",
+                "local_probe": local,
+            }
+        else:
             ms = []
             tokens = []
             cache = {}
@@ -289,7 +299,7 @@ def main() -> int:
             loc_res["rewrite_ms_mean"] = round(sum(ms) / len(ms), 1) if ms else 0.0
             loc_res["tokens_est_mean"] = round(sum(tokens) / len(tokens), 1) if tokens else 0.0
             loc_res["variant"] = name
-            loc_res["model"] = local["models"][0] if local["models"] else ""
+            loc_res["model"] = local_name
             mode_results[name] = loc_res
         results[mode] = mode_results
 

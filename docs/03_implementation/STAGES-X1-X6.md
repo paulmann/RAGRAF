@@ -140,8 +140,8 @@
 | парный прогон `quality_pair` | `src/ragraf/quality_loop.py:731` |
 | чтение решений гейта (не второй журнал) | `src/ragraf/gate.py:515` |
 | запись решения гейта | `src/ragraf/gate.py:534` |
-| операция `quality_pair` | `src/ragraf/facade.py:12606` |
-| инструмент `ragraf_quality_pair` | `src/ragraf/mcp_server.py:871` |
+| операция `quality_pair` | `src/ragraf/facade.py:12640` |
+| инструмент `ragraf_quality_pair` | `src/ragraf/mcp_server.py:931` |
 | набор проверок (49 свойств) | `tests/test_quality_cases.py` |
 | документ возможности | `docs/03_implementation/QUALITY-CASES.md` |
 
@@ -179,7 +179,7 @@
 | операция `preflight` | `src/ragraf/facade.py:2407` |
 | подсказка «в каком конфиге дело» | `src/ragraf/facade.py:10854` |
 | отказ «индекса нет» | `src/ragraf/facade.py:10863` |
-| инструмент `ragraf_preflight` | `src/ragraf/mcp_server.py:810` |
+| инструмент `ragraf_preflight` | `src/ragraf/mcp_server.py:870` |
 | флаг выборки в командной строке | `src/ragraf/cli.py:4006` |
 | набор проверок (34 свойства) | `tests/test_preflight.py` |
 | документ возможности | `docs/03_implementation/PREFLIGHT.md` |
@@ -215,8 +215,8 @@
 | операция `contract_pin_status` | `src/ragraf/facade.py:2722` |
 | операция `contract_pin_approve` | `src/ragraf/facade.py:2793` |
 | разбор новых операций в командной строке | `src/ragraf/cli.py:1572` |
-| инструмент `ragraf_contract_pin_status` | `src/ragraf/mcp_server.py:680` |
-| инструмент `ragraf_contract_pin_approve` | `src/ragraf/mcp_server.py:763` |
+| инструмент `ragraf_contract_pin_status` | `src/ragraf/mcp_server.py:740` |
+| инструмент `ragraf_contract_pin_approve` | `src/ragraf/mcp_server.py:823` |
 | набор проверок (30 свойств) | `tests/test_contract_pin.py` |
 | документ возможности | `docs/03_implementation/CONTRACT-PIN.md` |
 

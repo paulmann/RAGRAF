@@ -41,6 +41,7 @@ const ENDPOINTS = [
   '/api/clients',
   '/api/indexing',
   '/api/state',
+  '/api/settings/gguf-auto',
 ];
 
 let pass = 0;
@@ -234,6 +235,50 @@ async function main() {
     check(!!typed && typed.value === 'проверка-устойчивости',
       'значение пережило перерисовку', `стало: ${typed ? JSON.stringify(typed.value) : 'нет поля'}`);
   }
+
+  console.log('\n=== 3b. Карточка GGUF: включение, параметры и автоопределение ===');
+  const settingsNav = document.querySelector('[data-nav="settings"]');
+  check(!!settingsNav, 'раздел «Настройки» доступен в навигации');
+  if (settingsNav) settingsNav.click();
+  await delay(100);
+  const autoBtn = document.querySelector('[data-action="gguf-auto"][data-scope="global"]');
+  check(!!autoBtn, 'в общих настройках есть кнопка автоопределения GGUF');
+  const embedderCard = autoBtn ? autoBtn.closest('.card') : null;
+  check(!!embedderCard, 'карточка эмбеддера выделена в отдельную карточку');
+  const wanted = ['use_gpu', 'gpu_min_texts', 'gpu_batch_size', 'gguf_enabled',
+    'gguf_model_path', 'gguf_llama_build', 'gguf_pooling', 'gguf_role_prefixes',
+    'gguf_projection', 'gguf_projection_path', 'gguf_n_threads', 'gguf_n_gpu_layers'];
+  const present = embedderCard
+    ? Array.from(embedderCard.querySelectorAll('[data-global]'))
+      .map((el) => el.getAttribute('data-global')) : [];
+  check(wanted.every((key) => present.indexOf(key) >= 0),
+    'в карточке все параметры GGUF и видеокарты',
+    `нет: ${wanted.filter((key) => present.indexOf(key) < 0).join(', ') || '—'}`);
+  const saveGlobalBtn = document.querySelector('[data-action="save-global"]');
+  const defaultsCard = saveGlobalBtn ? saveGlobalBtn.closest('.card') : null;
+  check(!!defaultsCard && !defaultsCard.querySelector('[data-global="gguf_enabled"]'),
+    'параметры эмбеддера не дублируются в общей карточке');
+  if (autoBtn) {
+    autoBtn.click();
+    await delay(150);
+    const autoData = answers['/api/settings/gguf-auto'] || {};
+    const expected = autoData.values || {};
+    const layersField = document.getElementById('g-gguf_n_gpu_layers');
+    const enabledField = document.getElementById('g-gguf_enabled');
+    check(!!layersField && String(layersField.value) === String(expected.gguf_n_gpu_layers),
+      'автоопределение подставило число GPU-слоёв',
+      `поле: ${layersField ? JSON.stringify(layersField.value) : 'нет'}, ответ: ${JSON.stringify(expected.gguf_n_gpu_layers)}`);
+    check(!!enabledField && (enabledField.value === 'true') === !!expected.gguf_enabled,
+      'автоопределение подставило включение GGUF',
+      `поле: ${enabledField ? JSON.stringify(enabledField.value) : 'нет'}, ответ: ${JSON.stringify(expected.gguf_enabled)}`);
+    const autoStatus = document.getElementById('gguf-auto-status');
+    check(!!autoStatus && autoStatus.textContent.trim().length > 0
+      && !/Detecting|Определение/i.test(autoStatus.textContent),
+      'статус автоопределения показывает итог',
+      `текст: ${autoStatus ? JSON.stringify(autoStatus.textContent) : 'нет'}`);
+  }
+  if (accessTab) accessTab.click();
+  await delay(60);
 
   console.log('\n=== 4. Вход: надпись Guest/Admin и проверка прав сервером ===');
   // Запросы проверки прав идут на настоящий сервер: заглушка здесь проверяла бы

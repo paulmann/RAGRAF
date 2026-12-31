@@ -3949,7 +3949,7 @@ class Facade:
                       if self.lexvec.vec_ok
                       else "векторный поиск недоступен: нет библиотеки или модели")
             ),
-            "embedding_model": self.cfg.embedding.model,
+            "embedding_model": self.embedder.model_name,
             "drift": self.drift_summary(),
             "project": self.cfg.project,
             "root": util.to_posix(self.cfg.root),
@@ -6095,7 +6095,7 @@ class Facade:
             known = [b for b in backends if b]
             query_fp = self.embedder.backend_fingerprint()
             records = compute_mod.parity_records(
-                self.control.conn, self.cfg.embedding.model)
+                self.control.conn, self.embedder.model_name)
             allowed, note = compute_mod.parity_allows(query_fp, known, records)
         except Exception:  # noqa: BLE001 — проверка не имеет права ронять поиск
             return vector
@@ -12149,6 +12149,12 @@ class Facade:
             text_question, mode=mode or "auto", limit=max(1, int(limit or 5)),
             max_passages=max(1, int(max_passages or 8)), rev_id=rev,
             code_fingerprint=code_fp)
+        # Контроль избыточности контекста (redundancy-control-context): атрибут
+        # фасада passage_dedup=False выключает его ТОЛЬКО для замера/проверки;
+        # ключ кэша тогда отдельный, иначе замер вернул бы кэшированный ответ.
+        dedup = getattr(self, "passage_dedup", None) is not False
+        if not dedup:
+            cache_key = cache_key + ":nodedup"
         cache_info: dict = {"hit": False, "key_rev": rev, "age_s": None,
                             "exact_only": bool(cache_exact)}
         env.extra["cache"] = cache_info
@@ -12183,7 +12189,34 @@ class Facade:
         texts = {str(hit["chunk_id"]): self.lexvec._chunk_text(rev, str(hit["chunk_id"]))
                  for hit in hits}
         selected = module.passages_from_hits(hits, texts)
-        passages = selected[:max(1, int(max_passages or 8))]
+        dropped: list[dict] = []
+        if dedup:
+            from . import redundancy as redundancy_mod
+
+            try:
+                vectors = redundancy_mod.load_vectors(
+                    self.lexvec.conn,
+                    [str(item.get("chunk_id") or "") for item in selected])
+            except Exception:  # noqa: BLE001 — без векторов сработает запасной признак
+                vectors = {}
+            passages, dropped = redundancy_mod.select_distinct(
+                selected, int(max_passages or 8), vectors)
+            env.extra["redundancy"] = {
+                "applied": True,
+                "threshold": redundancy_mod.DUPLICATE_COSINE,
+                "vectors": bool(vectors),
+                "dropped": dropped,
+            }
+            if dropped:
+                names = ", ".join(
+                    f"{d.get('dup_of_path')} ← {d.get('path')} ({d.get('by')})"
+                    for d in dropped[:3])
+                env.limits.append(
+                    f"контроль избыточности: снято пассажей-дубликатов {len(dropped)} "
+                    f"(порог cos {redundancy_mod.DUPLICATE_COSINE}): {names}")
+        else:
+            passages = selected[:max(1, int(max_passages or 8))]
+            env.extra["redundancy"] = {"applied": False, "dropped": []}
         env.extra["mode"] = str(mode or "auto")
         env.extra["passages"] = len(passages)
         env.extra["search_found"] = bool(found.get("found"))
@@ -12191,7 +12224,8 @@ class Facade:
         # ранги и score ДО усечения на пассажи и судьба каждого хита. Ставится
         # до ранних отказов, чтобы и отказ без пассажей был виден в журнале.
         env.extra["served_context"] = module.context_trace(
-            hits, selected, passages, module.build_prompt(text_question, passages))
+            hits, selected, passages, module.build_prompt(text_question, passages),
+            dropped)
         if not passages:
             env.found = False
             env.error = ("нет пассажей с текстом: цитировать нечего "
@@ -14630,13 +14664,32 @@ class Facade:
             vector_state = "ok"
         else:
             vector_state = "unknown"
-        return {
+        out = {
             "known": bool(manifest) or bool(probe_data),
             "manifest": manifest,
             "probe": probe_data,
             "probe_fresh": fresh,
             "vector_state": vector_state,
         }
+        if bool(getattr(self.cfg.embedding, "gguf_enabled", False)):
+            try:
+                from . import ggufembed, ggufmanifest
+
+                gguf = {
+                    "enabled": True,
+                    "model": str(getattr(self.embedder, "model_name", "")),
+                    "available": bool(self.embedder.status().available),
+                    "error": str(getattr(self.embedder, "gguf_error", "") or ""),
+                    "manifest": dict(getattr(self.embedder, "gguf_manifest", {}) or {}),
+                    "fingerprint": "",
+                    "runtime": ggufembed.runtime_info(),
+                }
+                if gguf["manifest"]:
+                    gguf["fingerprint"] = ggufmanifest.fingerprint(gguf["manifest"])
+                out["gguf"] = gguf
+            except Exception as exc:  # noqa: BLE001 — статус не должен падать
+                out["gguf"] = {"enabled": True, "error": f"{type(exc).__name__}: {exc}"}
+        return out
 
     def op_embedding_drift(self, sample: int = 50, seed: int = 0,
                            threshold: float | None = None) -> dict:
@@ -14804,7 +14857,7 @@ class Facade:
         try:
             report = module.build_report(
                 self.embedder, int(self.cfg.embedding.dim),
-                str(self.cfg.embedding.model))
+                str(self.embedder.model_name))
         except Exception as exc:  # noqa: BLE001 — недоступность модели это вердикт
             env.found = False
             env.error = f"эмбеддер недоступен: {type(exc).__name__}: {exc}"

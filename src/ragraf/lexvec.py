@@ -390,7 +390,8 @@ class LexVecStore:
                    vectors: dict[str, list[float]] | None = None,
                    *, present: set[str] | None = None,
                    copies: dict[str, str] | None = None,
-                   backend: str = "") -> int:
+                   backend: str = "",
+                   model: str | None = None) -> int:
         """Записать чанки в FTS5, chunk_map, vec_meta и (при наличии) vec0.
 
         `present` — chunk_id, у которых вектор уже лежит в vec0 по текущей
@@ -398,11 +399,14 @@ class LexVecStore:
         повторная запись того же вектора ничего не меняет). `copies` — пары
         «новый chunk_id → источник»: текст не изменился, а идентификатор чанка
         сменился (сдвинулись строки), и вектор переносится запросом
-        INSERT…SELECT — без чтения вектор-блобов в Python.
+        INSERT…SELECT — без чтения вектор-блобов в Python. `model` — имя
+        модели для vec_meta: у GGUF-бэкенда оно включает квант и отпечаток
+        манифеста, чтобы ONNX-векторы не переиспользовались под его видом.
         """
         if not chunks:
             return 0
         self._require_writable("add_chunks")
+        meta_model = str(model or self.cfg.embedding.model)
         fts_rows = []
         map_rows = []
         meta_rows = []
@@ -501,7 +505,7 @@ class LexVecStore:
                 (
                     rev_id,
                     ch.chunk_id,
-                    self.cfg.embedding.model,
+                    meta_model,
                     None,
                     ch.chunk_id,
                     # Хэш СМЫСЛОВОГО КЛЮЧА (`semkey.embedding_key`), а не

@@ -1847,3 +1847,39 @@ def pick_language(header: str | None) -> str:
 def translate(text: str, lang: str) -> str:
     """Перевести строку. Нет перевода — вернуть исходный текст (английский)."""
     return TRANSLATIONS.get(normalize(lang), {}).get(text, text)
+
+# --- GUI настроек GGUF и видеокарты: подписи карточки автоопределения ---
+TRANSLATIONS["ru"].update({
+    "GGUF embedder and GPU": "GGUF-эмбеддер и видеокарта",
+    "Enable GGUF and auto-detect optimal settings for this machine":
+        "Включение GGUF и автоопределение оптимальных настроек для этой машины",
+    "Auto-detect optimal": "Автоопределить оптимальные",
+    "Click Auto-detect optimal to fill recommended values":
+        "Нажмите «Автоопределить оптимальные», чтобы подставить рекомендуемые значения",
+    "Detecting…": "Определяю…",
+    "Detection failed: {reason}": "Не удалось определить: {reason}",
+    "Optimal values applied: {backend}, model {model}. Save to persist.":
+        "Оптимальные значения подставлены: {backend}, модель {model}. Сохраните настройки.",
+    "Optimal values applied, but GGUF is unavailable: {reason}.":
+        "Значения подставлены, но GGUF недоступен: {reason}.",
+    "llama-cpp-python is not installed": "llama-cpp-python не установлен",
+    "GGUF model is not found": "GGUF-модель не найдена",
+    "backend CPU": "процессор",
+})
+TRANSLATIONS["zh"].update({
+    "GGUF embedder and GPU": "GGUF 嵌入器与显卡",
+    "Enable GGUF and auto-detect optimal settings for this machine":
+        "启用 GGUF 并自动检测本机最佳设置",
+    "Auto-detect optimal": "自动检测最佳值",
+    "Click Auto-detect optimal to fill recommended values":
+        "点击“自动检测最佳值”填入建议值",
+    "Detecting…": "检测中…",
+    "Detection failed: {reason}": "检测失败：{reason}",
+    "Optimal values applied: {backend}, model {model}. Save to persist.":
+        "已填入最佳值：{backend}，模型 {model}。请保存设置。",
+    "Optimal values applied, but GGUF is unavailable: {reason}.":
+        "已填入最佳值，但 GGUF 不可用：{reason}。",
+    "llama-cpp-python is not installed": "未安装 llama-cpp-python",
+    "GGUF model is not found": "未找到 GGUF 模型",
+    "backend CPU": "处理器",
+})

@@ -14,8 +14,10 @@ CUDA) должны давать практически одинаковые ве
 
 ЧТО БЕРЁТСЯ ЗА ТЕКСТЫ. Детерминированно — тексты `vec_embed_text` активной
 ревизии корпуса (то, что реально уходило в модель); при отсутствии —
-фиксированный набор. Vulkan/llama.cpp в RAGRAF нет: назван недоступным с
-причиной, а не пропущен молча.
+фиксированный набор. Для GGUF/llama.cpp запускается один backend за процесс
+(второй `Llama` в том же процессе на Windows роняет native-код): по умолчанию
+Vulkan, если сборка поддерживает GPU, иначе CPU; `--gguf-gpu-layers 0` даёт
+CPU-замер отдельным запуском.
 
 Запуск:
   python tools/bench_embedding_parity.py -p config/ragraf.yaml --texts 12 \\
@@ -152,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default="", help="куда записать JSON")
     parser.add_argument("--record", action="store_true",
                         help="записать пары в embedding_parity control.sqlite")
+    parser.add_argument("--gguf-gpu-layers", type=int, default=-1,
+                        help="слоёв GGUF на GPU; -1 — авто (99 при GPU-сборке, иначе 0)")
+    parser.add_argument("--no-gguf", action="store_true",
+                        help="не измерять GGUF/llama.cpp backend")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.project)
@@ -237,11 +243,43 @@ def main(argv: list[str] | None = None) -> int:
                 "error": f"{type(exc).__name__}: {exc}"[:300],
                 "fingerprint": fp}}
 
-    # Vulkan/llama.cpp: в RAGRAF такого бэкенда нет — названо, не пропущено.
-    results["llama.cpp-vulkan"] = {"info": {
-        "name": "llama.cpp-vulkan", "available": False,
-        "error": "бэкенда llama.cpp/Vulkan в RAGRAF нет (внешний запуск не входит)",
-        "fingerprint": ""}}
+    # GGUF/llama.cpp: один backend на процесс (CPU или GPU-сборка, например Vulkan).
+    if not args.no_gguf:
+        try:
+            import copy as _copy
+
+            from ragraf import ggufembed
+
+            gguf_cfg = _copy.deepcopy(cfg)
+            gguf_cfg.embedding.gguf_enabled = True
+            requested = int(args.gguf_gpu_layers)
+            if requested < 0:
+                requested = 99 if ggufembed.gpu_runtime() != "cpu" else 0
+            if requested > 0 and ggufembed.effective_device(requested) == "cpu":
+                requested = 0
+            gguf_cfg.embedding.gguf_n_gpu_layers = requested
+            gguf_embedder = Embedder(gguf_cfg, allow_download=False)
+            gguf_name = f"gguf-{ggufembed.effective_device(requested)}"
+
+            def _gguf_encode(items, _e=gguf_embedder):
+                return _e.embed(items)
+
+            def _gguf_warm(_e=gguf_embedder, _t=texts[0]):
+                _e.embed([_t])
+
+            res = run_backend(gguf_name, _gguf_encode, texts, warm=_gguf_warm)
+            fp = gguf_embedder.backend_fingerprint()
+            if gguf_embedder.gguf_error:
+                res["info"]["available"] = False
+                res["info"]["error"] = gguf_embedder.gguf_error[:300]
+            res["info"]["fingerprint"] = fp
+            results[fp or gguf_name] = res
+        except Exception as exc:  # noqa: BLE001 — недоступный GGUF называется причиной
+            fp = compute.backend_fingerprint("gguf", "cpu", model=model)
+            results[fp] = {"info": {
+                "name": "gguf", "available": False,
+                "error": f"{type(exc).__name__}: {exc}"[:300],
+                "fingerprint": fp}}
 
     available = {fp: item for fp, item in results.items() if item["info"].get("available")}
     pairs = []

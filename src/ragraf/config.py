@@ -578,6 +578,21 @@ class EmbeddingConfig:
     #   * при обычной правке файла новых текстов единицы, поэтому быстрая
     #     переиндексация всегда идёт на процессоре.
     gpu_min_texts: int = 1800
+    # --- GGUF-эмбеддер через llama.cpp (llama-cpp-python) ---
+    # Включается осознанно: переключатель выключен — работает прежний
+    # ONNX/torch-путь. Включённый, но без модели или рантайма даёт честный
+    # отказ в статусе, а не тихую подмену ONNX.
+    gguf_enabled: bool = False
+    # Путь к .gguf; пусто — RAGRAF_GGUF_MODEL или единственный .gguf в кэше.
+    gguf_model_path: str = ""
+    # Сборка llama.cpp для манифеста; пусто — версия llama-cpp-python.
+    gguf_llama_build: str = ""
+    gguf_pooling: str = "mean"
+    gguf_role_prefixes: bool = False
+    gguf_projection: str = "none"
+    gguf_projection_path: str = ""
+    gguf_n_threads: int = 0
+    gguf_n_gpu_layers: int = 0
 
 
 # Опорная стоимость полного пересбора, из которой выведены базовые пороги
@@ -985,7 +1000,18 @@ class ProjectConfig:
                         "by_symbol": self.chunking.by_symbol,
                         "max_chunk_lines": self.chunking.max_chunk_lines,
                     },
-                    "embedding": {"model": self.embedding.model, "dim": self.embedding.dim},
+                    "embedding": {
+                        "model": self.embedding.model,
+                        "dim": self.embedding.dim,
+                        "gguf_enabled": self.embedding.gguf_enabled,
+                        "gguf_model_path": self.embedding.gguf_model_path,
+                        "gguf_llama_build": self.embedding.gguf_llama_build,
+                        "gguf_pooling": self.embedding.gguf_pooling,
+                        "gguf_role_prefixes": self.embedding.gguf_role_prefixes,
+                        "gguf_projection": self.embedding.gguf_projection,
+                        "gguf_projection_path": self.embedding.gguf_projection_path,
+                        "gguf_n_gpu_layers": self.embedding.gguf_n_gpu_layers,
+                    },
                     # Флаг сбора входит в отпечаток: иначе включение структуры баз не
                     # делает ревизию несопоставимой, `ensure` отвечает «actual», и слой
                     # не собирается никогда (замер 23.11.2026: хеш совпал у обоих значений).
@@ -1040,6 +1066,22 @@ def _formats_mod():
     from . import formats as formats_mod
 
     return formats_mod
+
+
+def _global_settings() -> dict[str, Any]:
+    """Глобальные настройки для конфигурации эмбеддера; недоступны — пусто.
+
+    Так переключатели панели администратора (`use_gpu`, `gguf_enabled`, …)
+    действительно доходят до чтения конфига, а не остаются записью в файле.
+    Исключения не глотаются без разбора: ловятся только отсутствие модуля,
+    недоступный файл и битый JSON — как в `_global_formats`.
+    """
+    try:
+        from . import settings as settings_mod
+
+        return settings_mod.SettingsStore().load()
+    except (ImportError, OSError, ValueError):
+        return {}
 
 
 def _global_formats() -> set[str] | None:
@@ -1197,17 +1239,48 @@ def load(config_path: str | Path) -> ProjectConfig:
     )
 
     emb_raw = data.get("embedding") or {}
+    _ix_for_embedding = data.get("index") if isinstance(data.get("index"), dict) else {}
+    _glob_settings = _global_settings()
+
+    def _emb_value(key: str, default):
+        if key in emb_raw:
+            return emb_raw[key]
+        if key in _ix_for_embedding:
+            return _ix_for_embedding[key]
+        if key in _glob_settings:
+            return _glob_settings[key]
+        return default
+
     embedding = EmbeddingConfig(
-        model=str(emb_raw.get("model", EmbeddingConfig.model)),
-        dim=int(emb_raw.get("dim", EmbeddingConfig.dim)),
-        batch_size=int(emb_raw.get("batch_size", EmbeddingConfig.batch_size)),
-        use_gpu=bool(emb_raw.get("use_gpu", True)),
-        device=str(emb_raw.get("device", EmbeddingConfig.device)),
-        gpu_batch_size=max(1, int(emb_raw.get(
+        model=str(_emb_value("model", EmbeddingConfig.model)),
+        dim=int(_emb_value("dim", EmbeddingConfig.dim)),
+        batch_size=max(1, int(_emb_value("batch_size", EmbeddingConfig.batch_size))),
+        use_gpu=bool(_emb_value("use_gpu", True)),
+        device=str(_emb_value("device", EmbeddingConfig.device)),
+        gpu_batch_size=max(1, int(_emb_value(
             "gpu_batch_size", EmbeddingConfig.gpu_batch_size))),
-        gpu_min_texts=max(1, int(emb_raw.get(
+        gpu_min_texts=max(1, int(_emb_value(
             "gpu_min_texts", EmbeddingConfig.gpu_min_texts))),
+        gguf_enabled=bool(_emb_value("gguf_enabled", False)),
+        gguf_model_path=str(_emb_value("gguf_model_path", "") or ""),
+        gguf_llama_build=str(_emb_value("gguf_llama_build", "") or ""),
+        gguf_pooling=str(_emb_value("gguf_pooling", "mean") or "mean").strip().lower(),
+        gguf_role_prefixes=bool(_emb_value("gguf_role_prefixes", False)),
+        gguf_projection=str(_emb_value("gguf_projection", "none") or "none").strip().lower(),
+        gguf_projection_path=str(_emb_value("gguf_projection_path", "") or ""),
+        gguf_n_threads=max(0, int(_emb_value("gguf_n_threads", 0) or 0)),
+        gguf_n_gpu_layers=max(0, int(_emb_value("gguf_n_gpu_layers", 0) or 0)),
     )
+    if embedding.gguf_pooling not in ("mean", "cls", "last", "none"):
+        raise ConfigError(
+            f"embedding.gguf_pooling={embedding.gguf_pooling!r}: "
+            "допустимо mean, cls, last, none"
+        )
+    if embedding.gguf_projection not in ("none", "builtin", "external"):
+        raise ConfigError(
+            f"embedding.gguf_projection={embedding.gguf_projection!r}: "
+            "допустимо none, builtin, external"
+        )
 
     ch_raw = data.get("chunking") or {}
     chunking = ChunkingConfig(

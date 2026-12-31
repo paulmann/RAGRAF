@@ -117,6 +117,66 @@ def force_utf8_stdio() -> None:
         except (ValueError, OSError):
             pass
 
+def _stdin_request_lines():
+    """Строки запросов из stdin без блокирующего чтения канала на Windows.
+
+    Замер 31.12.2026 (Windows 11, Python 3.14.7, numpy 2.5.3): пока главный
+    поток стоит в блокирующем `ReadFile` на stdin-канале, импорт C-расширения
+    (`numpy` через `sqlite_vec`, а также `fastembed`/`onnxruntime`, `openpyxl`)
+    в рабочем потоке не завершается. Первый же `tools/call` после handshake
+    (даже `ragraf_index_status`) не отвечает, хотя `initialize` и `tools/list`
+    отвечают: их обработчики не строят фасад. В тестах с `communicate()` stdin
+    закрывается, главный поток не ждёт строку, — там дефект не виден.
+
+    Лечение — не ждать блокирующим вызовом: на Windows канал переводится в
+    неблокирующий режим (`os.set_blocking`), `os.read` при отсутствии данных
+    бросает `BlockingIOError`, и главный поток опрашивает канал с паузой.
+    Тогда рабочие потоки свободно импортируют всё ленивое. Прочие входы
+    (консоль, файл, POSIX) читаются прежним путём через `sys.stdin`.
+    """
+    if os.name == "nt":
+        try:
+            fd = sys.stdin.fileno()
+            os.set_blocking(fd, False)
+        except (OSError, ValueError, AttributeError):
+            fd = None
+        if fd is not None:
+            try:
+                yield from _poll_pipe_lines(fd)
+                return
+            finally:
+                try:
+                    os.set_blocking(fd, True)
+                except (OSError, ValueError):
+                    pass
+    for line in sys.stdin:
+        yield line
+
+
+def _poll_pipe_lines(fd: int):
+    """Строки из неблокирующего канала: читается только готовое."""
+    buffer = b""
+    pause = 0.001
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except BlockingIOError:
+            time.sleep(pause)
+            pause = min(pause * 1.5, 0.02)
+            continue
+        except OSError:
+            break
+        if not chunk:
+            break
+        pause = 0.001
+        buffer += chunk
+        while b"\n" in buffer:
+            raw, buffer = buffer.split(b"\n", 1)
+            yield raw.decode("utf-8", errors="replace")
+    if buffer:
+        yield buffer.decode("utf-8", errors="replace")
+
+
 # Описание инструментов: имя = имя операции фасада.
 # Имя поля протокола MCP для уведомлений о ходе. Вынесено в константу,
 # потому что литерал встречается в двух местах (чтение запроса и ответ), и
@@ -4416,7 +4476,7 @@ class McpServer:
                 self.send(response)
 
         try:
-            for line in sys.stdin:
+            for line in _stdin_request_lines():
                 line = line.strip()
                 if not line:
                     continue

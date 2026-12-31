@@ -730,7 +730,12 @@ class Catalog:
         elif not str(entry.config or "").strip() or not Path(entry.config).is_file():
             entry.config = ""
         entry.project = cfg.project
-        entry.embedding_model = cfg.embedding.model
+        try:
+            from . import ggufembed
+
+            entry.embedding_model = ggufembed.effective_model_name(cfg)
+        except Exception:  # noqa: BLE001 — реестр не должен падать из-за имени модели
+            entry.embedding_model = cfg.embedding.model
         self.put(entry)
         return entry
 

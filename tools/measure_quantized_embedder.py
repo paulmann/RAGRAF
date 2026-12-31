@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,7 +37,47 @@ from ragraf.facade import Facade  # noqa: E402
 CROSS_GGUF = ("llama_cpp", "gguf")
 
 
-def gguf_boundary() -> dict:
+def gguf_model_paths(cfg=None, extra: list[str] | None = None) -> list[Path]:
+    """Найти GGUF-модели: настройка/окружение, кэш RAGRAF, cwd и явные пути."""
+    found: list[Path] = []
+    seen: set[str] = set()
+
+    def add(raw) -> None:
+        if not raw:
+            return
+        path = Path(str(raw)).expanduser()
+        if not path.is_file() or path.suffix.lower() != ".gguf":
+            return
+        key = str(path.resolve())
+        if key not in seen:
+            seen.add(key)
+            found.append(path)
+
+    for raw in (extra or []):
+        add(raw)
+    if cfg is not None:
+        try:
+            from ragraf import ggufembed
+
+            add(ggufembed.resolve_model_path(cfg))
+        except Exception:  # noqa: BLE001 — путь из настроек не обязателен
+            pass
+    add(os.environ.get("RAGRAF_GGUF_MODEL", ""))
+    cache_roots = []
+    override = os.environ.get("RAGRAF_MODEL_CACHE", "").strip()
+    if override:
+        cache_roots.append(Path(override) / "gguf")
+    cache_roots.append(Path.home() / ".ragraf" / "models" / "gguf")
+    for folder in cache_roots:
+        if folder.is_dir():
+            for path in sorted(folder.glob("*.gguf")):
+                add(path)
+    for path in sorted(Path.cwd().glob("*.gguf")):
+        add(path)
+    return found
+
+
+def gguf_boundary(cfg=None, extra: list[str] | None = None) -> dict:
     """Есть ли GGUF-рантайм/модель: без них числа Q8_0/Q4_K_M не выдумываются."""
     missing: list[str] = []
     for name in CROSS_GGUF:
@@ -44,13 +85,82 @@ def gguf_boundary() -> dict:
             __import__(name)
         except Exception:  # noqa: BLE001 — отсутствие названо
             missing.append(name)
-    models = list(Path.cwd().glob("*.gguf"))
+    models = gguf_model_paths(cfg, extra)
     if missing or not models:
         return {"available": False,
                 "reason": ("нет GGUF-рантайма: " + ", ".join(missing)) if missing
-                else "нет GGUF-модели в рабочем каталоге",
-                "missing_modules": missing, "gguf_models": [m.name for m in models]}
-    return {"available": True, "missing_modules": [], "gguf_models": [m.name for m in models]}
+                else "нет GGUF-модели в кэше RAGRAF и рабочем каталоге",
+                "missing_modules": missing, "gguf_models": [str(m) for m in models]}
+    return {"available": True, "missing_modules": [],
+            "gguf_models": [str(m) for m in models],
+            "model_path": str(models[0])}
+
+
+def _unit(values) -> list[list[float]]:
+    out = []
+    for row in values:
+        vec = [float(x) for x in row]
+        norm = math.sqrt(sum(x * x for x in vec))
+        out.append([x / norm for x in vec] if norm > 0 else vec)
+    return out
+
+
+def _gguf_model_quant(path: Path) -> str:
+    try:
+        from ragraf import ggufmanifest as gm
+
+        info = gm.read_gguf_info(path)
+        return str(info.get("quant") or "")
+    except Exception:  # noqa: BLE001 — имя файла остаётся запасным источником
+        return ""
+
+
+def measure_gguf_models(model_paths: list, texts: list[str], questions: list[str],
+                        f32_texts: list[list[float]], f32_q: list[list[float]]) -> list[dict]:
+    """Замерить GGUF-кванты через llama.cpp: косинус к f32, flips, размер, скорость."""
+    from llama_cpp import Llama  # type: ignore
+
+    def _scores(qv, docs):
+        return [[sum(a * b for a, b in zip(q, d, strict=False)) for d in docs] for q in qv]
+
+    f32_scores = _scores(f32_q, f32_texts)
+    out: list[dict] = []
+    for raw in model_paths:
+        path = Path(raw)
+        label = _gguf_model_quant(path) or path.stem
+        try:
+            t0 = time.perf_counter()
+            llm = Llama(model_path=str(path), embedding=True, n_ctx=512,
+                        n_threads=4, pooling_type=1, verbose=False)
+            load_ms = (time.perf_counter() - t0) * 1000.0
+            t0 = time.perf_counter()
+            g_raw = llm.embed(texts)
+            ms_texts = (time.perf_counter() - t0) * 1000.0
+            t0 = time.perf_counter()
+            gq_raw = llm.embed(questions)
+            ms_questions = (time.perf_counter() - t0) * 1000.0
+            g_texts = _unit(g_raw)
+            g_q = _unit(gq_raw)
+            cos = [cosine(a, b) for a, b in zip(f32_texts, g_texts, strict=False)]
+            flips = topk_flips(f32_scores, _scores(g_q, g_texts), k=6)
+            out.append({
+                "available": True,
+                "model": str(path),
+                "quant": label,
+                "texts": len(texts), "questions": len(questions),
+                "min_cosine": min(cos) if cos else None,
+                "mean_cosine": round(sum(cos) / len(cos), 6) if cos else None,
+                "flips": flips,
+                "size_bytes": {"gguf": int(path.stat().st_size)},
+                "speed_ms": {"load": round(load_ms, 1),
+                             "texts": round(ms_texts, 1),
+                             "questions": round(ms_questions, 1)},
+                "method": "llama-cpp-python (GGUF), pooling_type=1 (mean), L2-нормировка перед сравнением",
+            })
+        except Exception as exc:  # noqa: BLE001 — сбой кванта назван, не скрыт
+            out.append({"available": False, "model": str(path), "quant": label,
+                        "reason": f"{type(exc).__name__}: {exc}"[:300]})
+    return out
 
 
 def cosine(a: list[float], b: list[float]) -> float:
@@ -134,7 +244,8 @@ def quantize_linear_weights_int8(module, torch) -> dict:
 
 
 def measure(facade: Facade, questions: list[str], texts: list[str],
-            model: object | None, reason: str = "") -> dict:
+            model: object | None, reason: str = "",
+            gguf_models: list | None = None) -> dict:
     if model is None:
         return {"available": False, "reason": reason or "эмбеддер недоступен"}
     import copy
@@ -181,8 +292,12 @@ def measure(facade: Facade, questions: list[str], texts: list[str],
 
     flips = topk_flips(_scores(f32_q_list, f32_list),
                        _scores(q8_q_list, q8_list), k=6)
+    gguf_results = (measure_gguf_models(gguf_models or [], texts, questions,
+                                        f32_list, f32_q_list)
+                    if gguf_models else [])
     return {
         "available": True,
+        "gguf_results": gguf_results,
         "texts": len(texts), "questions": len(questions),
         "min_cosine": min(cos) if cos else None,
         "mean_cosine": round(sum(cos) / len(cos), 6) if cos else None,
@@ -204,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-p", "--project", default="config/ragraf.yaml")
     ap.add_argument("--questions", default=".work/bench-questions-ragraf.json")
     ap.add_argument("--texts", type=int, default=40)
+    ap.add_argument("--gguf-model", action="append", default=[],
+                    help="дополнительный путь .gguf (можно несколько раз)")
     ap.add_argument("--out", default=".work/bench-quantized-embedder-2026-12-29.json")
     args = ap.parse_args(argv)
     cfg = load_config(args.project)
@@ -220,18 +337,30 @@ def main(argv: list[str] | None = None) -> int:
         "SELECT text FROM chunk_text WHERE rev_id = ? ORDER BY chunk_id LIMIT ?",
         (rev, int(args.texts))).fetchall()
     texts = [str(r[0])[:400] for r in rows if r[0]]
-    boundary = gguf_boundary()
+    boundary = gguf_boundary(cfg, args.gguf_model)
     model, reason = _load_local_model()
-    result = measure(facade, questions, texts, model, reason)
-    payload = {"card": "quantized-embedder-repair", "date": "2026-12-29",
+    result = measure(
+        facade, questions, texts, model, reason,
+        gguf_models=boundary.get("gguf_models") if boundary.get("available") else [],
+    )
+    gguf_results = result.pop("gguf_results", [])
+    payload = {"card": "quantized-embedder-repair", "date": "2026-12-31",
                "corpus": cfg.project, "index_rev": rev,
-               "gguf": boundary, "int8_torch": result}
+               "gguf": {**boundary, "results": gguf_results},
+               "int8_torch": result}
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                    encoding="utf-8", newline="\n")
     print(f"[quantized-embedder] rev={rev} gguf_available={boundary['available']} "
           f"({boundary.get('reason', '')})")
+    for row in gguf_results:
+        if row.get("available"):
+            print(f"  gguf {row.get('quant')}: min_cos {row.get('min_cosine')} "
+                  f"mean {row.get('mean_cosine')} flips {row.get('flips')} "
+                  f"size {row.get('size_bytes')} speed {row.get('speed_ms')}")
+        else:
+            print(f"  gguf {row.get('quant')}: НЕДОСТУПНО — {row.get('reason')}")
     if result.get("available"):
         print(f"  int8: min_cos {result['min_cosine']} mean {result['mean_cosine']} "
               f"flips {result['flips']} size {result['size_bytes']} "

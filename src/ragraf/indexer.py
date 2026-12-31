@@ -2974,13 +2974,23 @@ class Indexer:
                 if not self.embedder.cached():
                     self.report.notes.append(
                         "векторы: модели нет в кэше, начинается загрузка "
-                        f"({self.cfg.embedding.model}, ориентир ~240 МБ). Если сети "
+                        f"({self.embedder.model_name}, ориентир ~240 МБ). Если сети "
                         "до HuggingFace нет — прервите и запустите с --no-vectors: "
                         "лексический поиск работает без модели"
                     )
             except Exception:  # noqa: BLE001 — проверка кэша не должна ломать прогон
                 pass
-            model = self.cfg.embedding.model
+            model = self.embedder.model_name
+            gguf_manifest = getattr(self.embedder, "gguf_manifest", None)
+            if gguf_manifest:
+                try:
+                    from . import ggufmanifest as _ggufmanifest
+
+                    _ggufmanifest.save_meta(self.control.conn, gguf_manifest)
+                except Exception as exc:  # noqa: BLE001 — запись манифеста не предмет прогона
+                    self.report.notes.append(
+                        f"манифест GGUF не записан в control.sqlite: {type(exc).__name__}: {exc}"
+                    )
             # Что уже посчитано — двумя сканами, а не соединением с vec0:
             # замер 31.10.2026 на этом корпусе дал 16,98 с на соединении
             # (SCAN vec_chunk на каждую строку vec_meta) против 0,17 с здесь.
@@ -3038,7 +3048,7 @@ class Indexer:
                     allowed, why = _compute_mod.parity_allows(
                         current_fp, prev_fps,
                         _compute_mod.parity_records(
-                            self.control.conn, self.cfg.embedding.model))
+                            self.control.conn, self.embedder.model_name))
                     if not allowed:
                         note = (why.replace("вектор не применён: ", "")
                                 + " — новые векторы не создавались")
@@ -3060,7 +3070,8 @@ class Indexer:
             note = f"векторный слой недоступен: {self.lexvec.vec_unavailable_reason()}"
 
         self.lexvec.add_chunks(rev_id, chunks, vectors, present=present,
-                               copies=copies, backend=vector_backend)
+                               copies=copies, backend=vector_backend,
+                               model=self.embedder.model_name)
         # Выученные пары терминов: описание ↔ слова имени. Считаются по тем же
         # чанкам, что только что записаны, и живут в индексе корпуса. Сбой
         # учёбы не отменяет поиск — причина называется в отчёте.

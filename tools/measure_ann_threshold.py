@@ -5,9 +5,9 @@
 экземпляры запросов — сдвиг к известной строке матрицы. Сравниваются:
   * точный эталон numpy (скалярное произведение);
   * exact KNN через sqlite-vec vec0 (как в боевом RAGRAF);
-  * ANN: IVF (MiniBatchKMeans + nprobe списков).
-HNSW/faiss/qdrant в окружении не установлены — это названная граница, а не
-подмена другим методом.
+  * ANN: IVF (MiniBatchKMeans + nprobe списков);
+  * ANN: HNSW через faiss-cpu (IndexHNSWFlat, METRIC_INNER_PRODUCT) при
+    установленном faiss; иначе HNSW называется недоступным, не подменяется.
 
 Запуск:
     python tools/measure_ann_threshold.py --sizes 50000,100000,500000 \
@@ -119,6 +119,55 @@ def _run_size(n: int, args) -> dict:
         ann_block = {"available": False,
                      "reason": f"{type(exc).__name__}: {exc}"[:300]}
 
+    hnsw_block: dict = {"available": False, "reason": ""}
+    if annthreshold.faiss_available():
+        try:
+            hnsw = annthreshold.FaissHNSWIndex(
+                dim=matrix.shape[1], m=args.hnsw_m,
+                ef_construction=args.hnsw_ef_construction,
+                ef_search=args.hnsw_ef_search).fit(matrix)
+            hnsw_sweep: dict[str, dict] = {}
+            for ef in args.hnsw_ef_list:
+                hnsw.ef_search = max(1, int(ef))
+                h_idx: list[np.ndarray] = []
+                h_ms: list[float] = []
+                for q in queries:
+                    idx, ms = hnsw.search(q, top_k=args.top_k)
+                    h_idx.append(idx)
+                    h_ms.append(ms)
+                recalls = [annthreshold.recall_at_k(ref, got, args.top_k)
+                           for ref, got in zip(exact_idx, h_idx, strict=False)]
+                diffs = [annthreshold.top_k_diff(ref, got, args.top_k)
+                         for ref, got in zip(exact_idx, h_idx, strict=False)]
+                hnsw_sweep[str(hnsw.ef_search)] = {
+                    "ef_search": hnsw.ef_search,
+                    "latency_ms_mean": round(float(np.mean(h_ms)), 3),
+                    "latency_ms_median": round(float(np.median(h_ms)), 3),
+                    "latency_ms_p95": round(float(np.percentile(h_ms, 95)), 3),
+                    "recall_at_k_mean": round(float(np.mean(recalls)), 4),
+                    "recall_at_k_min": round(float(np.min(recalls)), 4),
+                    "top_k_diff_mean": round(float(np.mean(diffs)), 3),
+                    "top_k_diff_total": int(sum(diffs)),
+                }
+            primary = str(max(1, int(args.hnsw_ef_search)))
+            hnsw_block = {
+                "available": True, "method": "HNSW (faiss IndexHNSWFlat)",
+                "M": hnsw.m, "ef_construction": hnsw.ef_construction,
+                "ef_search": int(primary),
+                "fit_ms": round(hnsw.fit_ms, 1),
+                "sweep_ef_search": hnsw_sweep,
+                **hnsw_sweep[primary],
+                "rss_mb": _rss_mb(),
+            }
+        except Exception as exc:  # noqa: BLE001 — faiss упал: причина, не выдумка
+            hnsw_block = {"available": False,
+                          "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    else:
+        hnsw_block = {
+            "available": False,
+            "reason": "faiss-cpu не установлен: IndexHNSWFlat недоступен",
+        }
+
     # Повтор exact sqlite-vec с расхождением top-k: нужен результат запросов,
     # который выше уже был извлечён; пересчёт не нужен — сохранён в sv не был.
     return {
@@ -128,6 +177,7 @@ def _run_size(n: int, args) -> dict:
         "exact_numpy": exact,
         "sqlite_vec_exact": sqlite_block,
         "ann_ivf": ann_block,
+        "ann_hnsw": hnsw_block,
         "rss_before_mb": rss_before,
         "rss_after_mb": _rss_mb(),
         "elapsed_sec": round(time.perf_counter() - t0, 1),
@@ -145,24 +195,52 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--nprobe-list", default="1,8,32,64")
     ap.add_argument("--train-size", type=int, default=50000)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--hnsw-m", type=int, default=32)
+    ap.add_argument("--hnsw-ef-construction", type=int, default=200)
+    ap.add_argument("--hnsw-ef-search", type=int, default=64)
+    ap.add_argument("--hnsw-ef-list", default="16,64,128")
     ap.add_argument("--out", default=".work/bench-ann-threshold-2026-12-28.json")
     args = ap.parse_args(argv)
     args.nprobe_list = [int(x) for x in str(args.nprobe_list).split(",") if x.strip()]
+    args.hnsw_ef_list = [int(x) for x in str(args.hnsw_ef_list).split(",") if x.strip()]
+    if args.hnsw_ef_search not in args.hnsw_ef_list:
+        args.hnsw_ef_list.append(args.hnsw_ef_search)
+    args.hnsw_ef_list.sort()
 
     sizes = [int(x) for x in str(args.sizes).split(",") if x.strip()]
+    import importlib.util
+
+    faiss_version = ""
+    try:
+        import faiss as _faiss
+        faiss_version = str(getattr(_faiss, "__version__", "?"))
+    except Exception:  # noqa: BLE001 — версия не обязательна
+        pass
+    hnswlib_present = importlib.util.find_spec("hnswlib") is not None
+    qdrant_present = importlib.util.find_spec("qdrant_client") is not None
     data: dict = {
         "card": "ann-threshold-measurement",
-        "date": "2026-12-28",
+        "date": "2026-12-31",
         "environment": {
             "python": sys.version.split()[0],
             "numpy": np.__version__,
-            "hnswlib": False, "faiss": False, "qdrant_client": False,
-            "ann_note": ("HNSW/faiss/qdrant не установлены; ANN измерен IVF "
-                         "(MiniBatchKMeans) — честная граница стенда"),
+            "hnswlib": hnswlib_present,
+            "faiss": faiss_version or False,
+            "qdrant_client": qdrant_present,
+            "ann_note": (
+                ("HNSW измерен через faiss-cpu " + faiss_version
+                 if faiss_version else "faiss-cpu не установлен — HNSW не измерен")
+                + "; hnswlib " + ("установлен" if hnswlib_present else "не установлен")
+                + "; qdrant-client " + ("установлен" if qdrant_present else "не установлен")
+            ),
         },
         "settings": {"sizes": sizes, "dim": args.dim, "queries": args.queries,
                      "top_k": args.top_k, "nlist": args.nlist,
                      "nprobe": args.nprobe, "nprobe_list": args.nprobe_list,
+                     "hnsw_m": args.hnsw_m,
+                     "hnsw_ef_construction": args.hnsw_ef_construction,
+                     "hnsw_ef_search": args.hnsw_ef_search,
+                     "hnsw_ef_list": args.hnsw_ef_list,
                      "seed": args.seed},
         "results": [],
     }
@@ -174,7 +252,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ann] n={n}: exact numpy {block['exact_numpy']['latency_ms_mean']} мс; "
               f"sqlite-vec {block['sqlite_vec_exact'].get('latency_ms_mean', '—')} мс; "
               f"IVF recall@10 {block['ann_ivf'].get('recall_at_k_mean', '—')} "
-              f"({block['ann_ivf'].get('latency_ms_mean', '—')} мс)", flush=True)
+              f"({block['ann_ivf'].get('latency_ms_mean', '—')} мс); "
+              f"HNSW recall@10 {block['ann_hnsw'].get('recall_at_k_mean', '—')} "
+              f"({block['ann_hnsw'].get('latency_ms_mean', '—')} мс)", flush=True)
         out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
                        encoding="utf-8", newline="\n")
     print(f"JSON: {out}")
