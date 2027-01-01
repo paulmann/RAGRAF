@@ -978,7 +978,10 @@ gate = "tools/Invoke-ProjectDoctrine.ps1"
 # контекста ответа: доля near-duplicate хитов top-k по vec_chunk и живое
 # сравнение op_answer с контролем и без; класс bench_, разовый замер, в ворота
 # не входит).
-oneoff_shipped_now = 390
+# 01.01.2027: 394 — добавлены tools/measure_judge_arms.py,
+# tools/measure_fusion_tax.py, tools/measure_pdf_grid.py и
+# tools/measure_multihop.py (замеры пяти карточек 14j выпуска 0.43.0).
+oneoff_shipped_now = 394
 note = """Разовый инструмент объявлен группой темы; класс рабочего определяется
 достижимостью от гейта, поэтому «рабочий по имени» невозможен по построению."""
 

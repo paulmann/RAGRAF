@@ -5,6 +5,85 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.43.0] — 2027-01-01
+
+### Добавлено
+
+- **Поправка на множественные сравнения в bench (`bench-multiple-comparison-correction`,
+  7/10).** `bench.holm_adjust(p_values)` применяет Holm–Bonferroni (step-down) и
+  сохраняет порядок; `bench.compare_runs(..., comparisons=N)` добавляет отдельный
+  блок `multiple_comparison` (`method="holm_bonferroni_bound"`,
+  `n_comparisons`, `alpha`, `p_value_raw`, `p_value_adjusted`,
+  `significant_raw`, `significant_adjusted`, предупреждение о семействе), не
+  меняя сырые поля `sign_test.p_value`/`significant` ради совместимости.
+  Замер (синтетика, 6 вверх/0 вниз): сырое `p=0.03125`, `significant=true`; при
+  14 сравнениях скорректированное `p=0.4375`, `significant_adjusted=false`,
+  сырые поля прежние; семейство из 14 p `[0.03, 0.04, 0.5×12]` даёт `0.42`/`0.52`.
+  `tests/test_bench_harness.py` — 149 проверок (9 новых); документ
+  `docs/03_implementation/BENCH-HARNESS.md` §12. Операции и поверхность не менялись.
+
+- **Две руки судьи ответа и кодовые отказы (`judge-context-leak`, 8/10).**
+  `bench.judge_answer_two_arms(expect, answer, hits, judge_model=…, judge_fn=…)`
+  возвращает руку `with_context` (видит фрагменты) и `reference_only` (без
+  фрагментов); расхождение даёт `verdict="needs_review"` и `needs_human=True`,
+  а не молчаливый выбор. `bench.judge_code_checks` отклоняет пустой ответ,
+  отказ при наличии факта и самопротиворечие/конфликт чисел кодом
+  (`decided_by="code"`), числа сравниваются отдельно — `1%` и `0,5%` не
+  смешиваются. Строки прогона пишут `judge_arm`/`judge_model`, `summary.judges`
+  несёт руки и модели, а `rescore_saved(..., judge_model_now=…)` при смене
+  модели даёт `model_changed`/`rerun_required`. Замер
+  `tools/measure_judge_arms.py` (5 случаев): ловушек поймано 2/3 до → 3/3 после,
+  согласие рук 0.8, κ 0.5455, расхождение 1/5 (wrong-rate), кодом отклонены
+  `empty`/`refusal`; тест `tests/test_bench_harness.py` — 161 проверка (12
+  новых); документ `docs/03_implementation/BENCH-HARNESS.md` §13. Операции и
+  поверхность не менялись.
+
+- **Диагностика налога слияния (`fusion-tax-diagnostic`, 8/10).**
+  `src/ragraf/fusiondiag.py` сравнивает по каждому запросу ранг гибрида с
+  лучшим отдельным каналом (лексика BM25 / вектор): `classify_fusion` →
+  `up`/`down`/`unchanged`, `diagnose` считает счётчики, долю и id регрессий,
+  запросы одного канала, покрытие и MRR каналов, точный знаковый p и парный
+  bootstrap; `recommend_weights` решает по измеренному балансу. Инструмент
+  `tools/measure_fusion_tax.py` прогнал код (`bench/eval.yaml`, n=16) и
+  документы (`bench/eval_docs.yaml`, n=6): код 8 up / 2 down / 6 unchanged
+  (регрессии 0.125, p=0.109, bootstrap +6.25 п.п. [−12.5, 25.0]); документы
+  3 up / 2 down / 1 unchanged (0.333, p=1.0, +16.67 п.п. [0, 50]); гибрид
+  покрывает эталон чаще (11 против 8 на коде, 6 против 5 на документах) и
+  выше по MRR; веса по умолчанию не менялись (`lex=1.0`, `vec=1.0`), потому
+  что разница MRR <0.15 на обоих слоях. Тест
+  `tests/test_retrieval_metrics.py` (59 проверок); документ
+  `docs/03_implementation/FUSION-TAX.md`. Операции и поверхность не менялись.
+
+- **Строки PDF-таблиц по линиям сетки (`pdf-grid-table-rows`, 8/10).**
+  `src/ragraf/pdfgrid.py` восстанавливает строки таблицы по линиям сетки PDF
+  (горизонтали → полосы, вертикали → ячейки), собирает ячейки полосы в один
+  блок, приписывает шапку валюты/колонок к значениям (`RUB: —`), отсекает
+  надстрочные сноски и слова за краем страницы, переносит шапку на следующую
+  страницу. `documents._pdf` применяет сетку через PyMuPDF, если на странице
+  есть таблица, сохраняя запасной `pypdf`; маркеры `--- page N ---` и
+  адресация `path:line` сохранены, битый контейнер по-прежнему даёт `error` с
+  причиной. Замер `tools/measure_pdf_grid.py` (табличный PDF, 4 вопроса к
+  строкам): hit@1 0.0 → 1.0, evidence recall 0.0 → 1.0 (n=4). Тест
+  `tests/test_extractors.py` — 45 проверок (9 новых); документ
+  `docs/03_implementation/DOCUMENT-LAYER.md`. Операции и поверхность не менялись.
+
+- **Вопрос на два источника: sourceRecall и второй поиск по мосту
+  (`multi-hop-bridge-second-pass`, 9/10).** `src/ragraf/multihop.py`:
+  `source_recall` (ВСЕ обязательные источники в выданном контексте, а не хотя
+  бы один), `bridge_queries` (сущность, подтверждённая первым пассажем +
+  отношение партнёрства + цель вопроса), `second_pass_search` (запускается
+  только при неполном покрытии или найденном мосте, сохраняет мостовой пассаж
+  первым, дедуплицирует новые хиты и перепроверяет достаточность) и
+  `evaluate_source_recall`. `Facade.op_answer` вызывает второй проход и пишет
+  `multihop` в конверт (`multihop_second_pass=False` отключает для замера).
+  Замер `tools/measure_multihop.py` (4 документных вопроса: 2 двухстраничных,
+  2 одно-страничных контроля): вопросы со всеми источниками 2/4 (0.5) до →
+  4/4 (1.0) после, средний sourceRecall 0.75 → 1.0; одно-страничные вопросы
+  проход не запускают; код-корпус не применялся (графовый хоп `neighbors`).
+  Тест `tests/test_retrieval_metrics.py` — 67 проверок; документ
+  `docs/03_implementation/MULTIHOP-BRIDGE.md`. Операции и поверхность не
+  менялись.
+
 ## [0.42.0] — 2026-12-31
 
 ### Добавлено

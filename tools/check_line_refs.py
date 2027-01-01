@@ -833,7 +833,7 @@ PAIRS = PAIRS + (
 # состояния копией реестра, наборы работают с собственным конфигом проекта,
 # сторожа гоняет фасад, причина отказа слоя баз называет переменную).
 PAIRS = PAIRS + (
-    dict(doc="AGENTS-TRAPS.md", anchor="\u043f\u0440\u043e\u0433\u043e\u043d \u043f\u0440\u043e\u0432\u0435\u0440\u043e\u043a (`tools/check_all.py:451`)",
+    dict(doc="AGENTS-TRAPS.md", anchor="\u043f\u0440\u043e\u0433\u043e\u043d \u043f\u0440\u043e\u0432\u0435\u0440\u043e\u043a (`tools/check_all.py:733`)",
          path="tools/check_all.py", marker="RAGRAF_CATALOG_DIR=str(state_dir)"),
     dict(doc="AGENTS-TRAPS.md", anchor="\u041a\u041e\u041f\u0418\u0420\u0423\u0415\u0422\u0421\u042f \u0436\u0438\u0432\u043e\u0439 \u0440\u0435\u0435\u0441\u0442\u0440",
          path="tools/check_all.py", marker="def suite_state_dir"),

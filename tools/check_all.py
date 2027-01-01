@@ -727,8 +727,12 @@ def run_one(name: str, timeout: int) -> dict:
     # `tempfile` у набора откатывается на рабочий каталог и песочные корпуса
     # снова попадают в скан (замер 03.12.2026).
     temp = str(suite_temp_base())
+    # UTF-8 обязателен детям: на Windows вне UTF-8-режима консоль даёт cp1252,
+    # и печать кириллицы в наборах падает UnicodeEncodeError (замер 01.01.2027
+    # на test_publish_archive.py и test_publish_resume.py).
     env = dict(os.environ, RAGRAF_CATALOG_DIR=str(state_dir),
-               TEMP=temp, TMP=temp, TMPDIR=temp)
+               TEMP=temp, TMP=temp, TMPDIR=temp,
+               PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     try:
         # Свой запуск вместо `subprocess.run(timeout=…)`: на Windows при таймауте
         # `subprocess.run` убивает ТОЛЬКО непосредственного ребёнка и навсегда

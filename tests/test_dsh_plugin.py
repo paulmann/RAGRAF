@@ -90,6 +90,15 @@ def section_package() -> dict:
     check(patch.is_file(), "файл слоя патча существует", str(patch))
     check(bool((package.get("engines") or {}).get("dsh")),
           "объявлен engines.dsh (совместимость с версией клиента)")
+    engine_range = str((package.get("engines") or {}).get("dsh") or "")
+    # Замер 01.01.2027: клиент обновился до 0.4.0-rc.1 и пропускал пакет
+    # ragraf-dsh@0.1.0 из-за верхней границы <0.3.0. Диапазон обязан
+    # покрывать 0.4.x, иначе плагин молча не поднимается в профиле.
+    import re as _re
+    upper = _re.search(r"<\s*(\d+)\.(\d+)", engine_range)
+    check(bool(upper) and (int(upper.group(1)), int(upper.group(2))) >= (0, 4),
+          "engines.dsh допускает клиент 0.4.x (обновление клиента 18.12.2026)",
+          engine_range)
     deps = package.get("dependencies") or {}
     check("@deepseek-ai/dsh-hooks-claude-code" in deps,
           "мост хуков объявлен зависимостью (не зависит от сборки клиента)")

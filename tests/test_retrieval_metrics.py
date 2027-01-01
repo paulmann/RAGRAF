@@ -401,6 +401,147 @@ try:
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
+
+def test_fusion_tax() -> None:
+    """fusion-tax-diagnostic: ранг гибрида против лучшего канала и вывод о весах."""
+    from ragraf import fusiondiag
+
+    hits = [{"path": "a.md"}, {"path": "a.md"}, {"path": "b.md"}]
+    check(fusiondiag.first_rank(hits, {"a.md"}, 5) == 1,
+          "ранг: повтор пути не считается вторым местом")
+    check(fusiondiag.first_rank(hits, {"b.md"}, 5) == 2,
+          "ранг: уникальные пути 1,2 — b.md второй")
+    check(fusiondiag.first_rank(hits, {"b.md"}, 1) is None,
+          "ранг: за пределом k эталон не найден")
+
+    c1 = fusiondiag.classify_fusion(3, 1, None)
+    check(c1["direction"] == "down" and c1["best_channel"] == "lexical"
+          and c1["delta"] == 2,
+          "классификация: гибрид 3 при лексике 1 — down", str(c1))
+    c2 = fusiondiag.classify_fusion(2, None, 3)
+    check(c2["direction"] == "up" and c2["best_channel"] == "vector",
+          "классификация: гибрид 2 при векторе 3 — up", str(c2))
+    check(fusiondiag.classify_fusion(1, 1, 1)["direction"] == "unchanged",
+          "классификация: тот же ранг — unchanged")
+    check(fusiondiag.classify_fusion(None, None, None)["direction"] == "unchanged",
+          "классификация: ни один канал не нашёл — unchanged")
+
+    rows = [
+        {"id": "q1", "direction": "down", "lexical_rank": 1, "vector_rank": None,
+         "hybrid_rank": 3, "best_rank": 1},
+        {"id": "q2", "direction": "up", "lexical_rank": None, "vector_rank": 3,
+         "hybrid_rank": 2, "best_rank": 3},
+        {"id": "q3", "direction": "unchanged", "lexical_rank": 1, "vector_rank": 1,
+         "hybrid_rank": 1, "best_rank": 1},
+        {"id": "q4", "direction": "up", "lexical_rank": 4, "vector_rank": None,
+         "hybrid_rank": 3, "best_rank": 4},
+        {"id": "q5", "direction": "unchanged", "lexical_rank": None, "vector_rank": None,
+         "hybrid_rank": None, "best_rank": None},
+    ]
+    summary = fusiondiag.diagnose(rows, k=5)
+    check(summary["n"] == 5 and summary["up"] == 2 and summary["down"] == 1
+          and summary["unchanged"] == 2,
+          "сводка: up=2 down=1 unchanged=2", str((summary["up"], summary["down"], summary["unchanged"])))
+    check(summary["regression_share"] == 0.2 and summary["regression_ids"] == ["q1"],
+          "регрессии: 1/5=0.2 и id назван", str(summary["regression_share"]))
+    check(summary["single_channel_queries"] == ["q1", "q2", "q4"]
+          and summary["only_lexical"] == ["q1", "q4"]
+          and summary["only_vector"] == ["q2"],
+          "каналы: где эталон нашёл только один канал",
+          str(summary["single_channel_queries"]))
+    check(summary["coverage"] == {"lexical": 3, "vector": 2, "hybrid": 4},
+          "покрытие каналов названо", str(summary["coverage"]))
+    check(summary["p_value_sign_ranks"] == 1.0
+          and summary["paired_test"]["up"] == 0 and summary["paired_test"]["down"] == 0
+          and summary["bootstrap"]["delta_pp"] == 0.0,
+          "p-значение по рангам и парный hit@k посчитаны",
+          str((summary["p_value_sign_ranks"], summary["paired_test"], summary["bootstrap"])))
+    decision = summary["decision"]
+    check(decision["change"] is False
+          and decision["weights"] == {"lex": 1.0, "vec": 1.0}
+          and "лексика сильнее" in decision["reason"]
+          and decision["proposed"] == {"lex": 1.2, "vec": 0.8},
+          "решение: веса по умолчанию не меняются, предложение названо по данным",
+          str(decision))
+    no_vec = fusiondiag.diagnose([
+        {"id": "x", "direction": "unchanged", "lexical_rank": 1,
+         "vector_rank": None, "hybrid_rank": 1, "best_rank": 1}])
+    check(no_vec["decision"]["change"] is False
+          and "векторный канал не дал" in no_vec["decision"]["reason"],
+          "без вектора: веса вслепую не меняются", str(no_vec["decision"]))
+
+
+def test_multihop_bridge() -> None:
+    """multi-hop-bridge-second-pass: sourceRecall, второй поиск и отрицательный случай."""
+    from ragraf import multihop
+
+    docs = {
+        "docs/partners.md": "Технобанк — банк-партнёр. Партнёрский тариф уточняется отдельно.",
+        "docs/tariffs.md": "Тариф для партнёров: 1%.",
+        "docs/limit.md": "Лимит снятия наличных — 500 BYN.",
+    }
+
+    def terms(text):
+        return {word[:5] for word in multihop._content_words(text)}
+
+    def search(query, limit=3):
+        words = terms(query)
+        out = []
+        for path, text in docs.items():
+            overlap = len(words & terms(text))
+            if overlap:
+                out.append((overlap, path, text))
+        out.sort(key=lambda item: (-item[0], item[1]))
+        return [{"path": p, "snippet": t, "start_line": 1} for _, p, t in out[:limit]]
+
+    q = "какой тариф снятия в банкомате Технобанка?"
+    first = search(q, limit=1)
+    cov0 = multihop.source_recall(["docs/partners.md", "docs/tariffs.md"], first)
+    check(cov0["recall"] == 0.5 and cov0["all"] is False
+          and cov0["missing"] == ["docs/tariffs.md"],
+          "sourceRecall: найден один из двух — 0.5, all=false", str(cov0))
+    check(multihop.source_recall(["docs/partners.md"], first)["all"] is True,
+          "sourceRecall: один обязательный источник найден — all=true")
+    queries = multihop.bridge_queries(q, first)
+    check(bool(queries) and "Технобанк" in queries[0]
+          and "партнёр" in queries[0].lower(),
+          "мост: сущность и отношение из первого пассажа", str(queries))
+    res = multihop.second_pass_search(
+        q, first, search, required_sources=["docs/partners.md", "docs/tariffs.md"])
+    check(res["triggered"] is True and res["sufficient"] is True
+          and res["source_recall_after"]["all"] is True
+          and res["source_recall_after"]["recall"] == 1.0,
+          "второй проход: оба источника найдены", str(res)[:260])
+    check(res["hits"][0] is first[0] and res["bridge_preserved"] is True,
+          "мостовой пассаж первого прохода не потерян и остаётся первым")
+    single_first = search("какой лимит снятия наличных?", limit=1)
+    single = multihop.second_pass_search(
+        "какой лимит снятия наличных?", single_first, search,
+        required_sources=["docs/limit.md"])
+    check(single["triggered"] is False and single["sufficient"] is True
+          and single["hits"] == single_first,
+          "одно-страничный вопрос: второй проход не запущен, точность не ухудшена",
+          str(single)[:200])
+    no_bridge = multihop.second_pass_search(
+        "сколько стоит обслуживание карты?", [{"path": "docs/card.md",
+                                               "snippet": "обслуживание карты 5 BYN"}],
+        search)
+    check(no_bridge["triggered"] is False and no_bridge["new_hits"] == [],
+          "без моста: второй проход не запущен", str(no_bridge)[:180])
+    questions = [
+        {"id": "mh", "required_sources": ["docs/partners.md", "docs/tariffs.md"]},
+        {"id": "sp", "required_sources": ["docs/limit.md"]},
+    ]
+    ev = multihop.evaluate_source_recall(questions, {"mh": res["hits"],
+                                                      "sp": single_first})
+    check(ev["n"] == 2 and ev["all_sources_questions"] == 2
+          and ev["all_sources_share"] == 1.0 and ev["mean_recall"] == 1.0,
+          "метрика набора: все обязательные источники в контексте", str(ev)[:220])
+
+
+test_fusion_tax()
+test_multihop_bridge()
+
 print()
 print(f"итог: пройдено {PASS}, провалено {FAIL}")
 raise SystemExit(0 if FAIL == 0 else 1)

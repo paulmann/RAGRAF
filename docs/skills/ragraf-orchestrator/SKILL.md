@@ -104,20 +104,54 @@ description: Центральный оркестратор RAGRAF для пар�
 
 ## 8. Релиз-инженер
 
-1. `python tests/test_coordination.py`, `test_coordination_exclude.py`,
-   `test_gate_claims.py`, `test_editions.py`.
-2. `pwsh -NoLogo -NoProfile -NonInteractive -File tools/Invoke-ProjectDoctrine.ps1`
-   — 0 ошибок, 0 предупреждений.
-3. `python tools/release/build_release.py` →
-   `python tools/release/verify_release.py` →
-   `python tools/release/gate_release.py`.
-4. Проверить `editions_report.py`: у каждого файла есть место; `.blocked`
-   исключён манифестом.
-5. Установка: `--version` и `edition` называют выпуск; `check` — «сумма
-   совпадает»; `ensure` на следующий день — `actual`, а не `reindexed`;
-   `server status` не содержит живого сервера с чужим отпечатком; MCP отвечает
-   `code_stale: false`; DSH перезапущен после установки плагина.
-6. Отчёт: что задеплоено, команды, проверки, откат, риск.
+Рабочий чек-лист (после аудита 0.42.0; полный регламент —
+`docs/03_implementation/RELEASE-PIPELINE.md`, раздел «Регламент выпуска
+(после 0.42.0)»).
+
+1. **Предполёт:** с самого начала `PYTHONUTF8=1` и `PYTHONIOENCODING=utf-8`;
+   `cycle_guard.py --task "выпуск"` (0 — свободно, 10 — ждать/не публиковать,
+   11/12 — назвать run и продолжить; код 1 после правки A1 значит, что задачи
+   правда нет); `.blocked`; `ensure` до `actual`; версия; чистота клонов; пин
+   контракта (`agreed`/`none`).
+2. **Полный прогон:** `check_all --group core` — после A2/A3 самодостаточен
+   (UTF-8 детям, пароль PostgreSQL из настоящего `catalog/`). Любой провал —
+   стоп и разбор; средовый провал — перезапустить файл отдельно и приложить
+   вывод в отчёт, не выдавать за зелёное.
+3. **Порядок Community:** `publish_release.py --stage --out $outComm --clone
+   <клон> --version $ver` → `verify_release.py --tree $outComm` →
+   `gate_release.py --previous $prevPins` (с `RAGRAF_PUBLICATION_CLONE`) →
+   `publish_release.py --release --out $outComm --clone <клон> --version $ver
+   --notes-file .work\notes-<ver>-en.md --message "release: <ver> — <суть>"
+   [--title "RAGRAF <ver> — <суть>"]`. `--stage` обязателен ДО гейта: таблица
+   источников должна называть голову публикации, иначе `check_sources_lag` —
+   «…не эта сборка». `--stage` правит живой `RELEASE-SOURCES.md`; после него
+   доктрина, `check_line_refs.py` и числовые проверки обязаны быть зелёными на
+   итоговом состоянии дерева (повтори, если документ менялся). `--title` по
+   умолчанию — первая строка заметок, `--notes-file` проверяется до мутации.
+4. **Логи:** каждый долгий/ключевой шаг — в `.work\logs\<шаг>.log`
+   (`check_all_core.log`, `doctrine.log`, `gate_community.log`,
+   `publish_community.log`, `gate_enterprise.log`, `check_pro_delivery.log`,
+   `publish_enterprise.log`, `post_release.log`); перечислить файлы в отчёте.
+5. **Полночь/дата реестра:** если прогон перешёл через 00:00 —
+   `registry_line.py --write`, `ensure` до устойчивого `actual`,
+   `registry_line.py --verify --strict`, `gate_release.py --check-numbers`,
+   доктрина заново; назвать в отчёте датный дрейф и перезапускался ли
+   `check_all`.
+6. **Карточки очереди:** перед отчётом сверить ВСЕ карточки, чьи доработки
+   вошли в выпуск (раздел CHANGELOG + slug): `get` каждой; требуется
+   `status=done` и `impl.release == <ver>`. `done` с чужим release →
+   `reopen` → `close` с новым release/summary/tests/commit (`close` уже
+   закрытой карточки — no-op); `planned` → закрыть; `partial` с
+   остатком-публикацией → reopen+close; карточки с внешним остатком не
+   трогать; `done` без release — комментарий. В отчёт — таблица
+   «карточка — status — release».
+7. **Установка и DSH:** `--version`/`edition` называют выпуск; `check` —
+   «сумма совпадает»; `ensure` на следующий день — `actual`; `server status`
+   без чужого отпечатка; MCP `code_stale: false`; `install_dsh_plugin.py check
+   --profile desktop` — код 0, дерево профиля совпадает; после установки
+   плагина DSH перезапускает владелец.
+8. **Отчёт:** что задеплоено, команды, проверки, откат, риск; что осталось
+   открытым и что нужно от владельца.
 
 ## 9. Шаблон задания подагенту
 

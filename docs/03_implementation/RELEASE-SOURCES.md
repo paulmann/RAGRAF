@@ -7,8 +7,8 @@
 в таком состоянии теряла обвязку целиком — и заметить это можно было только
 сверкой, которой до сих пор никто не делал.
 
-**Публичный `main` на момент сверки:** `6cb137671ae40b40a500867040debf0086496796`
-(2026-12-31, «release: 0.13.11 — обновление без окна недоступности, диагностика как проверка»),
+**Публичный `main` на момент сверки:** `531d635d6d30b8ae17c8925c0ef9177fe042a179`
+(2027-01-01, «release: 0.42.0»),
 репозиторий https://github.com/paulmann/RAGRAF, клон публикации вне живого дерева
 (`git clone`, затем
 `git fetch origin`, `git rev-parse origin/main`, `git archive origin/main`).
@@ -78,7 +78,7 @@
 > НЕ отправлялся, и строка честно говорила «не совпадает с main».
 
 > **Изменение 26.10.2026 (этап И19).** Выпуск 0.4.0 опубликован: голова
-> `6cb137671ae40b40a500867040debf0086496796`, тег `v0.4.0` на ней же. Строки
+> `531d635d6d30b8ae17c8925c0ef9177fe042a179`, тег `v0.4.0` на ней же. Строки
 > `community/EULA.md`, `community/CHANGELOG.md`, `community/CITATION.cff` и
 > `community/ROADMAP.md` пересчитаны на этой голове — все четыре теперь «да»,
 > расхождений в таблице нет. Таблица, оставленная на прежней голове, была бы
@@ -104,7 +104,7 @@
 > исходному тексту (`"reindex latency"` в немецком и испанском). Сверх того в каждом
 > переводе обновлены числа собственного индекса RAGRAF (869 файлов, 5 227 узлов,
 > 68 845 рёбер — запись `rev-0415`).
-> Изменение опубликовано, и таблица пересчитана на голове публикации `6cb137671ae40b40a500867040debf0086496796`: хэш в
+> Изменение опубликовано, и таблица пересчитана на голове публикации `531d635d6d30b8ae17c8925c0ef9177fe042a179`: хэш в
 > дереве равен хэшу `main`, признак — «да».
 
 > **Изменение 27.10.2026 (этап И31).** Пять переводов README изменены в живом
@@ -211,47 +211,47 @@ N корпусов, M проиндексированы» переписана г
 
 | файл в дереве | источник (URL + коммит) | sha256 в публичном main | sha256 в дереве | совпадает | путь в поставке |
 |---|---|---|---|---|---|
-| community/CHANGELOG.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/CHANGELOG.md | 101d31c36530cd1d43cbd32bf5ddfc5eeedb753f05e597b4c0bbcbbba729e549 | 5c2fe1c492c4eb5339c5df4c7e2647cc44bb3db6f30337b588401e01b9761a91 | нет | CHANGELOG.md |
-| community/CHANGELOG.ru.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/CHANGELOG.md | c0ddd408460620c363f316b8e7c244a9643939e9212eccd47425af53774c889f | 17d57b9babe3ffa03b94622764dde164ce5b3973cb4baa58342e841aa7ece978 | нет | CHANGELOG.ru.md |
-| community/CITATION.cff | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/CITATION.cff | 2349b54eb9b9c9560435cac2cefadee270677b972ed8fcd3029d05b1fc0fe9cf | 7f82519b0467d51385f0bfff65a25bf0563043a2d87ba87d62b544039b9460e2 | нет | CITATION.cff |
-| community/CODE_OF_CONDUCT.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/CODE_OF_CONDUCT.md | 34596ad809e62b3c5a0f9cfb3106c971c21b4f145b18c7e70704959d6996b580 | 34596ad809e62b3c5a0f9cfb3106c971c21b4f145b18c7e70704959d6996b580 | да | CODE_OF_CONDUCT.md |
-| community/CONTRIBUTING.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/CONTRIBUTING.md | 4702989e9f57c205f752d6e5977b692316fae0fa4c61c32355d5289e05d98689 | 4702989e9f57c205f752d6e5977b692316fae0fa4c61c32355d5289e05d98689 | да | CONTRIBUTING.md |
-| community/install.ps1 | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/install.ps1 | 5a55c8d88ba70066e43147d9b772d98352f46ca82a88ef18a2d8ada71509e8e0 | 5a55c8d88ba70066e43147d9b772d98352f46ca82a88ef18a2d8ada71509e8e0 | да | install.ps1 |
-| community/mkdocs.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/mkdocs.yml | fafbfabe326de2139b7075cc831c358729070a28f0e1b90baa26dbf8bcd4a0e4 | fafbfabe326de2139b7075cc831c358729070a28f0e1b90baa26dbf8bcd4a0e4 | да | mkdocs.yml |
-| community/README.de.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/README.de.md | 4851f7120c46a74af622bcd2f5959172aba2d1f8fbef76a17fee1204923c7aed | 30135e9d7e14f54257eceeb5d438687e822341ee73ff8b2345596d457c5beb44 | нет | README.de.md |
-| community/README.es.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/README.es.md | 93be5e31bfdf1c743032d1c36570217de659e1a016dbd1f8ef1b312f53173380 | ec1916a226922d585ed777c7844cc37e9b1611adccfd0b615979f2231ec89d39 | нет | README.es.md |
-| community/README.hi.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/README.hi.md | f2a84ecd66f0bfa675cc68c1688589e0144f513eacc0bc572ffaea0fcab97586 | 5feedf4b8d0b082d4f867f9603d51602e189a1a407d832a6ada1ecc2166736f1 | нет | README.hi.md |
-| community/README.zh.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/README.zh.md | 132933f9d2d2ab529f6969bdf38c05805468b188fd147e69cfd0759ca06ff457 | 5abac136f699bd56e91ae7edfa57fc092d89d5b7560b944d8b12dd91ecaa4933 | нет | README.zh.md |
-| community/README.ru.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/README.ru.md | 0f9aac55e9da32b3c8c36933f152a51ca546a1be2af1abcbbe973006cdde5df5 | 36705f7c8cde3e4506efae113e5f6d13419d3bd342be24328277b8ac8d65bfb4 | нет | README.ru.md |
-| community/EULA.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/EULA.md | 9ea4c2d32085829185e12879e6b604e88ad131a9059702c0e65b64eb54e7f6e6 | 9ea4c2d32085829185e12879e6b604e88ad131a9059702c0e65b64eb54e7f6e6 | да | EULA.md |
-| community/ROADMAP.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/ROADMAP.md | d56c0d432f54c4a239444113c9f4c30b87d4f545781fe2f3a89ac6052d68a780 | d56c0d432f54c4a239444113c9f4c30b87d4f545781fe2f3a89ac6052d68a780 | да | ROADMAP.md |
-| community/SECURITY.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/SECURITY.md | 0b51d9c0e2426621812f0e20d7fcd83b332b4413c9b798060441b480cf5a1361 | 0b51d9c0e2426621812f0e20d7fcd83b332b4413c9b798060441b480cf5a1361 | да | SECURITY.md |
-| community/.github/dependabot.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/dependabot.yml | 37360b6fa679b5639b08465c684bca8d86c56f9cdf5b1e8c9dd3e1d813f79532 | 37360b6fa679b5639b08465c684bca8d86c56f9cdf5b1e8c9dd3e1d813f79532 | да | .github/dependabot.yml |
-| community/.github/PULL_REQUEST_TEMPLATE.md | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/PULL_REQUEST_TEMPLATE.md | 30c5a2c60f7d1933b201b326d55ce6955aad46457d3d65503c9b666706ab82b0 | 30c5a2c60f7d1933b201b326d55ce6955aad46457d3d65503c9b666706ab82b0 | да | .github/PULL_REQUEST_TEMPLATE.md |
-| community/.github/release.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/release.yml | 48c9059c309e7e04177c3e649c02ff3aa5b93b0045a55eff3998004e4356560c | 48c9059c309e7e04177c3e649c02ff3aa5b93b0045a55eff3998004e4356560c | да | .github/release.yml |
-| community/.github/ISSUE_TEMPLATE/config.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/ISSUE_TEMPLATE/config.yml | 1895bba8dcfcff0e80ca3c81bef8351d6f4bf47878ce3edd74a2c4933552e469 | 1895bba8dcfcff0e80ca3c81bef8351d6f4bf47878ce3edd74a2c4933552e469 | да | .github/ISSUE_TEMPLATE/config.yml |
-| community/.github/ISSUE_TEMPLATE/defect-report.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/ISSUE_TEMPLATE/defect-report.yml | abab94c9ded87699c6046f527486ff84c0abb6d1df8c7f3447baeb25f58fc2a6 | abab94c9ded87699c6046f527486ff84c0abb6d1df8c7f3447baeb25f58fc2a6 | да | .github/ISSUE_TEMPLATE/defect-report.yml |
-| community/.github/ISSUE_TEMPLATE/doc-divergence.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/ISSUE_TEMPLATE/doc-divergence.yml | 743c9e238dcaaa3eb10f4739a53f7ec7cab43d81ff3c1d93adfab768adcf3aff | 743c9e238dcaaa3eb10f4739a53f7ec7cab43d81ff3c1d93adfab768adcf3aff | да | .github/ISSUE_TEMPLATE/doc-divergence.yml |
-| community/.github/workflows/ci.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/workflows/ci.yml | 334b53a10dd3956e2e6e5e1a94df2bbb1fa8defc22fc6ef5f04be586b128659f | 334b53a10dd3956e2e6e5e1a94df2bbb1fa8defc22fc6ef5f04be586b128659f | да | .github/workflows/ci.yml |
-| community/.github/workflows/codeql.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/workflows/codeql.yml | 649f325b7abf10653814b5626038ec2149aa3ed1eee49867bed88ba72307a32f | 649f325b7abf10653814b5626038ec2149aa3ed1eee49867bed88ba72307a32f | да | .github/workflows/codeql.yml |
-| community/.github/workflows/pages.yml | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/.github/workflows/pages.yml | 236d216a11dcdc37bea51c475af8d4b15638845360afe0477c1c84080e9c7d75 | 236d216a11dcdc37bea51c475af8d4b15638845360afe0477c1c84080e9c7d75 | да | .github/workflows/pages.yml |
-| scripts/install.ps1 | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/scripts/install.ps1 | f6cee5d8bb7f98039c297b578cc86c15fb439e14ed2206289d63382031be5996 | f6cee5d8bb7f98039c297b578cc86c15fb439e14ed2206289d63382031be5996 | да | scripts/install.ps1 |
-| scripts/ragraf.ps1 | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/scripts/ragraf.ps1 | f7dbe0bb262b92456945a7863e6263bce3b4678f1cb04ae5f9e81c6a05488813 | f7dbe0bb262b92456945a7863e6263bce3b4678f1cb04ae5f9e81c6a05488813 | да | scripts/ragraf.ps1 |
-| scripts/install-joern.ps1 | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/scripts/install-joern.ps1 | c3ebcf0e2c344b95e1fc1d9c3f60937ac87fe6fac7d76351683c8b8faf4f8a27 | c3ebcf0e2c344b95e1fc1d9c3f60937ac87fe6fac7d76351683c8b8faf4f8a27 | да | scripts/install-joern.ps1 |
-| scripts/PSScriptAnalyzerSettings.psd1 | https://github.com/paulmann/RAGRAF/blob/6cb137671ae40b40a500867040debf0086496796/scripts/PSScriptAnalyzerSettings.psd1 | dd5fbe1cb5be2fa1bc9ca6f9fc5b45b3b1ec40cecb452ae5b2d938c6c9473657 | dd5fbe1cb5be2fa1bc9ca6f9fc5b45b3b1ec40cecb452ae5b2d938c6c9473657 | да | scripts/PSScriptAnalyzerSettings.psd1 |
+| community/CHANGELOG.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/CHANGELOG.md | 5c2fe1c492c4eb5339c5df4c7e2647cc44bb3db6f30337b588401e01b9761a91 | 6441ee53f93b8eab776d266ed13cdfb9b887224404d5d5d7cb11b8e8b121daf5 | нет | CHANGELOG.md |
+| community/CHANGELOG.ru.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/CHANGELOG.md | 17d57b9babe3ffa03b94622764dde164ce5b3973cb4baa58342e841aa7ece978 | 7b2513d5b8cc1943d89feec1711f72fd7191e3ab341590590d06d5496625f332 | нет | CHANGELOG.ru.md |
+| community/CITATION.cff | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/CITATION.cff | 7f82519b0467d51385f0bfff65a25bf0563043a2d87ba87d62b544039b9460e2 | 0e612bf5467352a616fc3e218f7bb468043aba8e19472f18874581bda7e98ee5 | нет | CITATION.cff |
+| community/CODE_OF_CONDUCT.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/CODE_OF_CONDUCT.md | 34596ad809e62b3c5a0f9cfb3106c971c21b4f145b18c7e70704959d6996b580 | 34596ad809e62b3c5a0f9cfb3106c971c21b4f145b18c7e70704959d6996b580 | да | CODE_OF_CONDUCT.md |
+| community/CONTRIBUTING.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/CONTRIBUTING.md | 4702989e9f57c205f752d6e5977b692316fae0fa4c61c32355d5289e05d98689 | 4702989e9f57c205f752d6e5977b692316fae0fa4c61c32355d5289e05d98689 | да | CONTRIBUTING.md |
+| community/install.ps1 | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/install.ps1 | 5a55c8d88ba70066e43147d9b772d98352f46ca82a88ef18a2d8ada71509e8e0 | 5a55c8d88ba70066e43147d9b772d98352f46ca82a88ef18a2d8ada71509e8e0 | да | install.ps1 |
+| community/mkdocs.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/mkdocs.yml | fafbfabe326de2139b7075cc831c358729070a28f0e1b90baa26dbf8bcd4a0e4 | fafbfabe326de2139b7075cc831c358729070a28f0e1b90baa26dbf8bcd4a0e4 | да | mkdocs.yml |
+| community/README.de.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/README.de.md | 30135e9d7e14f54257eceeb5d438687e822341ee73ff8b2345596d457c5beb44 | 69fe1a6018f7424314e285999c33c30139114ce204610546010f88aa324734a3 | нет | README.de.md |
+| community/README.es.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/README.es.md | ec1916a226922d585ed777c7844cc37e9b1611adccfd0b615979f2231ec89d39 | 740dddefcd7dc750a2cf921d9ed8b0f0700a3d5f62ba93c70a4c5515888829c7 | нет | README.es.md |
+| community/README.hi.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/README.hi.md | 5feedf4b8d0b082d4f867f9603d51602e189a1a407d832a6ada1ecc2166736f1 | 2a7e65418648dfe7b731d0cce44838323eb44c820bc8de1fff0561ae27e4e54b | нет | README.hi.md |
+| community/README.zh.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/README.zh.md | 5abac136f699bd56e91ae7edfa57fc092d89d5b7560b944d8b12dd91ecaa4933 | 384dca1352bf1199b9a21526780c69054335485a0b9320f2fcb4ace03b9dbbcb | нет | README.zh.md |
+| community/README.ru.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/README.ru.md | 36705f7c8cde3e4506efae113e5f6d13419d3bd342be24328277b8ac8d65bfb4 | 76826f06d527a76e402c2e7ef9979821bf50d0a39562f7bbca9c39e5a9ddf379 | нет | README.ru.md |
+| community/EULA.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/EULA.md | 9ea4c2d32085829185e12879e6b604e88ad131a9059702c0e65b64eb54e7f6e6 | 9ea4c2d32085829185e12879e6b604e88ad131a9059702c0e65b64eb54e7f6e6 | да | EULA.md |
+| community/ROADMAP.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/ROADMAP.md | d56c0d432f54c4a239444113c9f4c30b87d4f545781fe2f3a89ac6052d68a780 | d56c0d432f54c4a239444113c9f4c30b87d4f545781fe2f3a89ac6052d68a780 | да | ROADMAP.md |
+| community/SECURITY.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/SECURITY.md | 0b51d9c0e2426621812f0e20d7fcd83b332b4413c9b798060441b480cf5a1361 | 0b51d9c0e2426621812f0e20d7fcd83b332b4413c9b798060441b480cf5a1361 | да | SECURITY.md |
+| community/.github/dependabot.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/dependabot.yml | 37360b6fa679b5639b08465c684bca8d86c56f9cdf5b1e8c9dd3e1d813f79532 | 37360b6fa679b5639b08465c684bca8d86c56f9cdf5b1e8c9dd3e1d813f79532 | да | .github/dependabot.yml |
+| community/.github/PULL_REQUEST_TEMPLATE.md | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/PULL_REQUEST_TEMPLATE.md | 30c5a2c60f7d1933b201b326d55ce6955aad46457d3d65503c9b666706ab82b0 | 30c5a2c60f7d1933b201b326d55ce6955aad46457d3d65503c9b666706ab82b0 | да | .github/PULL_REQUEST_TEMPLATE.md |
+| community/.github/release.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/release.yml | 48c9059c309e7e04177c3e649c02ff3aa5b93b0045a55eff3998004e4356560c | 48c9059c309e7e04177c3e649c02ff3aa5b93b0045a55eff3998004e4356560c | да | .github/release.yml |
+| community/.github/ISSUE_TEMPLATE/config.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/ISSUE_TEMPLATE/config.yml | 1895bba8dcfcff0e80ca3c81bef8351d6f4bf47878ce3edd74a2c4933552e469 | 1895bba8dcfcff0e80ca3c81bef8351d6f4bf47878ce3edd74a2c4933552e469 | да | .github/ISSUE_TEMPLATE/config.yml |
+| community/.github/ISSUE_TEMPLATE/defect-report.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/ISSUE_TEMPLATE/defect-report.yml | abab94c9ded87699c6046f527486ff84c0abb6d1df8c7f3447baeb25f58fc2a6 | abab94c9ded87699c6046f527486ff84c0abb6d1df8c7f3447baeb25f58fc2a6 | да | .github/ISSUE_TEMPLATE/defect-report.yml |
+| community/.github/ISSUE_TEMPLATE/doc-divergence.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/ISSUE_TEMPLATE/doc-divergence.yml | 743c9e238dcaaa3eb10f4739a53f7ec7cab43d81ff3c1d93adfab768adcf3aff | 743c9e238dcaaa3eb10f4739a53f7ec7cab43d81ff3c1d93adfab768adcf3aff | да | .github/ISSUE_TEMPLATE/doc-divergence.yml |
+| community/.github/workflows/ci.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/workflows/ci.yml | 334b53a10dd3956e2e6e5e1a94df2bbb1fa8defc22fc6ef5f04be586b128659f | 334b53a10dd3956e2e6e5e1a94df2bbb1fa8defc22fc6ef5f04be586b128659f | да | .github/workflows/ci.yml |
+| community/.github/workflows/codeql.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/workflows/codeql.yml | 649f325b7abf10653814b5626038ec2149aa3ed1eee49867bed88ba72307a32f | 649f325b7abf10653814b5626038ec2149aa3ed1eee49867bed88ba72307a32f | да | .github/workflows/codeql.yml |
+| community/.github/workflows/pages.yml | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/.github/workflows/pages.yml | 236d216a11dcdc37bea51c475af8d4b15638845360afe0477c1c84080e9c7d75 | 236d216a11dcdc37bea51c475af8d4b15638845360afe0477c1c84080e9c7d75 | да | .github/workflows/pages.yml |
+| scripts/install.ps1 | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/scripts/install.ps1 | f6cee5d8bb7f98039c297b578cc86c15fb439e14ed2206289d63382031be5996 | f6cee5d8bb7f98039c297b578cc86c15fb439e14ed2206289d63382031be5996 | да | scripts/install.ps1 |
+| scripts/ragraf.ps1 | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/scripts/ragraf.ps1 | f7dbe0bb262b92456945a7863e6263bce3b4678f1cb04ae5f9e81c6a05488813 | f7dbe0bb262b92456945a7863e6263bce3b4678f1cb04ae5f9e81c6a05488813 | да | scripts/ragraf.ps1 |
+| scripts/install-joern.ps1 | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/scripts/install-joern.ps1 | c3ebcf0e2c344b95e1fc1d9c3f60937ac87fe6fac7d76351683c8b8faf4f8a27 | c3ebcf0e2c344b95e1fc1d9c3f60937ac87fe6fac7d76351683c8b8faf4f8a27 | да | scripts/install-joern.ps1 |
+| scripts/PSScriptAnalyzerSettings.psd1 | https://github.com/paulmann/RAGRAF/blob/531d635d6d30b8ae17c8925c0ef9177fe042a179/scripts/PSScriptAnalyzerSettings.psd1 | dd5fbe1cb5be2fa1bc9ca6f9fc5b45b3b1ec40cecb452ae5b2d938c6c9473657 | dd5fbe1cb5be2fa1bc9ca6f9fc5b45b3b1ec40cecb452ae5b2d938c6c9473657 | да | scripts/PSScriptAnalyzerSettings.psd1 |
 
 > **Изменение 27.10.2026 (этап И29).** Пять переводов README изменены в живом
 > дереве после переноса из публичного `main`: в каждом обновлены числа собственного
 > индекса RAGRAF (867 файлов, 5 212 узлов, 68 580 рёбер — запись `rev-0411`), больше
 > ничего.
 > Изменение опубликовано, и таблица пересчитана на голове публикации
-> `6cb137671ae40b40a500867040debf0086496796`: хэш в дереве равен хэшу `main`, признак — «да».
+> `531d635d6d30b8ae17c8925c0ef9177fe042a179`: хэш в дереве равен хэшу `main`, признак — «да».
 
 > **Изменение 27.10.2026 (этап И28).** Пять переводов README изменены в живом
 > дереве после переноса из публичного `main`: в каждом обновлены числа собственного
 > индекса RAGRAF (865 файлов, 5 191 узел, 68 311 рёбер — запись `rev-0407`), больше
 > ничего. Изменение опубликовано, и таблица пересчитана на голове публикации
-> `6cb137671ae40b40a500867040debf0086496796`: хэш в дереве равен хэшу `main`, признак — «да».
+> `531d635d6d30b8ae17c8925c0ef9177fe042a179`: хэш в дереве равен хэшу `main`, признак — «да».
 
 > **Изменение 29.12.2026.** community/.github/ISSUE_TEMPLATE/config.yml изменён в живом
 > дереве после переноса из публичного main: описание формы предложения идеи больше не
@@ -404,7 +404,7 @@ Community / Pro / Enterprise вместо формулировки BUSL-1.1 с �
 27.10.2026: 33 проверки, 0 ошибок, 0 предупреждений.
 
 **Публикация этапа И27 (27.10.2026).** Голова
-`6cb137671ae40b40a500867040debf0086496796` — «этап И27 — терминология переводов объявлена
+`531d635d6d30b8ae17c8925c0ef9177fe042a179` — «этап И27 — терминология переводов объявлена
 данными и проверяется»; тег не ставился, выпуск версии не объявлялся. Пять
 переводов `README.{de,es,hi,ru,zh}.md` изменились правкой ОДНОГО слова в каждом
 месте (термин `stale` приведён к каноническому варианту: «устаревший», «veraltet»,
@@ -730,7 +730,7 @@ es 1, hi 1, zh 2). Свойство не выполнялось, и замети
 | `scripts/install-joern.ps1` | 5 314 Б, 137 строк, 1 функция | 20 431 Б, 425 строк, 6 функций | живая версия качает архив Joern без проверки SHA-256 и не восстанавливает `JAVA_HOME`/`PATH` — то есть ставит сторонний бинарник без проверки целостности |
 | `scripts/PSScriptAnalyzerSettings.psd1` | отсутствовал | 1 594 Б | на файл ссылается шаг PSScriptAnalyzer в `ci.yml` (`-Settings scripts/PSScriptAnalyzerSettings.psd1`); без него CI публикуемого дерева падал бы на отсутствующем файле настроек |
 
-Источник — публичный `main`, коммит `6cb137671ae40b40a500867040debf0086496796`:
+Источник — публичный `main`, коммит `531d635d6d30b8ae17c8925c0ef9177fe042a179`:
 файлы скачаны по адресу коммита, хэши совпали с копиями в старой сборочной копии
 (`.staging/release-v0.2/RAGRAF/scripts/`), то есть снимок 14.10 для этих трёх
 файлов был верен. Прежние версии сохранены:
@@ -776,7 +776,7 @@ MIT/PolyForm. Проверено разбором парсером PowerShell (0
 ```powershell
 git clone --depth 50 https://github.com/paulmann/RAGRAF.git $sbx
 git -C $sbx fetch origin --depth 50
-git -C $sbx rev-parse origin/main        # 6cb137671ae40b40a500867040debf0086496796
+git -C $sbx rev-parse origin/main        # 531d635d6d30b8ae17c8925c0ef9177fe042a179
 
 # хэши источника и приёмника
 Get-FileHash <файл> -Algorithm SHA256

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import builtins
 import pathlib
+import re
 import sys
 import tempfile
 
@@ -241,6 +242,78 @@ with tempfile.TemporaryDirectory(prefix="ragraf-docs-") as tmp:
         builtins.__import__ = real_import
     check(got.status == "unavailable", "без pypdf — unavailable, не исключение", got.status)
     check("pypdf" in got.reason, "подсказка про установку есть", got.reason)
+
+    print()
+    print("=" * 78)
+    print("6c. PDF-СЕТКА: СТРОКА ТАБЛИЦЫ, ВАЛЮТА, СНОСКА, КРАЙ СТРАНИЦЫ")
+    print("=" * 78)
+    try:
+        import pymupdf as fitz  # type: ignore
+    except Exception:
+        import fitz  # type: ignore
+    grid_doc = fitz.open()
+    page1 = grid_doc.new_page(width=400, height=240)
+    font_file = r"C:\Windows\Fonts\arial.ttf"
+
+    def put(page, x, y, text, size=10):
+        page.insert_text((x, y), text, fontsize=size,
+                         fontname="F0", fontfile=font_file)
+
+    shape = page1.new_shape()
+    for y in (30, 50, 70, 90):
+        shape.draw_line((20, y), (380, y))
+    for x in (20, 90, 280, 380):
+        shape.draw_line((x, 30), (x, 90))
+    shape.finish(color=(0, 0, 0), width=1)
+    shape.commit()
+    for x, label in ((25, "Пункт"), (95, "Услуга"), (285, "RUB")):
+        put(page1, x, 45, label)
+    put(page1, 25, 65, "8.20.2")
+    put(page1, 95, 65, "Снятие в банкоматах банков-партнеров")
+    put(page1, 285, 65, "1% (минимум 4,50 BYN)")
+    put(page1, 315, 62, "2", size=6)  # надстрочная сноска
+    put(page1, 25, 85, "8.20.3")
+    put(page1, 95, 85, "Перевод")
+    put(page1, 285, 85, "—")
+    put(page1, 405, 45, "OUTSIDE-EDGE")
+    page2 = grid_doc.new_page(width=400, height=240)
+    shape = page2.new_shape()
+    for y in (30, 50, 70):
+        shape.draw_line((20, y), (380, y))
+    for x in (20, 90, 280, 380):
+        shape.draw_line((x, 30), (x, 70))
+    shape.finish(color=(0, 0, 0), width=1)
+    shape.commit()
+    put(page2, 25, 45, "8.20.4")
+    put(page2, 95, 45, "Обслуживание")
+    put(page2, 285, 45, "—")
+    grid_path = base / "grid.pdf"
+    grid_doc.save(str(grid_path))
+    grid_doc.close()
+    got = documents.extract(grid_path)
+    lines = got.text.splitlines()
+    row = [line for line in lines if "8.20.2" in line]
+    check(got.status == "ok", "PDF-сетка открыта", got.reason)
+    check("--- page 1 ---" in got.text and "--- page 2 ---" in got.text,
+          "маркеры страниц сохранены", got.text[:120])
+    check(len(row) == 1 and "Снятие в банкоматах банков-партнеров" in row[0]
+          and "4,50 BYN" in row[0],
+          "строка 8.20.2 собрана в один блок с названием и ценой", str(row)[:200])
+    check("RUB: 1%" in row[0], "валюта из шапки приписана значению", str(row)[:200])
+    check("OUTSIDE-EDGE" not in got.text, "слово за краем страницы отсечено")
+    check(not re.search(r"1%\s*2", got.text),
+          "надстрочная сноска не превратилась в 2 после 1%", got.text[:300])
+    dash_row = [line for line in lines if "8.20.3" in line]
+    check(bool(dash_row) and "RUB: —" in dash_row[0],
+          "прочерк получил валюту шапки (RUB: —)", str(dash_row)[:160])
+    cont = [line for line in lines if "8.20.4" in line]
+    check(bool(cont) and "RUB: —" in cont[0]
+          and any("Пункт" in line and "RUB" in line for line in lines),
+          "шапка перенесена на следующую страницу и валюта применена",
+          str(cont)[:160])
+    check(any("8.20.2" in line for line in lines)
+          and lines.index(row[0]) == next(i for i, line in enumerate(lines) if "8.20.2" in line),
+          "path:line: строка таблицы адресуется одной строкой текста")
 
 print()
 print("=" * 78)

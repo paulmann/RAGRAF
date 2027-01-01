@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import importlib.util
 import os
 import pathlib
 import shutil
@@ -79,6 +80,67 @@ def main() -> int:
         check("несуществующий архив — отказ окружения", code == 2, f"код {code}: {output[-200:]}")
         check("причина названа: архива нет", "архива нет" in output, output[-200:])
         check("голова всё ещё та же", git(clone, "rev-parse", "HEAD") == head_before)
+
+        # Заметок нет: отказ окружения ДО мутации (аудит 0.42.0, п. E).
+        any_archive = sandbox / "dummy.zip"
+        any_archive.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+        code, output = publish(tree, clone, "--archive", str(any_archive))
+        check("без заметок — отказ окружения (код 2)", code == 2,
+              f"код {code}: {output[-200:]}")
+        check("причина названа: без --notes-file",
+              "без --notes-file" in output or "файла заметок нет" in output,
+              output[-200:])
+        check("голова клона не сдвинулась (заметки)", git(clone, "rev-parse", "HEAD") == head_before)
+        check("файл сборки в клон не скопирован (заметки)", not (clone / "new.txt").exists())
+        check("тегов не появилось (заметки)", git(clone, "tag", "--list") == tags_before)
+
+        # Несуществующий файл заметок — тот же отказ до мутации.
+        code, output = publish(tree, clone, "--archive", str(any_archive),
+                               "--notes-file", str(sandbox / "нет-заметок.md"))
+        check("несуществующий --notes-file — отказ окружения", code == 2,
+              f"код {code}: {output[-200:]}")
+        check("причина названа: файла заметок нет", "файла заметок нет" in output, output[-200:])
+        check("голова всё ещё та же (нет заметок)", git(clone, "rev-parse", "HEAD") == head_before)
+
+        # Заголовок релиза: явный --title, первая строка заметок, значение по умолчанию.
+        spec = importlib.util.spec_from_file_location("publish_release_for_test", TOOL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        notes = sandbox / "notes.md"
+        notes.write_text("\n\nRAGRAF 0.42.0 — суть выпуска\n\nподробности\n", encoding="utf-8")
+        check("заголовок из первой непустой строки заметок",
+              module.release_title("0.42.0", notes) == "RAGRAF 0.42.0 — суть выпуска")
+        check("явный --title перекрывает заметки",
+              module.release_title("0.42.0", notes, "RAGRAF 0.42.0 — явный") == "RAGRAF 0.42.0 — явный")
+        check("без заметок — заголовок по умолчанию",
+              module.release_title("0.42.0", sandbox / "нет-файла.md") == "RAGRAF 0.42.0")
+
+        # A6: rewrite_sources переписывает и суть коммита из головы клона.
+        head_before_sources = git(clone, "rev-parse", "HEAD")
+        (clone / "marker.txt").write_text("суть\n", encoding="utf-8")
+        git(clone, "add", "-A")
+        git(clone, "commit", "-m", "release: 0.42.0 — суть головы для таблицы")
+        new_head = git(clone, "rev-parse", "HEAD")
+        sources_root = sandbox / "sources-root"
+        doc = sources_root / "docs/03_implementation/RELEASE-SOURCES.md"
+        doc.parent.mkdir(parents=True)
+        old_head = "3d27cd0" + "0" * 33
+        doc.write_text(
+            "# Источники\n\n**Публичный `main` на момент сверки:** `" + old_head + "`\n"
+            "(2026-12-31, «release: 0.13.11 — чужая суть коммита»),\n"
+            "репозиторий https://github.com/paulmann/RAGRAF\n\n"
+            "| файл | источник |\n|---|---|\n| a | b |\n",
+            encoding="utf-8", newline="\n")
+        module.rewrite_sources(sources_root, new_head, "2027-01-01", clone=clone)
+        text = doc.read_text(encoding="utf-8")
+        check("шапка называет новую голову", new_head in text and old_head not in text)
+        check("шапка называет новую дату", "2027-01-01" in text and "2026-12-31" not in text)
+        check("шапка цитирует суть головы, а не чужую",
+              "суть головы для таблицы" in text and "чужая суть коммита" not in text, text[:300])
+        check("разметка таблицы после подстановки цела",
+              "| файл | источник |\n|---|---|\n| a | b |" in text)
+        check("голова сдвинулась только песочным коммитом",
+              head_before_sources != new_head)
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)
 

@@ -181,22 +181,59 @@ def _pdf(path: Path) -> Extracted:
         return Extracted("unavailable", "pdf",
                          reason="нет библиотеки pypdf: установите `pip install pypdf`")
     try:
+        from . import pdfgrid
+
+        grid_doc = None
+        try:
+            import pymupdf as _fit  # type: ignore
+        except Exception:
+            try:
+                import fitz as _fit  # type: ignore
+            except Exception:
+                _fit = None
+        if _fit is not None:
+            try:
+                grid_doc = _fit.open(str(path))
+            except Exception:
+                grid_doc = None
         reader = PdfReader(str(path))
         total = len(reader.pages)
         limit = min(total, MAX_PDF_PAGES)
         parts: list[str] = []
+        prior_header: list[str] | None = None
+        table_pages = 0
         for index in range(limit):
-            try:
-                page_text = reader.pages[index].extract_text() or ""
-            except Exception as exc:  # noqa: BLE001 — одна страница не роняет документ
-                page_text = ""
-                if index == 0:
-                    parts.append(f"[страница {index + 1} не прочитана: {type(exc).__name__}]")
+            page_text = ""
+            if grid_doc is not None:
+                try:
+                    layout = pdfgrid.render_page_from_fitz(
+                        grid_doc.load_page(index), prior_header=prior_header)
+                    prior_header = layout.get("header")
+                    if int(layout.get("tables") or 0) > 0:
+                        page_text = str(layout.get("text") or "")
+                        table_pages += 1
+                except Exception:  # noqa: BLE001 — таблица не имеет права ронять страницу
+                    page_text = ""
+            if not page_text:
+                try:
+                    page_text = reader.pages[index].extract_text() or ""
+                except Exception as exc:  # noqa: BLE001 — одна страница не роняет документ
+                    page_text = ""
+                    if index == 0:
+                        parts.append(f"[страница {index + 1} не прочитана: {type(exc).__name__}]")
             parts.append(f"\n--- page {index + 1} ---\n{page_text.strip()}\n")
+        if grid_doc is not None:
+            try:
+                grid_doc.close()
+            except Exception:  # noqa: BLE001
+                pass
         text = "".join(parts).strip()
         reason = ""
+        if table_pages:
+            reason = f"табличных страниц по сетке: {table_pages}"
         if total > limit:
-            reason = f"страниц {total}, прочитано {limit}: остальные за пределом"
+            reason = (reason + "; " if reason else "") + (
+                f"страниц {total}, прочитано {limit}: остальные за пределом")
         if not _has_body(text):
             reason = (reason + "; " if reason else "") + (
                 "текстового слоя нет: скан без OCR не индексируется"

@@ -169,18 +169,83 @@ def check_stamp(tree: pathlib.Path, version: str = "") -> str:
     return ""
 
 
-def rewrite_sources(root: pathlib.Path, head: str, date: str) -> int:
-    """Голова сверки, адреса строк таблицы и дата — на голову публикации."""
+def rewrite_sources(root: pathlib.Path, head: str, date: str,
+                    subject: str = "", clone: pathlib.Path | None = None) -> int:
+    """Голова сверки, адреса строк таблицы, дата и суть коммита — на голову публикации."""
+    if not subject and clone is not None:
+        try:
+            subject = git(clone, "log", "-1", "--format=%s", head)
+        except SystemExit:
+            subject = ""
     path = root / SOURCES_DOC
     text = path.read_text(encoding="utf-8")
     before = text
     text = re.sub(r"(Публичный `main` на момент сверки:\*\*\s*`)[0-9a-f]{40}(`)",
                   lambda m: f"{m.group(1)}{head}{m.group(2)}", text)
     text = ANY_SHA.sub(head, text)
-    text = re.sub(r"(сверки:\*\*\s*`[0-9a-f]{40}`\s*\n\()(\d{4}-\d{2}-\d{2})",
-                  lambda m: f"{m.group(1)}{date}", text)
+    if subject:
+        text = re.sub(
+            r"(сверки:\*\*\s*`[0-9a-f]{40}`\s*\n\()(\d{4}-\d{2}-\d{2})(,\s*«)([^»\n]*)(»\))",
+            lambda m: f"{m.group(1)}{date}{m.group(3)}{subject}{m.group(5)}", text)
+    else:
+        text = re.sub(r"(сверки:\*\*\s*`[0-9a-f]{40}`\s*\n\()(\d{4}-\d{2}-\d{2})",
+                      lambda m: f"{m.group(1)}{date}", text)
     path.write_text(text, encoding="utf-8", newline="\n")
     return 0 if text == before else 1
+
+
+def first_line(path: pathlib.Path) -> str:
+    """Первая непустая строка заметок: заголовок релиза по умолчанию."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    for line in text.splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def release_title(version: str, notes: pathlib.Path | None = None,
+                  explicit: str = "") -> str:
+    """Заголовок релиза: --title, иначе первая строка заметок, иначе RAGRAF <version>."""
+    if explicit.strip():
+        return explicit.strip()
+    if notes is not None and notes.is_file():
+        line = first_line(notes)
+        if line:
+            return line
+    return f"RAGRAF {version}".strip()
+
+
+def notes_problem(args: argparse.Namespace) -> str:
+    """Проверка --notes-file до первого изменяющего шага; пусто — годен."""
+    if not getattr(args, "notes_file", ""):
+        return ("без --notes-file публикация не начинается: заметок нет, "
+                "коммит, тег и push не трогаются")
+    path = pathlib.Path(args.notes_file).resolve()
+    if not path.is_file():
+        return f"файла заметок нет: {path}"
+    try:
+        path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return f"файл заметок не читается: {path}: {exc}"
+    except UnicodeDecodeError as exc:
+        return f"файл заметок не в UTF-8: {path}: {exc}"
+    return ""
+
+
+def release_exists(clone: pathlib.Path, tag: str, env: dict[str, str]) -> bool:
+    """Есть ли уже GitHub-релиз тега: без сети/gh считаем, что нет."""
+    if not tag:
+        return False
+    try:
+        result = subprocess.run(["gh", "release", "view", tag, "--json", "tagName"],
+                                cwd=str(clone), capture_output=True, text=True,
+                                env=env, timeout=30)
+    except Exception:  # noqa: BLE001 — отсутствие gh/сети = релиза не видно
+        return False
+    return result.returncode == 0
 
 
 def refresh_hashes(root: pathlib.Path, clone: pathlib.Path, head: str) -> int:
@@ -296,7 +361,8 @@ def stage(args: argparse.Namespace) -> int:
     clone = pathlib.Path(args.clone).resolve()
     head = git(clone, "rev-parse", "origin/main")
     print(f"голова публикации: {head[:7]}")
-    changed = rewrite_sources(ROOT, head, args.date)
+    subject = git(clone, "log", "-1", "--format=%s", head)
+    changed = rewrite_sources(ROOT, head, args.date, subject=subject)
     hashes = refresh_hashes(ROOT, clone, head)
     print(f"таблица источников: голова переписана ({changed}), хэшей обновлено: {hashes}")
 
@@ -390,6 +456,25 @@ def publish(args: argparse.Namespace) -> int:
         print(f"ОКРУЖЕНИЕ: архива нет: {archive}")
         return 2
 
+    # Заметки и их читаемость проверяются ДО первого изменяющего шага
+    # (commit/tag/push): иначе публикация состоялась бы, а код вернул 2
+    # (замер 01.01.2027, аудит 0.42.0). Без заметок допустима только
+    # повторная выгрузка ассетов в УЖЕ существующий релиз.
+    notes = pathlib.Path(args.notes_file).resolve() if args.notes_file else None
+    if not args.check:
+        if notes is not None:
+            problem = notes_problem(args)
+            if problem:
+                print(f"ОКРУЖЕНИЕ: {problem}")
+                return 2
+        else:
+            env_check = dict(os.environ)
+            env_check["GIT_TERMINAL_PROMPT"] = "0"
+            if not tag or not release_exists(clone, tag, env_check):
+                print("ОКРУЖЕНИЕ: без --notes-file публикация не начинается: "
+                      "релиз ещё не создан, а заметок нет (коммит, тег и push не трогаются)")
+                return 2
+
     problem = check_stamp(tree, version)
     if problem:
         print(f"ОТКАЗ: {problem}")
@@ -468,10 +553,6 @@ def publish(args: argparse.Namespace) -> int:
             print(f"ОТКАЗ: {step} не удался; состояние возобновляемое — повторите запуск")
             return 1
 
-    notes = pathlib.Path(args.notes_file).resolve() if args.notes_file else None
-    if notes and not notes.is_file():
-        print(f"ОКРУЖЕНИЕ: файла заметок нет: {notes}")
-        return 2
     if archive is not None:
         # Повторный запуск: релиз уже есть — догружаем с заменой, а не падаем.
         existing = subprocess.run(["gh", "release", "view", tag, "--json", "tagName"],
@@ -480,8 +561,12 @@ def publish(args: argparse.Namespace) -> int:
         if existing.returncode == 0:
             command = ["gh", "release", "upload", tag, *assets, "--clobber"]
         else:
+            if notes is None:
+                print("ОКРУЖЕНИЕ: без --notes-file релиз создать нельзя")
+                return 2
+            title = release_title(version, notes, getattr(args, "title", ""))
             command = ["gh", "release", "create", tag, *assets,
-                       "--title", f"RAGRAF {version}", "--notes-file", str(notes)]
+                       "--title", title, "--notes-file", str(notes)]
         code, output = retry("релиз", command, clone, env)
         if output.strip():
             print(output.strip().splitlines()[-1][:160])
@@ -514,6 +599,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", default="", help="версия выпуска, например 0.13.14")
     parser.add_argument("--date", default="", help="дата сверки (по умолчанию сегодня)")
     parser.add_argument("--message", default="", help="сообщение коммита")
+    parser.add_argument("--title", default="", help="заголовок релиза (по умолчанию первая строка заметок)")
     parser.add_argument("--archive", default="", help="zip-архив релиза")
     parser.add_argument("--notes-file", default="", help="файл заметок релиза")
     args = parser.parse_args(argv)
@@ -527,6 +613,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.release:
         if not (args.out and args.version):
             print("ОКРУЖЕНИЕ: для --release нужны --out и --version")
+            return 2
+        problem = notes_problem(args)
+        if problem:
+            print(f"ОКРУЖЕНИЕ: {problem}")
             return 2
         tree = pathlib.Path(args.out).resolve()
         code = stage(args)

@@ -140,7 +140,7 @@
 | парный прогон `quality_pair` | `src/ragraf/quality_loop.py:731` |
 | чтение решений гейта (не второй журнал) | `src/ragraf/gate.py:515` |
 | запись решения гейта | `src/ragraf/gate.py:534` |
-| операция `quality_pair` | `src/ragraf/facade.py:12640` |
+| операция `quality_pair` | `src/ragraf/facade.py:12664` |
 | инструмент `ragraf_quality_pair` | `src/ragraf/mcp_server.py:931` |
 | набор проверок (49 свойств) | `tests/test_quality_cases.py` |
 | документ возможности | `docs/03_implementation/QUALITY-CASES.md` |

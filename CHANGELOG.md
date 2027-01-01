@@ -5,6 +5,83 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.43.0] — 2027-01-01
+
+### Added
+
+- **Multiple-comparison correction in bench (`bench-multiple-comparison-correction`,
+  7/10).** `bench.holm_adjust(p_values)` applies Holm–Bonferroni step-down and
+  preserves order; `bench.compare_runs(..., comparisons=N)` adds a separate
+  `multiple_comparison` block (`method="holm_bonferroni_bound"`,
+  `n_comparisons`, `alpha`, `p_value_raw`, `p_value_adjusted`,
+  `significant_raw`, `significant_adjusted`, family warning) while leaving the
+  raw `sign_test.p_value`/`significant` fields unchanged for compatibility.
+  Measured (synthetic, 6 up/0 down): raw `p=0.03125`, `significant=true`; with
+  14 comparisons adjusted `p=0.4375`, `significant_adjusted=false`, raw fields
+  unchanged; 14-comparison family `[0.03, 0.04, 0.5×12]` gives `0.42`/`0.52`.
+  `tests/test_bench_harness.py` — 149 checks (9 new); document
+  `docs/03_implementation/BENCH-HARNESS.md` §12. No operation/surface change.
+
+- **Two-arm answer judge and code-checked refusals (`judge-context-leak`, 8/10).**
+  `bench.judge_answer_two_arms(expect, answer, hits, judge_model=…, judge_fn=…)`
+  returns a `with_context` arm (sees fragments) and a `reference_only` arm (no
+  fragments); disagreement yields `verdict="needs_review"` and `needs_human=True`
+  instead of a silent pick. `bench.judge_code_checks` rejects empty answers,
+  refusals when the fact is present and self-contradictions/numeric conflicts by
+  code (`decided_by="code"`), with separate numeric comparison so `1%` and `0,5%`
+  never mix. Run rows record `judge_arm`/`judge_model`, `summary.judges` carries
+  arms/models, and `rescore_saved(..., judge_model_now=…)` reports
+  `model_changed`/`rerun_required` when the judge model changes. Measured with
+  `tools/measure_judge_arms.py` (5 cases): traps caught 2/3 before → 3/3 after,
+  arm agreement 0.8, κ 0.5455, disagreement 1/5 (wrong-rate), code-rejected
+  `empty`/`refusal`; tests `tests/test_bench_harness.py` 161 checks (12 new);
+  document `docs/03_implementation/BENCH-HARNESS.md` §13. No operation/surface
+  change.
+
+- **Fusion-tax diagnostic (`fusion-tax-diagnostic`, 8/10).**
+  `src/ragraf/fusiondiag.py` compares per-query hybrid rank with the best
+  single channel (lexical BM25 / vector): `classify_fusion` → `up`/`down`/
+  `unchanged`, `diagnose` reports counts, regression share/ids, single-channel
+  queries, channel coverage and MRR, exact sign p-value and paired bootstrap;
+  `recommend_weights` decides from measured balance. Tool
+  `tools/measure_fusion_tax.py` runs code (`bench/eval.yaml`, n=16) and docs
+  (`bench/eval_docs.yaml`, n=6): code 8 up / 2 down / 6 unchanged
+  (regressions 0.125, p=0.109, bootstrap +6.25 pp [−12.5, 25.0]); docs 3 up /
+  2 down / 1 unchanged (0.333, p=1.0, +16.67 pp [0, 50]); hybrid covers gold
+  more often (11 vs 8 code, 6 vs 5 docs) and MRR is higher; default weights
+  unchanged (`lex=1.0`, `vec=1.0`) because MRR gap <0.15 on both layers.
+  Tests `tests/test_retrieval_metrics.py` (59 checks); document
+  `docs/03_implementation/FUSION-TAX.md`. No operation/surface change.
+
+- **PDF grid table rows (`pdf-grid-table-rows`, 8/10).**
+  `src/ragraf/pdfgrid.py` reconstructs table rows from PDF line grids
+  (horizontal segments → bands, vertical → cells), joins cells of a band into one
+  block, attaches currency/column headers to values (`RUB: —`), drops superscript
+  footnotes and text outside the page box, and carries the header onto the next
+  page. `documents._pdf` uses the grid via PyMuPDF when a page has a table and
+  keeps the pypdf fallback; `--- page N ---` markers and `path:line` addressing
+  are preserved; a broken container still returns `error` with a reason.
+  Measured with `tools/measure_pdf_grid.py` (3-column table PDF, 4 row
+  questions): hit@1 0.0 → 1.0, evidence recall 0.0 → 1.0 (n=4). Tests
+  `tests/test_extractors.py` 45 checks (9 new); document
+  `docs/03_implementation/DOCUMENT-LAYER.md`. No operation/surface change.
+
+- **Multi-hop sourceRecall and bridge second pass
+  (`multi-hop-bridge-second-pass`, 9/10).** `src/ragraf/multihop.py` adds
+  `source_recall` (ALL mandatory sources in the delivered context, not at least
+  one), `bridge_queries` (entity confirmed by the first passage + partner
+  relation + question targets), `second_pass_search` (runs only on incomplete
+  coverage or an explicit bridge, preserves the bridge passage first, dedups
+  new hits and rechecks sufficiency) and `evaluate_source_recall`.
+  `Facade.op_answer` invokes the second pass and records `multihop` in the
+  envelope (`multihop_second_pass=False` disables it for measurement).
+  Measured with `tools/measure_multihop.py` (4 doc questions: 2 two-source,
+  2 single-page controls): all-sources questions 2/4 (0.5) before → 4/4 (1.0)
+  after, mean sourceRecall 0.75 → 1.0; single-page questions do not trigger
+  the pass; code corpus n/a (graph hop `neighbors`). Tests
+  `tests/test_retrieval_metrics.py` 67 checks; document
+  `docs/03_implementation/MULTIHOP-BRIDGE.md`. No operation/surface change.
+
 ## [0.42.0] — 2026-12-31
 
 ### Added

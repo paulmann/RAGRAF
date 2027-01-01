@@ -12185,6 +12185,30 @@ class Facade:
                                mode=mode or "auto")
         hits = [item for item in (found.get("result") or [])
                 if isinstance(item, dict) and item.get("chunk_id")]
+        # Вопрос на два источника (multi-hop-bridge-second-pass): при найденном
+        # мосте (сущность + отношение в первом пассаже) второй поиск добавляет
+        # недостающий документ; мостовой пассаж остаётся первым. Атрибут
+        # `multihop_second_pass=False` выключает проход для замера.
+        try:
+            from . import multihop as multihop_mod
+
+            if getattr(self, "multihop_second_pass", True) and hits:
+                def _bridge_search(query_text: str, limit: int = 3):
+                    return self.op_search(query_text, limit=limit, mode=mode or "auto")
+                mh = multihop_mod.second_pass_search(
+                    text_question, hits, _bridge_search,
+                    k=max(2, min(5, int(limit or 5))))
+                if mh.get("triggered"):
+                    hits = mh["hits"]
+                    env.extra["multihop"] = {
+                        "triggered": True,
+                        "queries": list(mh.get("queries") or []),
+                        "added": len(mh.get("new_hits") or []),
+                        "sufficient": bool(mh.get("sufficient")),
+                        "source_recall": mh.get("source_recall_after"),
+                    }
+        except Exception as exc:  # noqa: BLE001 — второй проход не роняет ответ
+            env.limits.append(f"второй поиск по мосту не выполнен: {type(exc).__name__}")
         rev = self.current_rev()
         texts = {str(hit["chunk_id"]): self.lexvec._chunk_text(rev, str(hit["chunk_id"]))
                  for hit in hits}

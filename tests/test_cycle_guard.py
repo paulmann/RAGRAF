@@ -179,6 +179,36 @@ def main() -> int:
             raised = True
         check("неизвестная метка задачи — отказ (не молчаливое «свободно»)", raised)
 
+        # 9a. Выбор базы (замер 01.01.2027, выпуск 0.42.0): самый свежий
+        # runtime.sqlite был у учётной записи без задач, а задача «выпуск»
+        # лежала в базе другой учётной записи. find_db обязан выбрать базу с
+        # включёнными задачами, а не первую по mtime.
+        appdata = tmpdir / "appdata"
+        fresh_dir = appdata / "AutoClaw-oversea-official" / "accounts" / "fresh" / "runtime"
+        old_dir = appdata / "AutoClaw-oversea-official" / "accounts" / "withtask" / "runtime"
+        fresh_dir.mkdir(parents=True)
+        old_dir.mkdir(parents=True)
+        db_fresh = fresh_dir / "runtime.sqlite"
+        db_with_task = old_dir / "runtime.sqlite"
+        build(db_fresh, own=False)
+        con = sqlite3.connect(db_fresh)
+        con.execute("delete from scheduled_tasks")  # свежая база без включённых задач
+        con.commit()
+        con.close()
+        build(db_with_task, own=False)
+        os.utime(db_with_task, (1_700_000_000, 1_700_000_000))
+        os.utime(db_fresh, (1_800_000_000, 1_800_000_000))
+        saved_appdata = guard.DEFAULT_APPDATA
+        try:
+            guard.DEFAULT_APPDATA = appdata
+            picked = guard.find_db(None)
+            check("find_db выбирает базу с включённой задачей, а не свежую пустую",
+                  picked == db_with_task)
+            check("явный --db остаётся приоритетным",
+                  guard.find_db(str(db_fresh)) == db_fresh)
+        finally:
+            guard.DEFAULT_APPDATA = saved_appdata
+
         # 10. Прогон ДРУГОЙ задачи в том же дереве (замер 21.12.2026: цикл 01:00
         # стартовал посреди ручного прогона выпуска).
         def build_other(path: pathlib.Path, idle: float) -> None:

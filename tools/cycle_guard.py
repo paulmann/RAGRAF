@@ -31,6 +31,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sqlite3
 import statistics
 import sys
@@ -42,12 +43,41 @@ CLEAR, BUSY, APPROVAL, STALE, UNKNOWN = 0, 10, 11, 12, 2
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _enabled_tasks(path: Path) -> int:
+    """Сколько включённых задач в журнале; ошибка чтения — ноль, не падение."""
+    try:
+        con = sqlite3.connect("file:" + str(path).replace("\\", "/") + "?mode=ro", uri=True)
+    except sqlite3.Error:
+        return 0
+    try:
+        row = con.execute(
+            "select count(*) from scheduled_tasks "
+            "where deleted_at_ms is null and status = 'enabled'").fetchone()
+        return int(row[0] or 0) if row else 0
+    except sqlite3.Error:
+        return 0
+    finally:
+        con.close()
+
+
 def find_db(explicit: str | None) -> Path | None:
+    """База рантайма: явный путь, иначе — та, где есть включённые задачи.
+
+    Замер 01.01.2027 (выпуск 0.42.0): самый свежий `runtime.sqlite` по mtime
+    принадлежал учётной записи с нулём задач, и страж ответил «задача не
+    найдена», хотя включённая задача «RAGRAF · выпуск» лежала в базе другой
+    учётной записи той же установки. Поэтому среди кандидатов выбирается база
+    с непустым набором включённых `scheduled_tasks`, и только если такой нет —
+    самый свежий кандидат (чтобы прежний отказ остался видимым).
+    """
     if explicit:
         path = Path(explicit)
         return path if path.is_file() else None
     roots = sorted(DEFAULT_APPDATA.glob("AutoClaw*/accounts/*/runtime/runtime.sqlite"),
                    key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+    for candidate in roots:
+        if _enabled_tasks(candidate) > 0:
+            return candidate
     return roots[0] if roots else None
 
 
@@ -56,7 +86,11 @@ def pick_task(con: sqlite3.Connection, wanted: str) -> tuple[str, str, int | Non
     rows = list(con.execute(
         "select task_id, label, action_json from scheduled_tasks "
         "where deleted_at_ms is null and status = 'enabled' order by label"))
-    hits = [r for r in rows if wanted.lower() in str(r[1]).lower()]
+    # Сначала совпадение как отдельного слова, затем подстрока: иначе запрос
+    # «выпуск» цеплялся за «… (без выпуска)» раньше настоящей задачи выпуска.
+    word_hits = [r for r in rows
+                 if re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", str(r[1]), re.IGNORECASE)]
+    hits = word_hits or [r for r in rows if wanted.lower() in str(r[1]).lower()]
     if not hits:
         raise SystemExit(f"задача не найдена по метке {wanted!r}; есть: "
                          + ", ".join(sorted({str(r[1]) for r in rows})[:6]))
